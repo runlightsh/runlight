@@ -1171,5 +1171,6 @@
   "sites.moved": "{name} ist jetzt an Position {position} von {total}",
   "install.ownTitle": "Von deiner eigenen Domain laden",
   "install.ownHelp": "Werbeblocker lassen mehr Besuche durch, wenn das Skript von der eigenen Domain deiner Website kommt. Füge jetzt eine wie {example} hinzu, bevor du das Skript einbaust, dann baust du es nur einmal ein.",
-  "install.ownPending": "Das Skript unten lädt von {domain} und zählt Besuche, sobald die Prüfung dieser Domain klappt. Lege zuerst den Eintrag an, dann bau das Skript ein."
+  "install.ownPending": "Sobald diese Prüfung klappt, lädt das Skript unten von {domain}. Warte darauf, bevor du das Skript einbaust, dann baust du es nur einmal ein.",
+  "install.ownReady": "{domain} funktioniert, und das Skript unten lädt davon. Bau es in deine Website ein."
 }

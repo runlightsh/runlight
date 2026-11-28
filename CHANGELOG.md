@@ -7,7 +7,7 @@ Every notable change to Runlight is listed here, newest first. The library, the 
 ### Added
 
 - Dashboard: All sites has a handle on each row to drag the sites into your own order, or to move one with the up and down arrow keys. The order is kept in that browser, and the site menu and the site that opens first follow it. A column heading still sorts by its numbers, and the handles' heading goes back to your order.
-- Dashboard: the steps for a site waiting for its first visit can set up a domain of the site's own to load the script from, such as `stats.example.com`, before the script goes in, so it is added once rather than added and then changed. The domain's DNS record and check show beside the script, and a domain under the site's own name is picked to load from wherever the install steps show.
+- Dashboard: the steps for a site waiting for its first visit can set up a domain of the site's own to load the script from, such as `stats.example.com`, before the script goes in, so it is added once rather than added and then changed. The domain's DNS record and check show there, with a button to remove a mistyped one, and once the check passes the script loads from it. Load it from now offers only domains that pass their check, just above the script, and picks one under the site's own name.
 
 ### Fixed
 

@@ -687,26 +687,47 @@ function OwnDomain({ site, onAdded }: { site: Site; onAdded: (domain: string) =>
 export function Install({ site, sites, canAddDomain = false }: { site: Site; sites: Site[]; canAddDomain?: boolean }) {
   // The site's link domains reach Runlight too, so the script can load from one on the site's own domain.
   const [domains, setDomains] = useState<string[]>([]);
-  const [from, setFrom] = useState("");
+  // Whether each domain reaches Runlight yet; a domain is missing while it is checked.
+  const [verified, setVerified] = useState<Record<string, boolean>>({});
+  // The domain picked to load from, or null until one is, when a verified one of the site's own is used.
+  const [chosen, setChosen] = useState<string | null>(null);
+  // A domain added here, whose steps and check stay in view until it works and after.
+  const [added, setAdded] = useState("");
+  const [domainError, setDomainError] = useState("");
+  const live = useRef(site.id);
+  const checkDomain = (domain: string) =>
+    api
+      .checkLinkDomain(site.id, domain)
+      .then((r) => r.working)
+      .catch(() => false)
+      .then((working) => {
+        if (live.current === site.id) setVerified((v) => ({ ...v, [domain]: working }));
+      });
   useEffect(() => {
-    setFrom("");
+    live.current = site.id;
     setDomains([]);
+    setVerified({});
+    setChosen(null);
+    setAdded("");
+    setDomainError("");
     if (cms || site.remote) return;
-    let live = true;
     api
       .linkDomains(site.id)
       .then((r) => {
-        if (!live) return;
+        if (live.current !== site.id) return;
         setDomains(r.domains);
-        // A domain under the site's own name is picked to start with, as the one to load from.
-        setFrom(ownDomain(site, r.domains));
+        for (const d of r.domains) void checkDomain(d);
       })
       .catch(() => {});
-    return () => {
-      live = false;
-    };
   }, [site.id]);
-  const origin = from && domains.includes(from) ? `https://${from}` : location.origin;
+  // Only a domain that reaches Runlight is offered to load from, since the script would not load from
+  // any other. Until one is picked, a verified domain under the site's own name is.
+  const usable = domains.filter((d) => verified[d]);
+  const from = chosen !== null ? (usable.includes(chosen) ? chosen : "") : ownDomain(site, usable) || (usable.includes(added) ? added : "");
+  // The domain being set up for the script: the site's own, or the one just added here.
+  const mine = ownDomain(site, domains) || added;
+  const setup = mine && (verified[mine] === false || mine === added) ? mine : "";
+  const origin = from ? `https://${from}` : location.origin;
   // The standalone server always names the site, since its script serves many.
   const several = sites.length > 1 || install.managed;
   // The standalone server's script names its site, so it carries only that site's click rules.
@@ -737,33 +758,51 @@ export function Install({ site, sites, canAddDomain = false }: { site: Site; sit
       <div class="settings-group">
         {cms ? null : (
           <>
-            {ownDomain(site, domains) || !canAddDomain || site.remote ? null : (
+            {mine || !canAddDomain || site.remote ? null : (
               <OwnDomain
                 site={site}
                 onAdded={(domain) => {
                   setDomains((all) => [...all, domain]);
-                  setFrom(domain);
+                  setAdded(domain);
+                  void checkDomain(domain);
                 }}
               />
             )}
+            {setup ? (
+              <div class="own-domain-setup">
+                <ul class="domain-list own-domain">
+                  <DomainRow
+                    site={site.id}
+                    domain={setup}
+                    fallbackHost={location.hostname}
+                    onChecked={(working) => setVerified((v) => ({ ...v, [setup]: working }))}
+                    onRemove={() =>
+                      api
+                        .removeLinkDomain(site.id, setup)
+                        .then(() => {
+                          // A mistyped domain goes, and the box to add one comes back.
+                          setDomains((all) => all.filter((d) => d !== setup));
+                          setAdded("");
+                          if (chosen === setup) setChosen(null);
+                        })
+                        .catch((err: Error) => setDomainError(err.message))
+                    }
+                  />
+                </ul>
+                {domainError ? <span class="settings-error">{domainError}</span> : null}
+                <p class="field-hint">{t(verified[setup] ? "install.ownReady" : "install.ownPending", { domain: setup })}</p>
+              </div>
+            ) : null}
             <p class="settings-text">{rich("install.script", { tag: <code>{"</head>"}</code> })}</p>
-            {domains.length ? (
+            {usable.length ? (
               <Field label={t("install.from")} hint={t("install.fromHint")}>
-                <select class="value" value={from} onChange={(e) => setFrom((e.target as HTMLSelectElement).value)}>
+                <select class="value" value={from} onChange={(e) => setChosen((e.target as HTMLSelectElement).value)}>
                   <option value="">{location.host}</option>
-                  {domains.map((d) => (
+                  {usable.map((d) => (
                     <option value={d}>{d}</option>
                   ))}
                 </select>
               </Field>
-            ) : null}
-            {from ? (
-              <>
-                <ul class="domain-list own-domain">
-                  <DomainRow site={site.id} domain={from} fallbackHost={location.hostname} />
-                </ul>
-                <p class="field-hint">{t("install.ownPending", { domain: from })}</p>
-              </>
             ) : null}
             <Code>{script}</Code>
           </>
@@ -878,8 +917,11 @@ function DomainSetup({ domain, target, onCheck }: { domain: string; target: { ho
 }
 
 /** One domain: its name and status on the left, its actions side by side on the right, and how to set it up. */
-function DomainRow({ site, domain, fallbackHost, onRemove }: { site: string; domain: string; fallbackHost: string; onRemove?: () => void }) {
+function DomainRow({ site, domain, fallbackHost, onRemove, onChecked }: { site: string; domain: string; fallbackHost: string; onRemove?: () => void; onChecked?: (working: boolean) => void }) {
   const { state, check } = useDomainCheck(site, domain);
+  useEffect(() => {
+    if (state) onChecked?.(state.working);
+  }, [state]);
   // An install from before checks said where to point gives no target; its own name stands in.
   const target = state ? (state.target ?? { host: fallbackHost, addresses: [] }) : null;
   // The steps open by themselves for a domain that does not reach Runlight yet, and on demand once it does.

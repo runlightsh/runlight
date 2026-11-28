@@ -1171,5 +1171,6 @@
   "sites.moved": "{name} moved to {position} of {total}",
   "install.ownTitle": "Load it from your own domain",
   "install.ownHelp": "Ad blockers let more visits through when the script comes from your site's own domain. Add one such as {example} now, before adding the script, so you only add it once.",
-  "install.ownPending": "The script below loads from {domain}, so it counts visits once this domain's check passes. Add the record first, then the script."
+  "install.ownPending": "Once this check passes, the script below loads from {domain}. Wait for it before adding the script, so you only add it once.",
+  "install.ownReady": "{domain} works, and the script below loads from it. Add it to your site."
 }

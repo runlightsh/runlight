@@ -3235,6 +3235,11 @@ h1 .home:hover {
   color: var(--ink);
 }
 
+.own-domain-setup {
+  display: grid;
+  gap: 8px;
+}
+
 .domain-list.own-domain {
   margin: 0;
 }

@@ -1171,5 +1171,6 @@
   "sites.moved": "{name} est maintenant en position {position} sur {total}",
   "install.ownTitle": "Le charger depuis votre propre domaine",
   "install.ownHelp": "Les bloqueurs de publicité laissent passer plus de visites quand le script vient du domaine de votre site. Ajoutez-en un comme {example} maintenant, avant d’ajouter le script, pour ne l’ajouter qu’une fois.",
-  "install.ownPending": "Le script ci-dessous se charge depuis {domain} et compte les visites dès que la vérification de ce domaine réussit. Ajoutez d’abord l’enregistrement, puis le script."
+  "install.ownPending": "Dès que cette vérification réussit, le script ci-dessous se charge depuis {domain}. Attendez-la avant d’ajouter le script, pour ne l’ajouter qu’une fois.",
+  "install.ownReady": "{domain} fonctionne, et le script ci-dessous se charge depuis ce domaine. Ajoutez-le à votre site."
 }
