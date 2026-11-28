@@ -106,7 +106,7 @@ final class Reports
 
         $monthly = $frequency === 'monthly';
         $when = $monthly ? $t('email.when.month', ['month' => $monthName($period['fromDate'])]) : $t('email.when.week');
-        $against = $monthly ? $monthName($period['previousFrom']) : $t('email.before.week');
+        $against = $monthly ? $t('email.before.month', ['month' => $monthName($period['previousFrom'])]) : $t('email.before.week');
         $who = $tn('headline.who', $now['visitors'], ['n' => $number($now['visitors'])]);
         $verb = $tn('headline.visited', $now['visitors']);
         $change = $prev['visitors'] ? ($now['visitors'] - $prev['visitors']) / $prev['visitors'] : null;

@@ -80,7 +80,7 @@ module Runlight
 
       monthly = frequency == "monthly"
       when_text = monthly ? t.call("email.when.month", { "month" => month_name.call(period["fromDate"]) }) : t.call("email.when.week")
-      against = monthly ? month_name.call(period["previousFrom"]) : t.call("email.before.week")
+      against = monthly ? t.call("email.before.month", { "month" => month_name.call(period["previousFrom"]) }) : t.call("email.before.week")
       who = tn.call("headline.who", now["visitors"], { "n" => number.call(now["visitors"]) })
       verb = tn.call("headline.visited", now["visitors"])
       change = Js.truthy?(prev["visitors"]) ? (now["visitors"] - prev["visitors"]).fdiv(prev["visitors"]) : nil

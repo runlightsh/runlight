@@ -177,7 +177,11 @@ pub async fn build_report(
     } else {
         t("email.when.week", &[])
     };
-    let against = if monthly { month_name(&period.previous_from) } else { t("email.before.week", &[]) };
+    let against = if monthly {
+        t("email.before.month", &[("month", month_name(&period.previous_from).into())])
+    } else {
+        t("email.before.week", &[])
+    };
     let who = words.tn("headline.who", now.visitors, &[("n", number(now.visitors).into())]);
     let verb = words.tn("headline.visited", now.visitors, &[]);
     let change = if prev.visitors != 0.0 && !prev.visitors.is_nan() {

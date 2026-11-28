@@ -119,7 +119,7 @@ export async function buildReport(
 
   const monthly = frequency === "monthly";
   const when = monthly ? t("email.when.month", { month: monthName(period.fromDate) }) : t("email.when.week");
-  const against = monthly ? monthName(period.previousFrom) : t("email.before.week");
+  const against = monthly ? t("email.before.month", { month: monthName(period.previousFrom) }) : t("email.before.week");
   const who = tn("headline.who", now.visitors, { n: number.format(now.visitors) });
   const verb = tn("headline.visited", now.visitors);
   const change = prev.visitors ? (now.visitors - prev.visitors) / prev.visitors : null;

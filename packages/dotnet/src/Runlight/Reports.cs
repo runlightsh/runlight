@@ -150,7 +150,7 @@ public static class Reports
         double visitors = now.Num("visitors");
         double previous = prev.Num("visitors");
         string when = monthly ? T("email.when.month", new JsObject { ["month"] = MonthName(fromDate) }) : T("email.when.week");
-        string against = monthly ? MonthName(period.Str("previousFrom")!) : T("email.before.week");
+        string against = monthly ? T("email.before.month", new JsObject { ["month"] = MonthName(period.Str("previousFrom")!) }) : T("email.before.week");
         string who = words.Tn("headline.who", visitors, new JsObject { ["n"] = Number(visitors) });
         string verb = words.Tn("headline.visited", visitors);
         double? change = Js.Truthy(previous) ? (visitors - previous) / previous : null;

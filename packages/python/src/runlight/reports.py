@@ -109,7 +109,7 @@ def build_report(runlight: Any, site: dict[str, Any], frequency: str, period: di
 
     monthly = frequency == "monthly"
     when = t("email.when.month", {"month": month_name(period["fromDate"])}) if monthly else t("email.when.week")
-    against = month_name(period["previousFrom"]) if monthly else t("email.before.week")
+    against = t("email.before.month", {"month": month_name(period["previousFrom"])}) if monthly else t("email.before.week")
     who = tn("headline.who", now["visitors"], {"n": number(now["visitors"])})
     verb = tn("headline.visited", now["visitors"])
     change = (now["visitors"] - prev["visitors"]) / prev["visitors"] if prev["visitors"] else None

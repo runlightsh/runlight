@@ -136,7 +136,7 @@ func BuildReport(ctx context.Context, r *Runlight, site SiteRow, frequency strin
 	against := tr.T("email.before.week", nil)
 	if monthly {
 		when = tr.T("email.when.month", Vars{"month": monthName(period.FromDate)})
-		against = monthName(period.PreviousFrom)
+		against = tr.T("email.before.month", Vars{"month": monthName(period.PreviousFrom)})
 	}
 	visitors := float64(now.Visitors)
 	who := tr.TN("headline.who", visitors, Vars{"n": number(visitors)})
