@@ -1,6 +1,6 @@
 import { Loading } from "./loading.js";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { api, download, geoCredit, viewParams, type Row, type View } from "./api.js";
+import { api, download, geoCredit, viewParams, type Row, type Site, type View } from "./api.js";
 import { count, countryName, duration, flag, hourLabel, percent, readablePath, weekdays } from "./format.js";
 import type { RhythmCell } from "./api.js";
 import { rich, t, tn, type Key } from "./i18n.js";
@@ -11,6 +11,7 @@ import { Empty } from "./empty.js";
 import { Icon, type IconName } from "./icons.js";
 import { useDialogFocus } from "./focus.js";
 import { openInTab, openingIn } from "./open.js";
+import { CampaignLinkBuilder } from "./utm.js";
 
 export interface Tab {
   /** The API dimension. */
@@ -39,6 +40,8 @@ interface Props {
   wide?: boolean;
   /** Offer a world map of countries beside the list. */
   map?: boolean;
+  /** The site the box reports on, for the campaign link builder's first address. */
+  site?: Site;
 }
 
 const SHORT = 8;
@@ -356,7 +359,7 @@ function AllRows({ title, tab, view, onFilter, onClose }: { title: Key; tab: Tab
   );
 }
 
-export function Panel({ title, tabs, view, onFilter, wide, map }: Props) {
+export function Panel({ title, tabs, view, onFilter, wide, map, site }: Props) {
   /** The box's name in an `?open=` link, such as `panel:pages:all:entry` for every entry page. */
   const name = `panel:${title.replace(/^panel\./, "")}`;
   // What a link asks this box to open: "all:<dimension>", "map", "journeys", or "detail:<event>".
@@ -366,6 +369,7 @@ export function Panel({ title, tabs, view, onFilter, wide, map }: Props) {
   const [showMap, setShowMap] = useState(false);
   const [fullMap, setFullMap] = useState(start === "map" && Boolean(map));
   const [journeysOpen, setJourneys] = useState(start === "journeys" && title === "panel.pages");
+  const [building, setBuilding] = useState(start === "builder" && title === "panel.campaigns");
   const [showAll, setShowAll] = useState(startTab >= 0);
   /** The event whose properties are open, from the Events panel. */
   const [detail, setDetail] = useState<string | null>(null);
@@ -453,6 +457,11 @@ export function Panel({ title, tabs, view, onFilter, wide, map }: Props) {
               </svg>
             </button>
           ) : null}
+          {title === "panel.campaigns" ? (
+            <button type="button" class="tool" title={t("utm.open")} aria-label={t("utm.open")} onClick={() => openInTab(`${name}:builder`) || setBuilding(true)}>
+              <Icon name="share" />
+            </button>
+          ) : null}
           {map && !empty ? (
             <>
               <button type="button" class={showMap ? "tool on" : "tool"} aria-label={t(showMap ? "panel.showList" : "panel.showMap")} title={t(showMap ? "panel.showList" : "panel.showMap")} onClick={() => setShowMap(!showMap)}>
@@ -471,10 +480,11 @@ export function Panel({ title, tabs, view, onFilter, wide, map }: Props) {
       </header>
       {fullMap ? <MapOverlay view={view} onFilter={onFilter} onClose={() => setFullMap(false)} /> : null}
       {journeysOpen ? <JourneysSheet view={view} onClose={() => setJourneys(false)} /> : null}
+      {building ? <CampaignLinkBuilder site={site} view={view} onClose={() => setBuilding(false)} /> : null}
       {detail ? <EventProps view={view} event={detail} onClose={() => setDetail(null)} /> : null}
       {showAll ? <AllRows title={title} tab={tab} view={view} onFilter={onFilter} onClose={() => setShowAll(false)} /> : null}
       {slow && !error ? <Loading /> : empty ? (
-        <Empty icon={EMPTY[title]?.icon ?? "chart"} title={t(EMPTY[title]?.title ?? "panel.empty")} hint={EMPTY[title] ? t(EMPTY[title]!.hint) : undefined}>{title === "panel.ai" ? <a class="empty-setup" href="https://runlight.sh/docs/ai/" target="_blank" rel="noopener noreferrer">{t("ai.setup")}<Icon name="external" /></a> : null}</Empty>
+        <Empty icon={EMPTY[title]?.icon ?? "chart"} title={t(EMPTY[title]?.title ?? "panel.empty")} hint={EMPTY[title] ? t(EMPTY[title]!.hint) : undefined}>{title === "panel.ai" ? <a class="empty-setup" href="https://runlight.sh/docs/ai/" target="_blank" rel="noopener noreferrer">{t("ai.setup")}<Icon name="external" /></a> : title === "panel.campaigns" ? <button type="button" class="empty-setup" onClick={() => openInTab(`${name}:builder`) || setBuilding(true)}>{t("utm.open")}<Icon name="share" /></button> : null}</Empty>
       ) : showMap ? (
         <WorldMap view={view} onFilter={onFilter} />
       ) : (

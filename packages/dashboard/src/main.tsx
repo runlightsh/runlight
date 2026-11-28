@@ -700,7 +700,7 @@ function App() {
           panel.title === "panel.rhythm" ? (
             <Rhythm view={panelView} wide={panel.wide} />
           ) : (
-            <Panel title={panel.title} tabs={panel.tabs} view={panelView} onFilter={addFilter} wide={panel.wide} map={panel.title === "panel.locations"} key={i} />
+            <Panel title={panel.title} tabs={panel.tabs} view={panelView} onFilter={addFilter} wide={panel.wide} map={panel.title === "panel.locations"} site={site} key={i} />
           ),
         )}
         {/* The last row, Links wide and Conversions narrow, so the zigzag of the rows above carries on. A viewer

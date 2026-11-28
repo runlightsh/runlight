@@ -5480,6 +5480,11 @@ a.ghost {
 @media (prefers-reduced-motion: reduce) { .chart-spinner { animation: none; } }
 
 .empty-setup { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; color: var(--ink); font-size: 13px; text-underline-offset: 3px; }
+button.empty-setup { padding: 0; border: 0; background: none; font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+
+/* The campaign link builder: the finished link sits under the form, ready to copy. */
+.utm-result { padding-top: 12px; border-top: 1px solid var(--line); }
+.utm-result .code pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Keep the settings context visible on desktop and phones. */
 .settings { grid-template-rows: auto minmax(0, 1fr); }
