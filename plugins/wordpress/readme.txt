@@ -139,6 +139,14 @@ Sending to a Runlight you run elsewhere, the plugin talks to that Runlight alone
 
 == Changelog ==
 
+= Unreleased =
+* Import your visit history from Plausible. On the Runlight page, under Settings, Import, Visits, choose the ZIP from Plausible's Export data. It is read in your browser, and nothing shows in your reports until you have reviewed it and kept it. A kept import can be rolled back with one click, and only days before your site's first visit in Runlight are taken, so nothing is counted twice.
+* A new setting under Settings, Data honours Global Privacy Control and Do Not Track, dropping every visit from a browser that sends either. It is off unless you turn it on, since Runlight keeps nothing that identifies anyone.
+* Campaigns has a button that builds a campaign link with its UTM source, medium, and campaign, ready to copy. The ones your site has seen are offered as you type, so each keeps one spelling.
+* The dashboard's Portuguese is now Portugal's, with Portugal's number and date formats.
+* Email reports read better after a period with no visitors, and a monthly report compares with "in August" where it said "August".
+* Who is on the site now lists each visitor once, on the page they are reading, so the pages, sources, and countries add up to the count above them.
+
 = 0.5.6 =
 * Some nginx setups, WordPress's own example among them, answer every address ending in .js or .css themselves, so Runlight's script and the dashboard's files were not found, nothing was counted, and the dashboard was blank. The plugin now checks that its script loads, and when it does not, the settings page, the Runlight page, and Site Health say so, with the nginx rule that fixes it, written for your site's path.
 

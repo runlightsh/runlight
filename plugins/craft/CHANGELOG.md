@@ -1,5 +1,19 @@
 # Release Notes for Runlight
 
+## Unreleased
+
+### Added
+- Import your visit history from Plausible. In the Runlight dashboard, under Settings, Import, Visits, choose the ZIP from Plausible's Export data. It is read in your browser, and nothing shows in your reports until you have reviewed it and kept it. A kept import can be rolled back with one click, and only days before your site's first visit in Runlight are taken, so nothing is counted twice.
+- A new setting under Settings, Data honours Global Privacy Control and Do Not Track, dropping every visit from a browser that sends either. It is off unless you turn it on, since Runlight keeps nothing that identifies anyone.
+- Campaigns has a button that builds a campaign link with its UTM source, medium, and campaign, ready to copy. The ones your site has seen are offered as you type, so each keeps one spelling.
+
+### Changed
+- The dashboard's Portuguese is now Portugal's, with Portugal's number and date formats.
+
+### Fixed
+- Email reports read better after a period with no visitors, and a monthly report compares with "in August" where it said "August".
+- Who is on the site now lists each visitor once, on the page they are reading, so the pages, sources, and countries add up to the count above them.
+
 ## 0.5.6 - 2026-11-27
 
 ### Changed
