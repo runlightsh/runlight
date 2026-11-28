@@ -20,6 +20,7 @@ Every notable change to Runlight is listed here, newest first. The library, the 
 
 - Email reports: a report whose period before had no visitors showed `headline.fromNone` as its headline, in every language. It now says so, such as "3 people visited in September 2026, up from none in August 2026."
 - Email reports: a monthly report compares with "in August" where it said "August", so it reads "12% more than in August", and each language words the month the way its sentence needs. The German weekly report reads "als in der Woche davor".
+- Dashboard: notes that pointed to Settings, API and AI, or to People, name the sections as they are now, MCP & API and Team Members.
 - Realtime: the pages, sources, and countries of who is on the site now add up to the count above them. Someone still reading a page they opened more than five minutes ago was counted, from their tab's engagement pings, but left out of the lists, so a site could show 2 on the site with no pages listed. A visitor who moved between pages in the five minutes was also listed on each of them. Now each visitor is listed once, on the page of their latest pageview, event, or ping, with the source and country of that visit.
 
 ## 0.5.6 - 2026-11-27
