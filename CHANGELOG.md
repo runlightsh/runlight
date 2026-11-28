@@ -15,6 +15,7 @@ Every notable change to Runlight is listed here, newest first. The library, the 
 ### Changed
 
 - The dashboard's Portuguese is now Portugal's (pt-PT), as runlight.sh's is. Portuguese numbers, dates, currencies, and plurals follow Portugal too, in the dashboard and in email reports, in every language Runlight runs in: `1234`, `12 345`, `1234,50 €`, and `5/01/2026`, where they followed Brazil before.
+- Java: the standalone server's help, and its error when no JDBC driver is found, say to put the runlight jar and the driver in a folder of their own and run `java -cp "*" sh.runlight.server.Cli` there, which takes both jars whatever versions their names carry, on Windows too.
 
 ### Fixed
 
