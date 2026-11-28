@@ -3375,7 +3375,8 @@ defmodule Runlight.Routes do
               )
             end
 
-          # Whether hits asking not to be tracked are dropped; left out like retention when a connected install does not say.
+          # Whether hits asking not to be tracked are dropped; left out like retention when a
+          # connected install does not say.
           out =
             if shared do
               out

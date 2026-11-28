@@ -139,7 +139,9 @@ public final class Reports {
             : words.t("email.when.week");
     String against =
         monthly
-            ? words.t("email.before.month", Map.of("month", monthName.apply((String) period.get("previousFrom"))))
+            ? words.t(
+                "email.before.month",
+                Map.of("month", monthName.apply((String) period.get("previousFrom"))))
             : words.t("email.before.week");
     Number visitors = (Number) now.get("visitors");
     Number prevVisitors = (Number) prev.get("visitors");

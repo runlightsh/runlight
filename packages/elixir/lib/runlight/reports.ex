@@ -119,6 +119,7 @@ defmodule Runlight.Reports do
       if monthly,
         do: t.("email.before.month", %{"month" => month_name.(period.previous_from)}),
         else: t.("email.before.week", %{})
+
     who = tn.("headline.who", now["visitors"], %{"n" => number.(now["visitors"])})
     verb = tn.("headline.visited", now["visitors"], %{})
     change = if prev["visitors"] != 0, do: (now["visitors"] - prev["visitors"]) / prev["visitors"]
