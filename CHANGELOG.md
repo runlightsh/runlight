@@ -4,6 +4,11 @@ Every notable change to Runlight is listed here, newest first. The library, the 
 
 ## Unreleased
 
+### Added
+
+- Dashboard: All sites has a handle on each row to drag the sites into your own order, or to move one with the up and down arrow keys. The order is kept in that browser, and the site menu and the site that opens first follow it. A column heading still sorts by its numbers, and the handles' heading goes back to your order.
+- Dashboard: the steps for a site waiting for its first visit can set up a domain of the site's own to load the script from, such as `stats.example.com`, before the script goes in, so it is added once rather than added and then changed. The domain's DNS record and check show beside the script, and a domain under the site's own name is picked to load from wherever the install steps show.
+
 ### Fixed
 
 - Realtime: the pages, sources, and countries of who is on the site now add up to the count above them. Someone still reading a page they opened more than five minutes ago was counted, from their tab's engagement pings, but left out of the lists, so a site could show 2 on the site with no pages listed. A visitor who moved between pages in the five minutes was also listed on each of them. Now each visitor is listed once, on the page of their latest pageview, event, or ping, with the source and country of that visit.

@@ -1164,5 +1164,12 @@
   "account.siteViewer": "You can read reports for {site} only.",
   "welcome.waiting": "Waiting for the first visit",
   "welcome.waitingHint": "This page fills in automatically once a visit arrives.",
-  "app.signOutConfirm": "Sign out of Runlight?"
+  "app.signOutConfirm": "Sign out of Runlight?",
+  "sites.yourOrder": "Your order",
+  "sites.move": "Move {name}",
+  "sites.moveHint": "Drag to reorder, or use the up and down arrow keys",
+  "sites.moved": "{name} moved to {position} of {total}",
+  "install.ownTitle": "Load it from your own domain",
+  "install.ownHelp": "Ad blockers let more visits through when the script comes from your site's own domain. Add one such as {example} now, before adding the script, so you only add it once.",
+  "install.ownPending": "The script below loads from {domain}, so it counts visits once this domain's check passes. Add the record first, then the script."
 }

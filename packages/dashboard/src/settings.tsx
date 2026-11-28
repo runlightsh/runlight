@@ -634,7 +634,57 @@ function OwnVisits({ site }: { site: Site }) {
   );
 }
 
-export function Install({ site, sites }: { site: Site; sites: Site[] }) {
+/** The site's own domain without a leading www, which a domain for its script sits under. */
+function bareHost(site: Site): string {
+  return (site.hostnames[0] ?? "").replace(/^www\./, "");
+}
+
+/** A link domain under one of the site's own hostnames, the one its script is best loaded from. */
+function ownDomain(site: Site, domains: string[]): string {
+  const hosts = site.hostnames.map((h) => h.replace(/^www\./, ""));
+  return domains.find((d) => hosts.some((h) => d === h || d.endsWith(`.${h}`))) ?? "";
+}
+
+/**
+ * A domain of the site's own to load the script from, added before the script is, so the script is
+ * added once. Once added it is picked, and the install steps show its record and check.
+ */
+function OwnDomain({ site, onAdded }: { site: Site; onAdded: (domain: string) => void }) {
+  const host = bareHost(site);
+  const suggestion = host ? `stats.${host}` : "";
+  const [draft, setDraft] = useState(suggestion);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setDraft(suggestion), [site.id]);
+  const add = (e: Event) => {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+    api
+      .addLinkDomain(site.id, draft.trim())
+      .then((r) => onAdded(r.domain))
+      .catch((err: Error) => setError(err.message))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div class="own-domain-box">
+      <span class="callout-text settings-text">
+        <strong>{t("install.ownTitle")}</strong>
+        {t("install.ownHelp", { example: suggestion || "stats.example.com" })}
+      </span>
+      <form class="domain-add" onSubmit={add}>
+        <input class="value" type="text" aria-label={t("install.ownTitle")} placeholder={suggestion || "stats.example.com"} value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} />
+        <button type="submit" class="solid" disabled={busy || !draft.trim()}>
+          <Icon name="globe" />
+          {t("links.addDomain")}
+        </button>
+      </form>
+      {error ? <span class="settings-error">{error}</span> : null}
+    </div>
+  );
+}
+
+export function Install({ site, sites, canAddDomain = false }: { site: Site; sites: Site[]; canAddDomain?: boolean }) {
   // The site's link domains reach Runlight too, so the script can load from one on the site's own domain.
   const [domains, setDomains] = useState<string[]>([]);
   const [from, setFrom] = useState("");
@@ -645,7 +695,12 @@ export function Install({ site, sites }: { site: Site; sites: Site[] }) {
     let live = true;
     api
       .linkDomains(site.id)
-      .then((r) => live && setDomains(r.domains))
+      .then((r) => {
+        if (!live) return;
+        setDomains(r.domains);
+        // A domain under the site's own name is picked to start with, as the one to load from.
+        setFrom(ownDomain(site, r.domains));
+      })
       .catch(() => {});
     return () => {
       live = false;
@@ -682,6 +737,15 @@ export function Install({ site, sites }: { site: Site; sites: Site[] }) {
       <div class="settings-group">
         {cms ? null : (
           <>
+            {ownDomain(site, domains) || !canAddDomain || site.remote ? null : (
+              <OwnDomain
+                site={site}
+                onAdded={(domain) => {
+                  setDomains((all) => [...all, domain]);
+                  setFrom(domain);
+                }}
+              />
+            )}
             <p class="settings-text">{rich("install.script", { tag: <code>{"</head>"}</code> })}</p>
             {domains.length ? (
               <Field label={t("install.from")} hint={t("install.fromHint")}>
@@ -692,6 +756,14 @@ export function Install({ site, sites }: { site: Site; sites: Site[] }) {
                   ))}
                 </select>
               </Field>
+            ) : null}
+            {from ? (
+              <>
+                <ul class="domain-list own-domain">
+                  <DomainRow site={site.id} domain={from} fallbackHost={location.hostname} />
+                </ul>
+                <p class="field-hint">{t("install.ownPending", { domain: from })}</p>
+              </>
             ) : null}
             <Code>{script}</Code>
           </>
@@ -806,7 +878,7 @@ function DomainSetup({ domain, target, onCheck }: { domain: string; target: { ho
 }
 
 /** One domain: its name and status on the left, its actions side by side on the right, and how to set it up. */
-function DomainRow({ site, domain, fallbackHost, onRemove }: { site: string; domain: string; fallbackHost: string; onRemove: () => void }) {
+function DomainRow({ site, domain, fallbackHost, onRemove }: { site: string; domain: string; fallbackHost: string; onRemove?: () => void }) {
   const { state, check } = useDomainCheck(site, domain);
   // An install from before checks said where to point gives no target; its own name stands in.
   const target = state ? (state.target ?? { host: fallbackHost, addresses: [] }) : null;
@@ -829,10 +901,12 @@ function DomainRow({ site, domain, fallbackHost, onRemove }: { site: string; dom
             {t("links.setup")}
           </button>
         ) : null}
-        <button type="button" class="copy inline danger" onClick={onRemove}>
-          <Icon name="trash" />
-          {t("links.removeDomain")}
-        </button>
+        {onRemove ? (
+          <button type="button" class="copy inline danger" onClick={onRemove}>
+            <Icon name="trash" />
+            {t("links.removeDomain")}
+          </button>
+        ) : null}
       </div>
       {showing && target ? <DomainSetup domain={domain} target={target} onCheck={check} /> : null}
     </li>
@@ -989,7 +1063,7 @@ export function SettingsModal({ site, sites, view, start, onClose, onSaved, onLa
             {section === "general" ? (
               <General site={site} admin={admin} requirePassword={Boolean(me)} onSaved={onSaved} onLanguage={onLanguage} onDeleted={onDeleted} />
             ) : section === "install" ? (
-              <Install site={site} sites={sites} />
+              <Install site={site} sites={sites} canAddDomain />
             ) : section === "goals" ? (
               <Goals site={site} view={view} />
             ) : section === "funnels" ? (

@@ -1164,5 +1164,12 @@
   "account.siteViewer": "Du kannst nur Berichte für {site} lesen.",
   "welcome.waiting": "Warten auf den ersten Besuch",
   "welcome.waitingHint": "Diese Seite füllt sich automatisch, sobald ein Besuch eingeht.",
-  "app.signOutConfirm": "Von Runlight abmelden?"
+  "app.signOutConfirm": "Von Runlight abmelden?",
+  "sites.yourOrder": "Deine Reihenfolge",
+  "sites.move": "{name} verschieben",
+  "sites.moveHint": "Zum Umsortieren ziehen oder die Pfeiltasten nach oben und unten verwenden",
+  "sites.moved": "{name} ist jetzt an Position {position} von {total}",
+  "install.ownTitle": "Von deiner eigenen Domain laden",
+  "install.ownHelp": "Werbeblocker lassen mehr Besuche durch, wenn das Skript von der eigenen Domain deiner Website kommt. Füge jetzt eine wie {example} hinzu, bevor du das Skript einbaust, dann baust du es nur einmal ein.",
+  "install.ownPending": "Das Skript unten lädt von {domain} und zählt Besuche, sobald die Prüfung dieser Domain klappt. Lege zuerst den Eintrag an, dann bau das Skript ein."
 }

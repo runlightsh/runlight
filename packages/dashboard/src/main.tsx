@@ -11,6 +11,7 @@ import { LANGUAGES, currentLocale, hasKey, initialLocale, rich, setLocale, t, tn
 import { MAX_CHARTED, METRICS, metric, metricHint, metricLabel, type MetricKey } from "./metrics.js";
 import { LinksPanel, Sheet } from "./links.js";
 import { AddSiteForm, AllSites, FirstSite, SiteMenu } from "./sites.js";
+import { inOrder, saveOrder, savedOrder } from "./site-order.js";
 import { AccountSheet } from "./account.js";
 import { AssistantDrawer } from "./assistant.js";
 import { forgetChats } from "./assistant-action.js";
@@ -182,6 +183,12 @@ function Headline({ view, stats, previous, compare }: { view: View; stats: Stats
 function App() {
   const [, setLanguage] = useState(currentLocale());
   const [sites, setSites] = useState<Site[] | null>(null);
+  // The order sites were dragged into in All sites, in this browser; the menu and the first site follow it.
+  const [order, setOrder] = useState<string[]>(savedOrder);
+  const ordered = useMemo(() => (sites ? inOrder(sites, order) : null), [sites, order]);
+  // The site shown when the address names none: the first in that order when the page loaded, so
+  // moving a site to the top does not change the site on screen.
+  const [firstId, setFirstId] = useState("");
   const [view, setView] = useState<View>(readView);
   // Comparison choices do not change the current-range panels or funnel counts.
   const panelView = useMemo<View>(() => ({ ...view, compare: "off", compareFrom: "", compareTo: "" }), [view.site, view.period, view.from, view.to, view.filters]);
@@ -252,12 +259,14 @@ function App() {
       .sites()
       .then((r) => {
         // Start the live count before mounting panels that request expensive reports.
-        const selected = r.sites.find((s) => s.id === view.site) ?? r.sites[0];
+        const first = inOrder(r.sites, savedOrder())[0];
+        const selected = r.sites.find((s) => s.id === view.site) ?? first;
         if (selected) void api.realtime(selected.id).catch(() => {});
+        setFirstId(first?.id ?? "");
         setSites(r.sites);
         setMoving(r.moving?.through ?? null);
         // A ?site= that names no site, such as one deleted since the link was made, gives way to the first.
-        setView((v) => (v.site && !r.sites.some((s) => s.id === v.site) ? { ...v, site: r.sites[0]?.id ?? "" } : v));
+        setView((v) => (v.site && !r.sites.some((s) => s.id === v.site) ? { ...v, site: first?.id ?? "" } : v));
       })
       .catch(fail);
   }, []);
@@ -378,7 +387,7 @@ function App() {
       .catch((e: Error) => setFailure(e.message));
   };
 
-  const site = sites?.find((s) => s.id === view.site) ?? sites?.[0];
+  const site = sites?.find((s) => s.id === view.site) ?? sites?.find((s) => s.id === firstId) ?? ordered?.[0];
 
   // A site with no visits yet shows the install steps, and checks every few seconds for its first visit.
   // A connected site is counted by its own install, so it never waits here for setup.
@@ -448,7 +457,7 @@ function App() {
             <div class="identity-text">
               {sites && (sites.length > 1 || (install.managed && !readOnly)) ? (
                 <SiteMenu
-                  sites={sites}
+                  sites={ordered ?? sites}
                   current={site}
                   canAdd={install.managed && !readOnly}
                   onPick={(id) => update({ site: id, filters: [] })}
@@ -571,10 +580,14 @@ function App() {
           }}
         />
       ) : null}
-      {allOpen && sites ? (
+      {allOpen && ordered ? (
         <AllSites
-          sites={sites}
+          sites={ordered}
           view={view}
+          onReorder={(ids) => {
+            saveOrder(ids);
+            setOrder(ids);
+          }}
           onClose={() => setAllOpen(false)}
           onAdd={install.managed && !readOnly ? () => {
             setAllOpen(false);
@@ -628,7 +641,7 @@ function App() {
             <span><strong>{t("welcome.waiting")}</strong><span>{t("welcome.waitingHint")}</span></span>
           </p>
           <div class="welcome-steps">
-            <Install site={site} sites={sites} />
+            <Install site={site} sites={sites} canAddDomain={!readOnly} />
           </div>
         </section>
       ) : null}

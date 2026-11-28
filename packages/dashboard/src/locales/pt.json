@@ -1164,5 +1164,12 @@
   "account.siteViewer": "Você pode consultar os relatórios apenas de {site}.",
   "welcome.waiting": "À espera da primeira visita",
   "welcome.waitingHint": "Esta página é preenchida automaticamente quando chega uma visita.",
-  "app.signOutConfirm": "Sair do Runlight?"
+  "app.signOutConfirm": "Sair do Runlight?",
+  "sites.yourOrder": "Sua ordem",
+  "sites.move": "Mover {name}",
+  "sites.moveHint": "Arraste para reordenar ou use as setas para cima e para baixo",
+  "sites.moved": "{name} agora está na posição {position} de {total}",
+  "install.ownTitle": "Carregar do seu próprio domínio",
+  "install.ownHelp": "Bloqueadores de anúncios deixam passar mais visitas quando o script vem do próprio domínio do seu site. Adicione um como {example} agora, antes de adicionar o script, para adicioná-lo uma só vez.",
+  "install.ownPending": "O script abaixo carrega de {domain} e conta visitas assim que a verificação deste domínio passar. Adicione primeiro o registro e depois o script."
 }

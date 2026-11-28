@@ -3216,6 +3216,29 @@ h1 .home:hover {
 /* Copy-a-prompt row */
 
 /* A callout for the copy-a-prompt helpers: filled, with an icon, not a dashed outline. */
+/* Loading the script from the site's own domain, set up in the install steps. */
+.own-domain-box {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--sunk);
+}
+
+.own-domain-box .callout-text {
+  display: grid;
+  gap: 4px;
+}
+
+.own-domain-box strong {
+  color: var(--ink);
+}
+
+.domain-list.own-domain {
+  margin: 0;
+}
+
 .prompt-row {
   display: flex;
   align-items: center;
@@ -4371,9 +4394,65 @@ button.sign-out {
   white-space: nowrap;
 }
 
-.all-table th:first-child,
-.all-table td:first-child {
+.all-table th:nth-child(2),
+.all-table td:nth-child(2) {
   text-align: left;
+}
+
+/* The handles that drag a row into the order kept in this browser. */
+.all-table .grip-cell {
+  width: 28px;
+  padding-left: 0;
+  padding-right: 0;
+  text-align: center;
+}
+
+.all-table .grip-handle,
+.all-table .sort-heading.grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--faint);
+}
+
+.all-table .grip-handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+.all-table .grip-handle:hover,
+.all-table .sort-heading.grip:hover,
+.all-table .sort-heading.grip.on {
+  color: var(--ink);
+}
+
+.all-table .grip-handle:hover {
+  background: var(--bar);
+}
+
+.all-table .grip-cell .icon {
+  stroke-width: 2.4;
+}
+
+.all-table.dragging,
+.all-table.dragging .grip-handle {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.all-table tr.lifted {
+  position: relative;
+  z-index: 1;
+  background: var(--sunk);
+  box-shadow: var(--shadow), 0 0 0 1px var(--line);
+}
+
+.all-table tr.lifted td {
+  border-top-color: transparent;
 }
 
 .all-table td {
