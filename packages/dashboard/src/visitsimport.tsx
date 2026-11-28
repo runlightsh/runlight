@@ -30,9 +30,9 @@ interface Progress {
 const idle: Progress = { running: false, done: 0, total: 0, pageviews: 0, events: 0, visits: 0, finished: false, stopped: false, error: "" };
 const bare = (host: string) => host.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
 
-/** Settings, Import, Visits: history from Umami's API, a CSV file, or Plausible's daily totals. */
+/** Settings, Import, Visits: Plausible's daily totals, or history from Umami's API or a CSV file. */
 export function ImportVisits({ site }: { site: Site }) {
-  const [from, setFrom] = useState<"umami" | "csv" | "plausible">("umami");
+  const [from, setFrom] = useState<"plausible" | "umami" | "csv">("plausible");
   return (
     <div class="settings-group">
       <p class="settings-text">{t("visits.intro")}</p>
@@ -42,14 +42,14 @@ export function ImportVisits({ site }: { site: Site }) {
       <div class="field-row">
         <span class="field-label">{t("visits.from")}</span>
         <div class="ops" role="radiogroup" aria-label={t("visits.from")}>
-          {(["umami", "csv", "plausible"] as const).map((f) => (
+          {(["plausible", "umami", "csv"] as const).map((f) => (
             <button type="button" role="radio" aria-checked={from === f} class={from === f ? "op on" : "op"} onClick={() => setFrom(f)}>
-              {t(f === "umami" ? "visits.fromUmami" : f === "csv" ? "visits.fromCsv" : "visits.fromPlausible")}
+              {t(f === "plausible" ? "visits.fromPlausible" : f === "umami" ? "visits.fromUmami" : "visits.fromCsv")}
             </button>
           ))}
         </div>
       </div>
-      {from === "umami" ? <UmamiVisits site={site} /> : from === "csv" ? <CsvVisits site={site} /> : <PlausibleVisits site={site} />}
+      {from === "plausible" ? <PlausibleVisits site={site} /> : from === "umami" ? <UmamiVisits site={site} /> : <CsvVisits site={site} />}
     </div>
   );
 }
