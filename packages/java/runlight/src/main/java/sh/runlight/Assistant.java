@@ -125,7 +125,7 @@ public final class Assistant {
           "fr", "Avec plaisir. Demandez-moi autre chose sur vos statistiques.",
           "es", "De nada. Pregúntame lo que quieras sobre tus estadísticas.",
           "de", "Gern geschehen. Frag mich gern noch etwas zu deinen Statistiken.",
-          "pt", "De nada. Pergunte o que quiser sobre suas estatísticas.");
+          "pt", "De nada. Pergunta o que quiseres sobre as tuas estatísticas.");
 
   private static Map<String, Object> provider(Object id) {
     for (Map<String, Object> p : PROVIDERS) {

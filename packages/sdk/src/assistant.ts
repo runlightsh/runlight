@@ -161,7 +161,7 @@ const WELCOME: Record<string, string> = {
   fr: "Avec plaisir. Demandez-moi autre chose sur vos statistiques.",
   es: "De nada. Pregúntame lo que quieras sobre tus estadísticas.",
   de: "Gern geschehen. Frag mich gern noch etwas zu deinen Statistiken.",
-  pt: "De nada. Pergunte o que quiser sobre suas estatísticas.",
+  pt: "De nada. Pergunta o que quiseres sobre as tuas estatísticas.",
 };
 
 /** A short reply to a message that only says thanks or OK, or null when the message asks something. */

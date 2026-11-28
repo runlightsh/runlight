@@ -465,7 +465,7 @@ fn welcome(language: &str) -> &'static str {
         "fr" => "Avec plaisir. Demandez-moi autre chose sur vos statistiques.",
         "es" => "De nada. Pregúntame lo que quieras sobre tus estadísticas.",
         "de" => "Gern geschehen. Frag mich gern noch etwas zu deinen Statistiken.",
-        "pt" => "De nada. Pergunte o que quiser sobre suas estatísticas.",
+        "pt" => "De nada. Pergunta o que quiseres sobre as tuas estatísticas.",
         _ => "You're welcome. Ask me anything else about your stats.",
     }
 }
