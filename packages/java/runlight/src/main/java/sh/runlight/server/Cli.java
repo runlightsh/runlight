@@ -31,8 +31,8 @@ import sh.runlight.http.Fetcher;
  * crontab, give someone locked out a new password, print the setup link, make the tables, and read
  * an access log for AI agents.
  *
- * <p>The core has no dependencies, so the database's JDBC driver goes on the class path beside the
- * jar: {@code java -cp runlight.jar:sqlite-jdbc.jar sh.runlight.server.Cli}.
+ * <p>The core has no dependencies, so the database's JDBC driver goes in a folder beside the jar,
+ * and both go on the class path from there: {@code java -cp "*" sh.runlight.server.Cli}.
  */
 public final class Cli {
   private Cli() {}
@@ -54,12 +54,14 @@ public final class Cli {
         runlight --version            Print the version
 
       runlight stands for the jar with your database's JDBC driver beside it on
-      the class path, which the jar does not include:
-        java -cp runlight.jar:sqlite-jdbc.jar sh.runlight.server.Cli
+      the class path, which the jar does not include. Put the two in a folder
+      of their own and run this there:
+        java -cp "*" sh.runlight.server.Cli
+      The * takes every jar in the folder, whatever version its name carries.
       Use sqlite-jdbc for SQLite (the default), the PostgreSQL JDBC driver for
       Postgres, and MySQL Connector/J or MariaDB Connector/J for MySQL and
-      MariaDB. On Windows, separate the jars with ; instead of :. The agents
-      command needs no driver, so java -jar runlight.jar agents works too.
+      MariaDB. The agents command needs no driver, so java -jar with the
+      runlight jar alone works too.
 
       Settings are environment variables, or lines such as
       RUNLIGHT_URL=https://stats.example.com in runlight.properties in the working
@@ -211,7 +213,7 @@ public final class Cli {
       if (e.getMessage() != null && e.getMessage().contains("No suitable driver")) {
         return text
             + "\nPut the database's JDBC driver on the class path beside the jar, as in"
-            + " java -cp runlight.jar:sqlite-jdbc.jar sh.runlight.server.Cli. "
+            + " java -cp \"*\" sh.runlight.server.Cli, run in a folder with both jars. "
             + PROGRAM
             + " --help says which.";
       }
