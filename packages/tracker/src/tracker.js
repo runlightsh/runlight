@@ -7,7 +7,7 @@
 //   data-site="id"         which site, for the standalone server
 //   data-hash              count changes to location.hash as pageviews
 //   data-404               this page is a 404, record it as one
-//   data-dnt               honour Do Not Track
+//   data-dnt               honour Do Not Track and Global Privacy Control
 //   data-outbound="false"  do not record outbound link clicks
 //   data-downloads="false" do not record file downloads
 //   data-exclude="/admin/*,/preview/*"  record nothing on these pages
@@ -53,7 +53,9 @@
   // own switch still keeps, has no end.
   // Standing down sends nothing, but the script still sets up, so every call a site makes, runlight.pageview()
   // included, still works.
-  var off = n.webdriver || (has("dnt") && (n.doNotTrack == 1 || w.doNotTrack == 1));
+  // Do Not Track or Global Privacy Control, for a site that asks with data-dnt. (window.doNotTrack was only
+  // ever set by Internet Explorer and the first Edge, which cannot run this script.)
+  var off = n.webdriver || (has("dnt") && (n.doNotTrack == 1 || n.globalPrivacyControl));
   var mode = (/[?&]runlight=(ignore|track|pick)\b/.exec(loc.search) || [])[1];
   try {
     var store = localStorage;
@@ -130,10 +132,10 @@
   };
   var measureScroll = () => {
     var el = d.documentElement;
-    var total = Math.max(el.scrollHeight, d.body ? d.body.scrollHeight : 0);
+    var total = Math.max(el.scrollHeight, (d.body || el).scrollHeight);
     var seen = w.scrollY + w.innerHeight;
     var depth = total > 0 ? Math.min(100, Math.round((seen / total) * 100)) : 100;
-    if (depth > scrolled) scrolled = depth;
+    scrolled = Math.max(scrolled, depth);
   };
 
 
@@ -148,7 +150,8 @@
     flush();
     pageUrl = url;
     skip = excludes.some((x) => x.test(new URL(url).pathname));
-    pageviewId = Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => (b + 256).toString(36).slice(-2)).join("");
+    // Each byte as two base-36 characters: 256 to 511 run from "74" to "e7".
+    pageviewId = Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => (b + 256).toString(36)).join("");
     engaged = 0;
     scrolled = 0;
     measureScroll();
@@ -235,7 +238,7 @@
         Array.from(tagged.attributes).forEach((a) => {
           if (!a.name.indexOf("data-runlight-")) props[a.name.slice(14)] = a.value;
         });
-        track(tagged.getAttribute("data-runlight"), props);
+        track(tagged.dataset.runlight, props);
       }
 
       if (!link || tagged) return;

@@ -149,6 +149,8 @@ export interface Remote {
 export interface RemoteInfo {
   lastSeen: number | null;
   retentionMonths: number | null | undefined;
+  /** Whether the install drops hits that ask not to be tracked; undefined when it does not say. */
+  privacySignals: boolean | undefined;
   connection: "ok" | "refused" | "unreachable";
 }
 
@@ -195,6 +197,11 @@ export const envValue = (name: string): string | undefined => {
 };
 
 /** A setting refused, such as a site's domain or the assistant's service, as a code the dashboard says in its own words. */
+/** Whether a request carries Do Not Track or Global Privacy Control, the browser's ask not to be tracked. */
+export function asksNotToTrack(request: Request): boolean {
+  return request.headers.get("sec-gpc")?.trim() === "1" || request.headers.get("dnt")?.trim() === "1";
+}
+
 export class SettingsError extends RangeError {
   constructor(
     message: string,
@@ -579,13 +586,13 @@ export class Runlight {
     if (!remote) return null;
     const cached = this.remoteSeen.get(id);
     if (cached && this.now() - cached.at < 60_000) return cached;
-    let info: RemoteInfo = { lastSeen: cached?.lastSeen ?? null, retentionMonths: undefined, connection: "unreachable" };
+    let info: RemoteInfo = { lastSeen: cached?.lastSeen ?? null, retentionMonths: undefined, privacySignals: undefined, connection: "unreachable" };
     try {
       const answer = await installFetch(`${remote.url}/api/sites`, { headers: { authorization: `Bearer ${remote.token}` }, timeoutMs: 8000, local: this.localInstalls });
       if (answer.status === 401 || answer.status === 403) info = { ...info, connection: "refused" };
-      const body = (await readJsonCapped(answer, REMOTE_MAX_BYTES).catch(() => null)) as { sites?: Array<{ id: string; lastSeen: number | null; retentionMonths?: number | null }> } | null;
+      const body = (await readJsonCapped(answer, REMOTE_MAX_BYTES).catch(() => null)) as { sites?: Array<{ id: string; lastSeen: number | null; retentionMonths?: number | null; privacySignals?: boolean }> } | null;
       const there = body?.sites?.find((s) => s.id === remote.site);
-      if (there) info = { lastSeen: there.lastSeen ?? null, retentionMonths: there.retentionMonths ?? null, connection: "ok" };
+      if (there) info = { lastSeen: there.lastSeen ?? null, retentionMonths: there.retentionMonths ?? null, privacySignals: there.privacySignals === undefined ? undefined : there.privacySignals === true, connection: "ok" };
     } catch {}
     this.remoteSeen.set(id, { at: this.now(), ...info });
     return info;
@@ -687,6 +694,8 @@ export class Runlight {
     if (!this.configured.some((site) => site.id === id)) throw new SettingsError("Unknown site", "unknown_site");
     await this.store.deleteSite(id);
     await this.store.setSetting(`retention:${id}`, null);
+    await this.store.setSetting(`signals:${id}`, null);
+    this.signalCache.delete(id);
     await this.store.setSetting(`observe-key:${id}`, null);
     await this.store.setSetting(`rollup-zone:${id}`, null);
     await this.store.setSetting(`orphans-swept:${id}`, null);
@@ -710,7 +719,7 @@ export class Runlight {
    * Every field is checked before anything changes, since a new timezone clears the
    * built days and a shorter retention deletes visits, and pruning starts only once saved.
    */
-  async updateSite(id: string, patch: SiteOverrides & { hostnames?: unknown; retentionMonths?: number | null }): Promise<SiteRow> {
+  async updateSite(id: string, patch: SiteOverrides & { hostnames?: unknown; retentionMonths?: number | null; privacySignals?: boolean }): Promise<SiteRow> {
     await this.init();
     const current = this.configured.find((site) => site.id === id);
     if (!current) throw new SettingsError("Unknown site", "unknown_site");
@@ -723,6 +732,7 @@ export class Runlight {
     if (timezone !== undefined && !isTimezone(timezone)) throw new SettingsError(`Unknown timezone "${patch.timezone}"`, "unknown_timezone", { timezone });
     const hostnames = this.managedSites && patch.hostnames !== undefined && !this.remotes.has(id) ? this.hostnamesFor(patch.hostnames, id) : undefined;
     if (patch.retentionMonths !== undefined) this.checkRetention(id, patch.retentionMonths);
+    if (patch.privacySignals !== undefined) this.checkPrivacySignals(id, patch.privacySignals);
     if (timezone !== undefined && timezone !== this.site(id)?.timezone) await this.zoneChanged(id, timezone);
     if (this.managedSites) {
       const next: SiteRow = { ...current, ...(name !== undefined ? { name } : {}), ...(timezone !== undefined ? { timezone } : {}), ...(hostnames ? { hostnames } : {}) };
@@ -734,7 +744,39 @@ export class Runlight {
       this.overrides.set(id, next);
     }
     if (patch.retentionMonths !== undefined) await this.setRetention(id, patch.retentionMonths);
+    if (patch.privacySignals !== undefined) await this.setPrivacySignals(id, patch.privacySignals);
     return this.site(id)!;
+  }
+
+  /**
+   * Whether a site drops hits from browsers that ask not to be tracked, with Do Not Track (`DNT: 1`)
+   * or Global Privacy Control (`Sec-GPC: 1`). Off unless it is turned on; the tracker's data-dnt
+   * stands down in such a browser before it sends anything, and this catches every other hit.
+   */
+  async privacySignals(site: string): Promise<boolean> {
+    return (await this.store.setting(`signals:${site}`)) === "1";
+  }
+
+  private checkPrivacySignals(site: string, on: unknown): void {
+    if (!this.site(site) || this.remotes.has(site)) throw new SettingsError("Unknown site", "unknown_site");
+    if (typeof on !== "boolean") throw new SettingsError("privacySignals is true or false", "privacy_signals_bad");
+  }
+
+  async setPrivacySignals(site: string, on: boolean): Promise<void> {
+    this.checkPrivacySignals(site, on);
+    await this.store.setSetting(`signals:${site}`, on ? "1" : null);
+    this.signalCache.delete(site);
+  }
+
+  /** The setting as tracker hits read it, kept for half a minute so a hit asking not to be tracked costs no query. */
+  private readonly signalCache = new Map<string, { at: number; on: boolean }>();
+  private async honoursSignals(site: string): Promise<boolean> {
+    const now = this.now();
+    const cached = this.signalCache.get(site);
+    if (cached && now - cached.at < 30_000) return cached.on;
+    const on = await this.privacySignals(site);
+    this.signalCache.set(site, { at: now, on });
+    return on;
   }
 
   /** How many months of visits a site keeps, or null to keep everything (the default). */
@@ -1104,6 +1146,8 @@ export class Runlight {
     await this.init();
     const site = this.siteFor(payload.url.hostname, payload.site) ?? (await this.setupSite(payload.url.hostname, payload.site));
     if (!site) return null;
+    // A browser that asks not to be tracked, on a site that honours it, is dropped like a bot.
+    if (asksNotToTrack(request) && (await this.honoursSignals(site.id))) return null;
     const page = parsePage(payload.url);
     const hit: Hit = {
       site: site.id,

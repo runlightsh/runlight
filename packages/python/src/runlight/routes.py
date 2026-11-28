@@ -2206,6 +2206,10 @@ class Routes:
         if retention is not _js.UNDEFINED and retention is not None and _js.number(retention) not in RETENTION_MONTHS:
             months = ", ".join(str(m) for m in RETENTION_MONTHS)
             return coded(f"Keep visits for {months} months, or forever", "retention_bad", 400, {"months": months})
+        signals = _get(body, "privacySignals")
+        # A JSON boolean only, so 0 and 1 are refused as TS refuses them.
+        if signals is not _js.UNDEFINED and not isinstance(signals, bool):
+            return coded("privacySignals is true or false", "privacy_signals_bad", 400)
         id_ = _decode_part(raw_id)
         if id_ is None:
             return coded("Unknown site", "unknown_site", 404)
@@ -2216,6 +2220,8 @@ class Routes:
             forward: dict[str, Any] = {}
             if retention is not _js.UNDEFINED:
                 forward["retentionMonths"] = retention
+            if signals is not _js.UNDEFINED:
+                forward["privacySignals"] = signals
             if _defined(body, "timezone") and _js.string(body["timezone"]) != (rl.site(id_) or {}).get("timezone", _js.UNDEFINED):
                 forward["timezone"] = _js.string(body["timezone"])
             if remote and forward:
@@ -2235,6 +2241,8 @@ class Routes:
             patch: dict[str, Any] = {}
             if not remote and retention is not _js.UNDEFINED:
                 patch["retentionMonths"] = None if retention is None else _js.number(retention)
+            if not remote and signals is not _js.UNDEFINED:
+                patch["privacySignals"] = signals is True
             if _defined(body, "name"):
                 patch["name"] = _js.string(body["name"])
             if _defined(body, "timezone"):
@@ -2301,6 +2309,10 @@ class Routes:
                 # Left out for a connected install that cannot be reached, so nobody reads "forever" by mistake.
                 if not shared:
                     row["retentionMonths"] = _field(rl.remote_info(site["id"]), "retentionMonths") if remote else rl.retention(site["id"])
+                # Whether hits asking not to be tracked are dropped; left out like retention when a connected install
+                # does not say.
+                if not shared:
+                    row["privacySignals"] = _field(rl.remote_info(site["id"]), "privacySignals") if remote else rl.privacy_signals(site["id"])
                 # Whether a connected install still takes this server's token, so the dashboard offers to connect it
                 # again only when it no longer does.
                 if remote and not shared:

@@ -190,6 +190,31 @@ const BASICS: Scenario[] = [
       { ...get("/api/realtime"), advance: 6 * 60_000 },
     ],
   },
+  {
+    // Off until it is turned on: then a hit from a browser sending DNT: 1 or Sec-GPC: 1 is dropped, and any
+    // other value, or none, is counted as before.
+    name: "a site that honours Do Not Track and Global Privacy Control",
+    site: { hostnames: ["example.com"], timezone: "UTC" },
+    start: Date.UTC(2026, 9, 6, 9, 0),
+    token: "conformance",
+    steps: [
+      get("/api/sites"),
+      hit({ k: "pageview", u: "https://example.com/", i: "g1" }, "203.0.113.1", CHROME, { "sec-gpc": "1" }),
+      { method: "PATCH", path: "/api/sites/default", headers: json, body: { privacySignals: "yes" } },
+      { method: "PATCH", path: "/api/sites/default", headers: json, body: { privacySignals: true } },
+      get("/api/sites"),
+      hit({ k: "pageview", u: "https://example.com/a", i: "g2" }, "203.0.113.1", CHROME, { "sec-gpc": "1" }),
+      hit({ k: "event", u: "https://example.com/a", i: "g2", n: "Signup" }, "203.0.113.1", CHROME, { "sec-gpc": "1" }),
+      hit({ k: "pageview", u: "https://example.com/b", i: "d1" }, "198.51.100.7", CHROME, { dnt: "1" }),
+      hit({ k: "pageview", u: "https://example.com/c", i: "n1" }, "192.0.2.4", CHROME, { dnt: "0", "sec-gpc": "0" }),
+      get("/api/stats?period=today&compare=off"),
+      get("/api/breakdown?period=today&dimension=page"),
+      { method: "PATCH", path: "/api/sites/default", headers: json, body: { privacySignals: false } },
+      hit({ k: "pageview", u: "https://example.com/d", i: "g3" }, "203.0.113.1", CHROME, { "sec-gpc": "1" }),
+      get("/api/sites"),
+      get("/api/stats?period=today&compare=off"),
+    ],
+  },
 ];
 
 const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Mobile Safari/537.36";

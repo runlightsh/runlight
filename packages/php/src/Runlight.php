@@ -156,6 +156,8 @@ final class Runlight
     private array $remotes = [];
     /** @var array<string, array> */
     private array $remoteSeen = [];
+    /** @var array<string, array{at: int, on: bool}> each site's privacySignals as tracker hits read it, kept for half a minute */
+    private array $signalCache = [];
     /** @var array<string, array{name?: string, timezone?: string}> */
     private array $overrides = [];
     /** @var (callable(string): ?array)|null */
@@ -658,12 +660,13 @@ final class Runlight
     }
 
     /**
-     * What a connected install says about its site: its last visit and how long it keeps visits, asked
-     * at most once a minute. Retention is Undefined while the install cannot be reached, and `connection`
+     * What a connected install says about its site: its last visit, how long it keeps visits, and whether
+     * it drops hits that ask not to be tracked, asked at most once a minute. Retention is Undefined while the
+     * install cannot be reached, privacySignals is Undefined when the install does not say, and `connection`
      * says whether it answered ("ok"), refused this server's token ("refused"), or could not be reached
      * ("unreachable").
      *
-     * @return array{lastSeen: int|float|null, retentionMonths: int|float|null|Undefined, connection: string}|null
+     * @return array{lastSeen: int|float|null, retentionMonths: int|float|null|Undefined, privacySignals: bool|Undefined, connection: string}|null
      */
     public function remoteInfo(string $id): ?array
     {
@@ -676,7 +679,7 @@ final class Runlight
             unset($cached['at']);
             return $cached;
         }
-        $info = ['lastSeen' => $cached['lastSeen'] ?? null, 'retentionMonths' => Undefined::value(), 'connection' => 'unreachable'];
+        $info = ['lastSeen' => $cached['lastSeen'] ?? null, 'retentionMonths' => Undefined::value(), 'privacySignals' => Undefined::value(), 'connection' => 'unreachable'];
         try {
             $answer = Safefetch::installFetch("{$remote['url']}/api/sites", ['headers' => ['authorization' => "Bearer {$remote['token']}"], 'timeoutMs' => 8000, 'maxBytes' => self::REMOTE_MAX_BYTES, 'local' => $this->localInstalls], $this->fetcher);
             if ($answer->status === 401 || $answer->status === 403) {
@@ -692,7 +695,12 @@ final class Runlight
                     continue;
                 }
                 if (($s['id'] ?? null) === $remote['site']) {
-                    $info = ['lastSeen' => $s['lastSeen'] ?? null, 'retentionMonths' => $s['retentionMonths'] ?? null, 'connection' => 'ok'];
+                    $info = [
+                        'lastSeen' => $s['lastSeen'] ?? null,
+                        'retentionMonths' => $s['retentionMonths'] ?? null,
+                        'privacySignals' => array_key_exists('privacySignals', $s) ? $s['privacySignals'] === true : Undefined::value(),
+                        'connection' => 'ok',
+                    ];
                     break;
                 }
             }
@@ -905,6 +913,8 @@ final class Runlight
         }
         $this->store->deleteSite($id);
         $this->store->setSetting("retention:$id", null);
+        $this->store->setSetting("signals:$id", null);
+        unset($this->signalCache[$id]);
         $this->store->setSetting("observe-key:$id", null);
         $this->store->setSetting("rollup-zone:$id", null);
         $this->store->setSetting("orphans-swept:$id", null);
@@ -931,7 +941,7 @@ final class Runlight
      * built days and a shorter retention deletes visits, and pruning starts only once saved.
      * A key left out of `$patch` is left alone, as TS's undefined is.
      *
-     * @param array{name?: mixed, timezone?: mixed, hostnames?: mixed, retentionMonths?: int|float|null} $patch
+     * @param array{name?: mixed, timezone?: mixed, hostnames?: mixed, retentionMonths?: int|float|null, privacySignals?: mixed} $patch
      */
     public function updateSite(string $id, array $patch): array
     {
@@ -966,6 +976,9 @@ final class Runlight
         if (array_key_exists('retentionMonths', $patch)) {
             $this->checkRetention($id, $patch['retentionMonths']);
         }
+        if (array_key_exists('privacySignals', $patch)) {
+            $this->checkPrivacySignals($id, $patch['privacySignals']);
+        }
         if ($timezone !== null && $timezone !== ($this->site($id)['timezone'] ?? null)) {
             $this->zoneChanged($id, $timezone);
         }
@@ -996,7 +1009,56 @@ final class Runlight
         if (array_key_exists('retentionMonths', $patch)) {
             $this->setRetention($id, $patch['retentionMonths']);
         }
+        if (array_key_exists('privacySignals', $patch)) {
+            $this->setPrivacySignals($id, $patch['privacySignals']);
+        }
         return $this->site($id);
+    }
+
+    /**
+     * Whether a site drops hits from browsers that ask not to be tracked, with Do Not Track (`DNT: 1`)
+     * or Global Privacy Control (`Sec-GPC: 1`). Off unless it is turned on; the tracker's data-dnt
+     * stands down in such a browser before it sends anything, and this catches every other hit.
+     */
+    public function privacySignals(string $site): bool
+    {
+        return $this->store->setting("signals:$site") === '1';
+    }
+
+    private function checkPrivacySignals(string $site, mixed $on): void
+    {
+        if ($this->site($site) === null || isset($this->remotes[$site])) {
+            throw new SettingsError('Unknown site', 'unknown_site');
+        }
+        if (!is_bool($on)) {
+            throw new SettingsError('privacySignals is true or false', 'privacy_signals_bad');
+        }
+    }
+
+    public function setPrivacySignals(string $site, mixed $on): void
+    {
+        $this->checkPrivacySignals($site, $on);
+        $this->store->setSetting("signals:$site", $on ? '1' : null);
+        unset($this->signalCache[$site]);
+    }
+
+    /** The setting as tracker hits read it, kept for half a minute so a hit asking not to be tracked costs no query. */
+    private function honoursSignals(string $site): bool
+    {
+        $now = $this->now();
+        $cached = $this->signalCache[$site] ?? null;
+        if ($cached !== null && $now - $cached['at'] < 30_000) {
+            return $cached['on'];
+        }
+        $on = $this->privacySignals($site);
+        $this->signalCache[$site] = ['at' => $now, 'on' => $on];
+        return $on;
+    }
+
+    /** Whether a request carries Do Not Track or Global Privacy Control, the browser's ask not to be tracked. */
+    public static function asksNotToTrack(Request $request): bool
+    {
+        return Js::trim($request->headers->get('sec-gpc') ?? '') === '1' || Js::trim($request->headers->get('dnt') ?? '') === '1';
     }
 
     /** How many months of visits a site keeps, or null to keep everything (the default). */
@@ -1589,6 +1651,10 @@ final class Runlight
         $url = $payload['url'];
         $site = $this->siteFor($url->hostname, $payload['site']) ?? $this->setupSite($url->hostname, $payload['site']);
         if ($site === null) {
+            return;
+        }
+        // A browser that asks not to be tracked, on a site that honours it, is dropped like a bot.
+        if (self::asksNotToTrack($request) && $this->honoursSignals($site['id'])) {
             return;
         }
 

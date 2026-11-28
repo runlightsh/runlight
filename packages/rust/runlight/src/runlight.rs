@@ -232,8 +232,15 @@ pub struct RemoteInfo {
     pub last_seen: Option<f64>,
     /// How long it keeps visits: `None` while it cannot be reached (undefined), `Some(None)` for forever.
     pub retention_months: Option<Option<f64>>,
+    /// Whether it drops hits that ask not to be tracked: `None` when it does not say.
+    pub privacy_signals: Option<bool>,
     /// `ok`, `refused`, or `unreachable`.
     pub connection: &'static str,
+}
+
+/// Whether a request carries Do Not Track or Global Privacy Control, the browser's ask not to be tracked.
+pub fn asks_not_to_track(request: &Request) -> bool {
+    ["sec-gpc", "dnt"].iter().any(|name| request.headers.get(name).is_some_and(|v| js::trim(&v) == "1"))
 }
 
 /// An environment variable, trimmed, or `None` when it is empty.
@@ -277,6 +284,8 @@ struct State {
     remotes: Vec<(String, Remote)>,
     remote_seen: HashMap<String, (i64, RemoteInfo)>,
     link_domains: Option<(i64, HashSet<String>)>,
+    /// Each site's privacy signals setting as tracker hits read it, and when it was read.
+    signals: HashMap<String, (i64, bool)>,
     /// When the link domains last could not be read, after which they are not asked for again for a while.
     link_domains_failed: Option<std::time::Instant>,
     salts: HashMap<String, (String, String, Option<String>)>,
@@ -707,6 +716,7 @@ impl Runlight {
         let mut info = RemoteInfo {
             last_seen: cached.as_ref().and_then(|c| c.1.last_seen),
             retention_months: None,
+            privacy_signals: None,
             connection: "unreachable",
         };
         let init = FetchInit::default()
@@ -727,6 +737,7 @@ impl Runlight {
                 info = RemoteInfo {
                     last_seen: there.get("lastSeen").and_then(Value::as_f64),
                     retention_months: Some(there.get("retentionMonths").and_then(Value::as_f64)),
+                    privacy_signals: there.get("privacySignals").map(|v| *v == Value::Bool(true)),
                     connection: "ok",
                 };
             }
@@ -951,7 +962,7 @@ impl Runlight {
         }
         let store = &self.0.store;
         store.delete_site(id).await?;
-        for key in ["retention", "observe-key", "rollup-zone", "orphans-swept"] {
+        for key in ["retention", "signals", "observe-key", "rollup-zone", "orphans-swept"] {
             store.set_setting(&format!("{key}:{id}"), None).await?;
         }
         // A site made again with the same id starts its Umami import from the beginning.
@@ -967,6 +978,7 @@ impl Runlight {
         let mut state = self.state();
         state.configured.retain(|s| s.id != id);
         state.overrides.remove(id);
+        state.signals.remove(id);
         Ok(())
     }
 
@@ -1012,6 +1024,10 @@ impl Runlight {
             }
             None => None,
         };
+        let signals = match patch.get("privacySignals") {
+            Some(on) => Some(self.check_privacy_signals(id, on)?),
+            None => None,
+        };
         if let Some(tz) = &timezone
             && Some(tz.clone()) != self.site(Some(id)).map(|s| s.timezone)
         {
@@ -1047,7 +1063,45 @@ impl Runlight {
         if let Some(months) = retention {
             self.set_retention(id, months).await?;
         }
+        if let Some(on) = signals {
+            self.set_privacy_signals(id, on).await?;
+        }
         self.site(Some(id)).ok_or_else(|| Error::Range("Unknown site".into()))
+    }
+
+    /// Whether a site drops hits from browsers that ask not to be tracked, with Do Not Track (`DNT: 1`) or
+    /// Global Privacy Control (`Sec-GPC: 1`). Off unless it is turned on; the tracker's data-dnt stands down
+    /// in such a browser before it sends anything, and this catches every other hit.
+    pub async fn privacy_signals(&self, site: &str) -> Result<bool, Error> {
+        Ok(self.0.store.setting(&format!("signals:{site}")).await?.as_deref() == Some("1"))
+    }
+
+    fn check_privacy_signals(&self, site: &str, on: &Value) -> Result<bool, Error> {
+        if self.site(Some(site)).is_none() || self.is_remote(site) {
+            return Err(Error::settings("Unknown site", "unknown_site", &[]));
+        }
+        on.as_bool().ok_or_else(|| Error::settings("privacySignals is true or false", "privacy_signals_bad", &[]))
+    }
+
+    /// Turns a site's privacy signals setting on or off.
+    pub async fn set_privacy_signals(&self, site: &str, on: bool) -> Result<(), Error> {
+        self.check_privacy_signals(site, &Value::Bool(on))?;
+        self.0.store.set_setting(&format!("signals:{site}"), on.then_some("1")).await?;
+        self.state().signals.remove(site);
+        Ok(())
+    }
+
+    /// The setting as tracker hits read it, kept for half a minute so a hit asking not to be tracked costs no query.
+    async fn honours_signals(&self, site: &str) -> Result<bool, Error> {
+        let now = self.now();
+        if let Some((at, on)) = self.state().signals.get(site)
+            && now - at < 30_000
+        {
+            return Ok(*on);
+        }
+        let on = self.privacy_signals(site).await?;
+        self.state().signals.insert(site.to_string(), (now, on));
+        Ok(on)
     }
 
     /// How many months of visits a site keeps, or `None` to keep everything (the default).
@@ -1493,6 +1547,10 @@ impl Runlight {
                 None => return Ok(()),
             },
         };
+        // A browser that asks not to be tracked, on a site that honours it, is dropped like a bot.
+        if asks_not_to_track(request) && self.honours_signals(&site.id).await? {
+            return Ok(());
+        }
         if payload.kind == "engagement" {
             return self.engagement(&site, payload, now, done).await;
         }

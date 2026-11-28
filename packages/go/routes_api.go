@@ -850,6 +850,10 @@ func (rt *Routes) siteWrites(c *call, raw string, u *whatwg.URL) (*Response, err
 			return Coded("Keep visits for "+list+" months, or forever", "retention_bad", 400, params("months", list)), nil
 		}
 	}
+	signals, hasSignals := body.Get("privacySignals")
+	if _, isBool := signals.(bool); hasSignals && !isBool {
+		return Coded("privacySignals is true or false", "privacy_signals_bad", 400, nil), nil
+	}
 	if !decoded {
 		return Coded("Unknown site", "unknown_site", 404, nil), nil
 	}
@@ -859,6 +863,9 @@ func (rt *Routes) siteWrites(c *call, raw string, u *whatwg.URL) (*Response, err
 	forward := &js.Object{}
 	if hasRetention {
 		forward.Set("retentionMonths", retention)
+	}
+	if hasSignals {
+		forward.Set("privacySignals", signals)
 	}
 	if v, has := body.Get("timezone"); has {
 		if current, found := r.Site(id); !found || js.String(v) != current.Timezone {
@@ -883,6 +890,9 @@ func (rt *Routes) siteWrites(c *call, raw string, u *whatwg.URL) (*Response, err
 		if retention != nil {
 			patch.Retention = ptr(js.ToNumber(retention))
 		}
+	}
+	if !isRemote && hasSignals {
+		patch.PrivacySignals = signals == true
 	}
 	if v, has := body.Get("name"); has {
 		patch.Name = js.String(v)
@@ -1016,6 +1026,20 @@ func (rt *Routes) reads(c *call, path string, u *whatwg.URL) (*Response, error) 
 						return nil, err
 					}
 					view.Set("retentionMonths", months)
+				}
+			}
+			// Whether hits asking not to be tracked are dropped; left out like retention when a connected install does not say.
+			if shared == nil {
+				if isRemote {
+					if info := r.RemoteInfo(ctx, site.ID); info != nil && info.PrivacySignals != nil {
+						view.Set("privacySignals", *info.PrivacySignals)
+					}
+				} else {
+					on, err := r.PrivacySignals(ctx, site.ID)
+					if err != nil {
+						return nil, err
+					}
+					view.Set("privacySignals", on)
 				}
 			}
 			// Whether a connected install still takes this server's token, so the dashboard offers to connect

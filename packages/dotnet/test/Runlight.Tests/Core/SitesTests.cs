@@ -125,6 +125,52 @@ public sealed class SitesTests : CoreTestCase
         Assert.Null(await t.Rl.RetentionAsync("default"));
     }
 
+    [Theory]
+    [MemberData(nameof(Databases.KindData), MemberType = typeof(Databases))]
+    public async Task A_site_can_drop_hits_from_browsers_that_ask_not_to_be_tracked_with_Do_Not_Track_or_Global_Privacy_Control(string kind)
+    {
+        var t = await Harness.CreateAsync(kind, new SiteOptions { Hostnames = ["example.com"] });
+        var routes = t.Rl.Routes(new RoutesOptions { Token = "secret" });
+        Task<Response> Patch(object body) => routes.HandleAsync(new Request(
+            "https://example.com/runlight/api/sites/default",
+            "PATCH",
+            new Headers { ["authorization"] = "Bearer secret", ["content-type"] = "application/json" },
+            Json.Stringify(body)));
+        async Task<object?> Signals()
+        {
+            var answer = await routes.HandleAsync(new Request("https://example.com/runlight/api/sites", "GET", new Headers { ["authorization"] = "Bearer secret" }, ""));
+            return ((JsObject)Json.Parse(answer.Text())!).Arr("sites")!.Cast<JsObject>().First(s => s.Str("id") == "default").Get("privacySignals");
+        }
+        async Task<double> Pageviews() => (await t.StatsAsync(await t.TodayAsync())).Num("pageviews");
+        Task Send(JsObject body, string? ip = null, params (string Name, string Value)[] headers) =>
+            t.SendAsync(body, ip: ip, headers: headers.ToDictionary(h => h.Name, h => h.Value));
+        static JsObject Pageview(string page, string id) => new() { ["k"] = "pageview", ["u"] = page, ["i"] = id };
+
+        // Off by default: Runlight keeps nothing that identifies anyone, so a browser's ask is the site's to honour.
+        Assert.Equal("false", J(await Signals()));
+        await Send(Pageview("https://example.com/", "g1"), headers: ("sec-gpc", "1"));
+        Assert.Equal(1, await Pageviews());
+
+        var bad = await Patch(new JsObject { ["privacySignals"] = "yes" });
+        Assert.Equal(400, bad.Status);
+        Assert.Equal("privacy_signals_bad", ((JsObject)Json.Parse(bad.Text())!).Str("code"));
+        Assert.Equal(200, (await Patch(new JsObject { ["privacySignals"] = true })).Status);
+        Assert.Equal("true", J(await Signals()));
+        await Send(Pageview("https://example.com/a", "g2"), headers: ("sec-gpc", "1"));
+        await Send(Pageview("https://example.com/b", "d1"), "198.51.100.7", ("dnt", "1"));
+        await Send(new JsObject { ["k"] = "event", ["u"] = "https://example.com/a", ["i"] = "g2", ["n"] = "Signup" }, headers: ("sec-gpc", "1"));
+        // A browser that says no, or says nothing, is counted as before.
+        await Send(Pageview("https://example.com/c", "n1"), "192.0.2.4", ("dnt", "0"), ("sec-gpc", "0"));
+        Assert.Equal(2, await Pageviews());
+        Assert.Equal(0, await t.CountAsync("SELECT COUNT(*) AS n FROM rl_events WHERE name = ?", "Signup"));
+
+        Assert.Equal(200, (await Patch(new JsObject { ["privacySignals"] = false })).Status);
+        Assert.Null(await t.Store.SettingAsync("signals:default")); // off is no setting at all
+        await Send(Pageview("https://example.com/d", "g3"), headers: ("sec-gpc", "1"));
+        Assert.Equal(3, await Pageviews());
+        await Refused(() => t.Rl.SetPrivacySignalsAsync("elsewhere", true), "unknown_site");
+    }
+
     [Fact]
     public async Task Retention_counts_back_calendar_months_and_keeps_the_day_within_its_month()
     {
@@ -154,11 +200,13 @@ public sealed class SitesTests : CoreTestCase
         var site = await rl.AddSiteAsync(new JsObject { ["hostnames"] = "gone.example.com" });
         string id = site.Str("id")!;
         await rl.SetRetentionAsync(id, 12);
+        await rl.SetPrivacySignalsAsync(id, true);
         await rl.Store.SetSettingAsync("observe-key:" + id, "rlo_x");
         await rl.Store.SetSettingAsync("import:umami-visits:" + id + ":w1", "{}");
         await rl.DeleteSiteAsync(id);
         await rl.IdleAsync();
         Assert.Null(await rl.Store.SettingAsync("retention:" + id));
+        Assert.Null(await rl.Store.SettingAsync("signals:" + id));
         Assert.Null(await rl.Store.SettingAsync("observe-key:" + id));
         Assert.Null(await rl.Store.SettingAsync("import:umami-visits:" + id + ":w1"));
     }

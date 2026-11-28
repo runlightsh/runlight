@@ -2254,6 +2254,10 @@ module Runlight
         months = RETENTION_MONTHS.join(", ")
         return coded("Keep visits for #{months} months, or forever", "retention_bad", 400, { "months" => months })
       end
+      signals = Js.get(body, "privacySignals")
+      unless signals.equal?(UNDEFINED) || signals == true || signals == false
+        return coded("privacySignals is true or false", "privacy_signals_bad", 400)
+      end
       id = decode_part(raw_id)
       return coded("Unknown site", "unknown_site", 404) if id.nil?
 
@@ -2263,6 +2267,7 @@ module Runlight
         # settings: this server passes them on, and changes its own row only once the install took them.
         forward = {}
         forward["retentionMonths"] = retention unless retention.equal?(UNDEFINED)
+        forward["privacySignals"] = signals unless signals.equal?(UNDEFINED)
         if given?(body, "timezone") && Js.string(Js.get(body, "timezone")) != rl.site(id)&.[]("timezone")
           forward["timezone"] = Js.string(Js.get(body, "timezone"))
         end
@@ -2282,6 +2287,7 @@ module Runlight
         # update_site checks every field, hostnames too, before it changes anything.
         patch = {}
         patch["retentionMonths"] = retention.nil? ? nil : Js.number(retention) if remote.nil? && !retention.equal?(UNDEFINED)
+        patch["privacySignals"] = signals == true if remote.nil? && !signals.equal?(UNDEFINED)
         patch["name"] = Js.string(Js.get(body, "name")) if given?(body, "name")
         patch["timezone"] = Js.string(Js.get(body, "timezone")) if given?(body, "timezone")
         patch["hostnames"] = plain(Js.get(body, "hostnames")) if given?(body, "hostnames") && rl.managed_sites
@@ -2354,6 +2360,8 @@ module Runlight
           row["lastSeen"] = remote.nil? ? store.last_seen(site["id"]) : rl.remote_last_seen(site["id"])
           # Left out for a connected install that cannot be reached, so nobody reads "forever" by mistake.
           row["retentionMonths"] = remote.nil? ? rl.retention(site["id"]) : field(rl.remote_info(site["id"]), "retentionMonths") if shared.nil?
+          # Whether hits asking not to be tracked are dropped; left out like retention when a connected install does not say.
+          row["privacySignals"] = remote.nil? ? rl.privacy_signals(site["id"]) : field(rl.remote_info(site["id"]), "privacySignals") if shared.nil?
           # Whether a connected install still takes this server's token, so the dashboard offers to connect it
           # again only when it no longer does.
           row["connection"] = field(rl.remote_info(site["id"]), "connection") if !remote.nil? && shared.nil?

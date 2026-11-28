@@ -254,6 +254,69 @@ defmodule Runlight.RoutesTest do
     assert Runlight.site(rl, id)["timezone"] == "Asia/Tokyo"
   end
 
+  test "a site can drop hits from browsers that ask not to be tracked, with Do Not Track or Global Privacy Control" do
+    rl = rl(site: [hostnames: ["example.com"]])
+    handle = &Runlight.Routes.handle(Runlight.routes(rl, token: "secret"), &1)
+    patch = fn sent -> handle.(owner("/runlight/api/sites/default", "PATCH", sent)) end
+
+    site = fn ->
+      Enum.find(body(handle.(owner("/runlight/api/sites", "GET", nil)))["sites"], &(&1["id"] == "default"))
+    end
+
+    pageviews = fn ->
+      body(handle.(owner("/runlight/api/stats?period=today&compare=off", "GET", nil)))["stats"]["pageviews"]
+    end
+
+    send = fn hit, headers ->
+      Runlight.collect(
+        rl,
+        req(
+          "/runlight/e",
+          "POST",
+          [{"user-agent", "Mozilla/5.0 (Macintosh) Chrome/120.0 Safari/537.36"} | headers],
+          Jason.encode!(hit)
+        )
+      )
+    end
+
+    # Off by default: Runlight keeps nothing that identifies anyone, so a browser's ask is the site's to honour.
+    assert site.()["privacySignals"] == false
+    send.(%{k: "pageview", u: "https://example.com/", i: "g1"}, [{"sec-gpc", "1"}])
+    assert pageviews.() == 1
+
+    refused = patch.(%{privacySignals: "yes"})
+    assert refused.status == 400
+    assert body(refused)["code"] == "privacy_signals_bad"
+    assert patch.(%{privacySignals: true}).status == 200
+    assert site.()["privacySignals"] == true
+    assert Store.setting(rl.store, "signals:default") == "1"
+    send.(%{k: "pageview", u: "https://example.com/a", i: "g2"}, [{"sec-gpc", "1"}])
+    send.(%{k: "pageview", u: "https://example.com/b", i: "d1"}, [{"dnt", " 1 "}])
+    send.(%{k: "event", u: "https://example.com/a", i: "g2", n: "Signup"}, [{"sec-gpc", "1"}])
+    # A browser that says no, or says nothing, is counted as before.
+    send.(%{k: "pageview", u: "https://example.com/c", i: "n1"}, [{"dnt", "0"}, {"sec-gpc", "0"}])
+    assert pageviews.() == 2
+
+    assert patch.(%{privacySignals: false}).status == 200
+    assert Store.setting(rl.store, "signals:default") == nil
+    send.(%{k: "pageview", u: "https://example.com/d", i: "g3"}, [{"sec-gpc", "1"}])
+    assert pageviews.() == 3
+  end
+
+  test "a deleted site takes its privacy signals setting with it" do
+    rl = rl(managed_sites: true)
+    handle = &Runlight.Routes.handle(Runlight.routes(rl, token: "secret"), &1)
+
+    added =
+      handle.(owner("/runlight/api/sites", "POST", %{name: "Blog", hostnames: ["blog.example.com"], timezone: "UTC"}))
+
+    %{"site" => %{"id" => id}} = body(added)
+    assert handle.(owner("/runlight/api/sites/#{id}", "PATCH", %{privacySignals: true})).status == 200
+    assert Store.setting(rl.store, "signals:#{id}") == "1"
+    Runlight.delete_site(rl, id)
+    assert Store.setting(rl.store, "signals:#{id}") == nil
+  end
+
   test "questions sent at once count once each against a viewer's daily number" do
     now = fn -> 1_791_806_400_000 end
 

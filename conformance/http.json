@@ -6789,6 +6789,420 @@
       ]
     },
     {
+      "name": "a site that honours Do Not Track and Global Privacy Control",
+      "site": {
+        "hostnames": [
+          "example.com"
+        ],
+        "timezone": "UTC"
+      },
+      "start": 1791277200000,
+      "token": "conformance",
+      "steps": [
+        {
+          "method": "GET",
+          "path": "/api/sites",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "sites": [
+                {
+                  "id": "default",
+                  "name": "example.com",
+                  "hostnames": [
+                    "example.com"
+                  ],
+                  "timezone": "UTC",
+                  "lastSeen": null,
+                  "retentionMonths": null,
+                  "privacySignals": false
+                }
+              ],
+              "managed": false
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.1",
+            "sec-gpc": "1"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://example.com/",
+            "i": "g1"
+          },
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/sites/default",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "privacySignals": "yes"
+          },
+          "expect": {
+            "status": 400,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "privacySignals is true or false",
+              "code": "privacy_signals_bad"
+            }
+          }
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/sites/default",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "privacySignals": true
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": {
+                "id": "default",
+                "name": "example.com",
+                "hostnames": [
+                  "example.com"
+                ],
+                "timezone": "UTC"
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/sites",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "sites": [
+                {
+                  "id": "default",
+                  "name": "example.com",
+                  "hostnames": [
+                    "example.com"
+                  ],
+                  "timezone": "UTC",
+                  "lastSeen": 1791277200000,
+                  "retentionMonths": null,
+                  "privacySignals": true
+                }
+              ],
+              "managed": false
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.1",
+            "sec-gpc": "1"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://example.com/a",
+            "i": "g2"
+          },
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.1",
+            "sec-gpc": "1"
+          },
+          "body": {
+            "k": "event",
+            "u": "https://example.com/a",
+            "i": "g2",
+            "n": "Signup"
+          },
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "198.51.100.7",
+            "dnt": "1"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://example.com/b",
+            "i": "d1"
+          },
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "192.0.2.4",
+            "dnt": "0",
+            "sec-gpc": "0"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://example.com/c",
+            "i": "n1"
+          },
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/stats?period=today&compare=off",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-10-06",
+                "to": "2026-10-06",
+                "interval": "hour",
+                "timezone": "UTC"
+              },
+              "stats": {
+                "visitors": 2,
+                "visits": 2,
+                "pageviews": 2,
+                "viewsPerVisit": 1,
+                "bounceRate": 1,
+                "visitDuration": 0
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/breakdown?period=today&dimension=page",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-10-06",
+                "to": "2026-10-06",
+                "interval": "hour",
+                "timezone": "UTC"
+              },
+              "dimension": "page",
+              "rows": [
+                {
+                  "value": "/",
+                  "visitors": 1,
+                  "pageviews": 1,
+                  "timeOnPage": 0,
+                  "scrollDepth": 0
+                },
+                {
+                  "value": "/c",
+                  "visitors": 1,
+                  "pageviews": 1,
+                  "timeOnPage": 0,
+                  "scrollDepth": 0
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/sites/default",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "privacySignals": false
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": {
+                "id": "default",
+                "name": "example.com",
+                "hostnames": [
+                  "example.com"
+                ],
+                "timezone": "UTC"
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.1",
+            "sec-gpc": "1"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://example.com/d",
+            "i": "g3"
+          },
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/sites",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "sites": [
+                {
+                  "id": "default",
+                  "name": "example.com",
+                  "hostnames": [
+                    "example.com"
+                  ],
+                  "timezone": "UTC",
+                  "lastSeen": 1791277200000,
+                  "retentionMonths": null,
+                  "privacySignals": false
+                }
+              ],
+              "managed": false
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/stats?period=today&compare=off",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-10-06",
+                "to": "2026-10-06",
+                "interval": "hour",
+                "timezone": "UTC"
+              },
+              "stats": {
+                "visitors": 2,
+                "visits": 2,
+                "pageviews": 3,
+                "viewsPerVisit": 1.5,
+                "bounceRate": 0.5,
+                "visitDuration": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "the tracker: what counts and what is dropped",
       "site": {
         "hostnames": [
@@ -8908,7 +9322,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": 1791281010000,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 }
               ],
               "managed": false
@@ -9041,7 +9456,8 @@
                   "hostnames": [],
                   "timezone": "UTC",
                   "lastSeen": 1791280800000,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 }
               ],
               "managed": false
@@ -24114,7 +24530,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": 1791288000000,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 },
                 {
                   "id": "shop",
@@ -24124,7 +24541,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": 1791288000000,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 }
               ],
               "managed": false
@@ -24307,7 +24725,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": 1791288000000,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 }
               ],
               "managed": false
@@ -25027,7 +25446,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": 1791288000000,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 }
               ],
               "managed": false
@@ -27158,7 +27578,7 @@
                 "content": [
                   {
                     "type": "text",
-                    "text": "{\"sites\":[{\"id\":\"blog\",\"name\":\"blog.example.com\",\"hostnames\":[\"blog.example.com\"],\"timezone\":\"UTC\",\"lastSeen\":1791288060000,\"retentionMonths\":null},{\"id\":\"shop\",\"name\":\"shop.example.com\",\"hostnames\":[\"shop.example.com\"],\"timezone\":\"UTC\",\"lastSeen\":1791288060000,\"retentionMonths\":null}],\"managed\":false}"
+                    "text": "{\"sites\":[{\"id\":\"blog\",\"name\":\"blog.example.com\",\"hostnames\":[\"blog.example.com\"],\"timezone\":\"UTC\",\"lastSeen\":1791288060000,\"retentionMonths\":null,\"privacySignals\":false},{\"id\":\"shop\",\"name\":\"shop.example.com\",\"hostnames\":[\"shop.example.com\"],\"timezone\":\"UTC\",\"lastSeen\":1791288060000,\"retentionMonths\":null,\"privacySignals\":false}],\"managed\":false}"
                   }
                 ]
               }
@@ -28288,7 +28708,7 @@
                 "content": [
                   {
                     "type": "text",
-                    "text": "{\"sites\":[{\"id\":\"blog\",\"name\":\"blog.example.com\",\"hostnames\":[\"blog.example.com\"],\"timezone\":\"UTC\",\"lastSeen\":1791288060000,\"retentionMonths\":null}],\"managed\":false}"
+                    "text": "{\"sites\":[{\"id\":\"blog\",\"name\":\"blog.example.com\",\"hostnames\":[\"blog.example.com\"],\"timezone\":\"UTC\",\"lastSeen\":1791288060000,\"retentionMonths\":null,\"privacySignals\":false}],\"managed\":false}"
                   }
                 ]
               }
@@ -29757,7 +30177,7 @@
                 "content": [
                   {
                     "type": "text",
-                    "text": "{\"sites\":[{\"id\":\"blog\",\"name\":\"blog.example.com\",\"hostnames\":[\"blog.example.com\"],\"timezone\":\"UTC\",\"lastSeen\":1791288000000,\"retentionMonths\":null}],\"managed\":false}"
+                    "text": "{\"sites\":[{\"id\":\"blog\",\"name\":\"blog.example.com\",\"hostnames\":[\"blog.example.com\"],\"timezone\":\"UTC\",\"lastSeen\":1791288000000,\"retentionMonths\":null,\"privacySignals\":false}],\"managed\":false}"
                   }
                 ]
               }
@@ -30765,7 +31185,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": null,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 },
                 {
                   "id": "new.example.org",
@@ -30775,7 +31196,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": null,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 },
                 {
                   "id": "shop.example.com",
@@ -30785,7 +31207,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": null,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 }
               ],
               "managed": true
@@ -31501,7 +31924,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": null,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 }
               ],
               "managed": true
@@ -31850,7 +32274,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": null,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 }
               ],
               "managed": false
@@ -31898,7 +32323,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": null,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 }
               ],
               "managed": false
@@ -32232,7 +32658,7 @@
                 "content": [
                   {
                     "type": "text",
-                    "text": "{\"sites\":[{\"id\":\"alpha\",\"name\":\"Alpha\",\"hostnames\":[\"alpha.example\"],\"timezone\":\"UTC\",\"lastSeen\":null,\"retentionMonths\":null}],\"managed\":false}"
+                    "text": "{\"sites\":[{\"id\":\"alpha\",\"name\":\"Alpha\",\"hostnames\":[\"alpha.example\"],\"timezone\":\"UTC\",\"lastSeen\":null,\"retentionMonths\":null,\"privacySignals\":false}],\"managed\":false}"
                   }
                 ]
               }
@@ -32544,7 +32970,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": null,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 }
               ],
               "managed": false
@@ -32592,7 +33019,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": null,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 }
               ],
               "managed": false
@@ -32915,7 +33343,7 @@
                 "content": [
                   {
                     "type": "text",
-                    "text": "{\"sites\":[{\"id\":\"alpha\",\"name\":\"Alpha\",\"hostnames\":[\"alpha.example\"],\"timezone\":\"UTC\",\"lastSeen\":null,\"retentionMonths\":null}],\"managed\":false}"
+                    "text": "{\"sites\":[{\"id\":\"alpha\",\"name\":\"Alpha\",\"hostnames\":[\"alpha.example\"],\"timezone\":\"UTC\",\"lastSeen\":null,\"retentionMonths\":null,\"privacySignals\":false}],\"managed\":false}"
                   }
                 ]
               }
@@ -34649,7 +35077,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": null,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 }
               ],
               "managed": false
@@ -43528,7 +43957,8 @@
                   ],
                   "timezone": "Europe/Paris",
                   "lastSeen": 1791288002000,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 },
                 {
                   "id": "localhost",
@@ -43538,7 +43968,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": null,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 }
               ],
               "managed": true
@@ -43727,7 +44158,8 @@
                   ],
                   "timezone": "Europe/Paris",
                   "lastSeen": 1791288002000,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 },
                 {
                   "id": "localhost",
@@ -43737,7 +44169,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": null,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 }
               ],
               "managed": true
@@ -44113,7 +44546,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": 1791288002000,
-                  "retentionMonths": 6
+                  "retentionMonths": 6,
+                  "privacySignals": false
                 },
                 {
                   "id": "localhost",
@@ -44123,7 +44557,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": null,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 },
                 {
                   "id": "blog.example.net",
@@ -44921,7 +45356,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": 1791288002000,
-                  "retentionMonths": 6
+                  "retentionMonths": 6,
+                  "privacySignals": false
                 },
                 {
                   "id": "localhost",
@@ -44931,7 +45367,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": null,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 },
                 {
                   "id": "shop.example.net",
@@ -45083,7 +45520,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": 1791288002000,
-                  "retentionMonths": 6
+                  "retentionMonths": 6,
+                  "privacySignals": false
                 }
               ],
               "managed": true
@@ -45184,7 +45622,8 @@
                   ],
                   "timezone": "Europe/London",
                   "lastSeen": 1791374400000,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 }
               ],
               "managed": false
@@ -45279,7 +45718,8 @@
                   ],
                   "timezone": "America/Chicago",
                   "lastSeen": 1791374400000,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 }
               ],
               "managed": false
@@ -45361,7 +45801,8 @@
                   ],
                   "timezone": "America/Chicago",
                   "lastSeen": 1791374400000,
-                  "retentionMonths": 6
+                  "retentionMonths": 6,
+                  "privacySignals": false
                 }
               ],
               "managed": false
@@ -45486,7 +45927,8 @@
                   ],
                   "timezone": "America/Chicago",
                   "lastSeen": 1791374400000,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 }
               ],
               "managed": false
@@ -63131,7 +63573,8 @@
                   ],
                   "timezone": "UTC",
                   "lastSeen": null,
-                  "retentionMonths": null
+                  "retentionMonths": null,
+                  "privacySignals": false
                 }
               ],
               "managed": true

@@ -2601,6 +2601,10 @@ final class Routes
             $months = implode(', ', self::RETENTION_MONTHS);
             return self::coded("Keep visits for $months months, or forever", 'retention_bad', 400, ['months' => $months]);
         }
+        $signals = Js::get($body, 'privacySignals');
+        if (!($signals instanceof Undefined) && !is_bool($signals)) {
+            return self::coded('privacySignals is true or false', 'privacy_signals_bad', 400);
+        }
         $id = self::decodePart($rawId);
         if ($id === null) {
             return self::coded('Unknown site', 'unknown_site', 404);
@@ -2612,6 +2616,9 @@ final class Routes
             $forward = [];
             if (!($retention instanceof Undefined)) {
                 $forward['retentionMonths'] = $retention;
+            }
+            if (!($signals instanceof Undefined)) {
+                $forward['privacySignals'] = $signals;
             }
             if (self::defined($body, 'timezone') && Js::string(Js::get($body, 'timezone')) !== ($rl->site($id)['timezone'] ?? null)) {
                 $forward['timezone'] = Js::string(Js::get($body, 'timezone'));
@@ -2635,6 +2642,9 @@ final class Routes
             $patch = [];
             if ($remote === null && !($retention instanceof Undefined)) {
                 $patch['retentionMonths'] = $retention === null ? null : Js::number($retention);
+            }
+            if ($remote === null && !($signals instanceof Undefined)) {
+                $patch['privacySignals'] = $signals === true;
             }
             if (self::defined($body, 'name')) {
                 $patch['name'] = Js::string(Js::get($body, 'name'));
@@ -2724,6 +2734,8 @@ final class Routes
                 // Left out for a connected install that cannot be reached, so nobody reads "forever" by mistake.
                 if ($shared === null) {
                     $row['retentionMonths'] = $remote !== null ? self::field($rl->remoteInfo($site['id']), 'retentionMonths') : $rl->retention($site['id']);
+                    // Whether hits asking not to be tracked are dropped; left out like retention when a connected install does not say.
+                    $row['privacySignals'] = $remote !== null ? self::field($rl->remoteInfo($site['id']), 'privacySignals') : $rl->privacySignals($site['id']);
                 }
                 // Whether a connected install still takes this server's token, so the dashboard offers to connect it
                 // again only when it no longer does.

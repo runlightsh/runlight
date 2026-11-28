@@ -1134,6 +1134,14 @@ impl Routes {
                 } else {
                     o.set("retentionMonths", rl.retention(&site.id).await?);
                 }
+                // Whether hits asking not to be tracked are dropped; left out like retention when a connected install does not say.
+                if remote.is_some() {
+                    if let Some(on) = rl.remote_info(&site.id).await.and_then(|i| i.privacy_signals) {
+                        o.set("privacySignals", on);
+                    }
+                } else {
+                    o.set("privacySignals", rl.privacy_signals(&site.id).await?);
+                }
             }
             if remote.is_some()
                 && !shared
@@ -1189,6 +1197,10 @@ impl Routes {
                 Some(&[("months", "6, 12, 24, 36, 60")]),
             ));
         }
+        let signals = body.get("privacySignals");
+        if signals.is_some_and(|on| on.as_bool().is_none()) {
+            return Ok(coded("privacySignals is true or false", "privacy_signals_bad", 400, None));
+        }
         let Some(id) = crate::sources::decode_uri_component(raw) else {
             return Ok(coded("Unknown site", "unknown_site", 404, None));
         };
@@ -1198,6 +1210,9 @@ impl Routes {
             let mut forward = js::Object::new();
             if let Some(r) = retention {
                 forward.set("retentionMonths", r.clone());
+            }
+            if let Some(on) = signals {
+                forward.set("privacySignals", on.clone());
             }
             if let Some(tz) = body.get("timezone")
                 && Some(js::js_string(tz)) != rl.site(Some(&id)).map(|s| s.timezone)
@@ -1236,6 +1251,11 @@ impl Routes {
                 && let Some(r) = retention
             {
                 patch.set("retentionMonths", r.clone());
+            }
+            if remote.is_none()
+                && let Some(on) = signals
+            {
+                patch.set("privacySignals", on.clone());
             }
             if let Some(name) = body.get("name") {
                 patch.set("name", js::js_string(name));

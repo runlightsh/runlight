@@ -13,8 +13,11 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -256,6 +259,63 @@ class SitesTest {
     assertNull(t.rl.retention("default"));
   }
 
+  @ParameterizedTest
+  @MethodSource("kinds")
+  void aSiteCanDropHitsFromBrowsersThatAskNotToBeTracked(String kind) {
+    Harness t =
+        new Harness(
+            kind, new Runlight.Options().site(Json.object("hostnames", List.of("example.com"))));
+    Routes routes = t.rl.routes(new Routes.Options().token("secret"));
+    Function<Object, Response> patch =
+        body ->
+            routes.handle(
+                sh.runlight.routes.Make.owner(
+                    "/runlight/api/sites/default", "PATCH", body, "secret"));
+    Supplier<Object> signals =
+        () -> {
+          Response answer = routes.handle(sh.runlight.routes.Make.owner("/runlight/api/sites"));
+          return Js.get(Js.get(Js.get(Json.parse(answer.text()), "sites"), "0"), "privacySignals");
+        };
+    LongSupplier pageviews = () -> Js.asLong(t.stats(t.today()).get("pageviews"));
+    BiConsumer<Map<String, Object>, Map<String, Object>> send =
+        (body, headers) -> t.send(body, Json.object("headers", headers));
+
+    // Off by default: Runlight keeps nothing that identifies anyone, so a browser's ask is the
+    // site's to honour.
+    assertEquals(false, signals.get());
+    send.accept(
+        Json.object("k", "pageview", "u", "https://example.com/", "i", "g1"),
+        Json.object("sec-gpc", "1"));
+    assertEquals(1, pageviews.getAsLong());
+
+    Response bad = patch.apply(Json.object("privacySignals", "yes"));
+    assertEquals(400, bad.status());
+    assertEquals("privacy_signals_bad", Js.get(Json.parse(bad.text()), "code"));
+    assertEquals(200, patch.apply(Json.object("privacySignals", true)).status());
+    assertEquals(true, signals.get());
+    send.accept(
+        Json.object("k", "pageview", "u", "https://example.com/a", "i", "g2"),
+        Json.object("sec-gpc", "1"));
+    t.send(
+        Json.object("k", "pageview", "u", "https://example.com/b", "i", "d1"),
+        Json.object("ip", "198.51.100.7", "headers", Json.object("dnt", "1")));
+    send.accept(
+        Json.object("k", "event", "u", "https://example.com/a", "i", "g2", "n", "Signup"),
+        Json.object("sec-gpc", "1"));
+    // A browser that says no, or says nothing, is counted as before.
+    t.send(
+        Json.object("k", "pageview", "u", "https://example.com/c", "i", "n1"),
+        Json.object("ip", "192.0.2.4", "headers", Json.object("dnt", "0", "sec-gpc", "0")));
+    assertEquals(2, pageviews.getAsLong());
+
+    assertEquals(200, patch.apply(Json.object("privacySignals", false)).status());
+    assertNull(t.store().setting("signals:default"), "off is no setting at all");
+    send.accept(
+        Json.object("k", "pageview", "u", "https://example.com/d", "i", "g3"),
+        Json.object("sec-gpc", "1"));
+    assertEquals(3, pageviews.getAsLong());
+  }
+
   @Test
   void retentionCountsBackCalendarMonthsAndKeepsTheDayWithinItsMonth() {
     Harness t = new Harness("sqlite");
@@ -283,11 +343,13 @@ class SitesTest {
     rl.init();
     String id = (String) rl.addSite(Json.object("hostnames", "gone.example.com")).get("id");
     rl.setRetention(id, 12L);
+    rl.setPrivacySignals(id, true);
     rl.store.setSetting("observe-key:" + id, "rlo_x");
     rl.store.setSetting("import:umami-visits:" + id + ":w1", "{}");
     rl.deleteSite(id);
     rl.idle();
     assertNull(rl.store.setting("retention:" + id));
+    assertNull(rl.store.setting("signals:" + id));
     assertNull(rl.store.setting("observe-key:" + id));
     assertNull(rl.store.setting("import:umami-visits:" + id + ":w1"));
   }

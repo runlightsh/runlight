@@ -309,6 +309,51 @@ function DeleteSite({ site, requirePassword, onDeleted }: { site: Site; requireP
 
 const RETENTION = [6, 12, 24, 36, 60];
 
+/**
+ * Whether the site drops visits from browsers that ask not to be tracked, with Do Not Track or Global
+ * Privacy Control. Saved as soon as it changes.
+ */
+function PrivacySignals({ site, onSaved }: { site: Site; onSaved: (site: Site) => void }) {
+  // A connected install that could not be reached, or is older, does not say; it is left alone then.
+  const unknown = site.privacySignals === undefined;
+  const [on, setOn] = useState(site.privacySignals === true);
+  const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
+  const [error, setError] = useState("");
+  const change = (next: boolean) => {
+    setOn(next);
+    setState("saving");
+    setError("");
+    api
+      .updateSite(site.id, { privacySignals: next })
+      .then((r) => {
+        onSaved({ ...r.site, retentionMonths: site.retentionMonths, privacySignals: next });
+        setState("saved");
+      })
+      .catch((err: Error) => {
+        setOn(!next);
+        setError(err.message);
+        setState("idle");
+      });
+  };
+  return (
+    <div class="settings-group">
+      <div class="field-row">
+        <span class="field-label">{t("data.signals")}</span>
+        <span class="field-hint">{rich("data.signalsHint", { attr: <code>data-dnt</code> })}</span>
+        <label class="invite-scope">
+          <input type="checkbox" checked={on} disabled={unknown || state === "saving"} onChange={(e) => change(e.currentTarget.checked)} />
+          {t("data.signalsOn")}
+        </label>
+      </div>
+      {unknown && site.remote ? <p class="settings-warning">{t("data.unreachable", { url: site.remote })}</p> : null}
+      <div class="settings-actions">
+        {error ? <span class="settings-error">{error}</span> : null}
+        {state === "saved" ? <span class="settings-ok">{t("settings.saved")}</span> : null}
+      </div>
+    </div>
+  );
+}
+
 /** How long the site keeps its visits, and a download of everything it has. */
 function Data({ site, onSaved }: { site: Site; onSaved: (site: Site) => void }) {
   const kept = site.retentionMonths ?? null;
@@ -332,7 +377,7 @@ function Data({ site, onSaved }: { site: Site; onSaved: (site: Site) => void }) 
     api
       .updateSite(site.id, { retentionMonths: months })
       .then((r) => {
-        onSaved({ ...r.site, retentionMonths: months });
+        onSaved({ ...r.site, retentionMonths: months, privacySignals: site.privacySignals });
         setState("saved");
       })
       .catch((err: Error) => {
@@ -367,6 +412,7 @@ function Data({ site, onSaved }: { site: Site; onSaved: (site: Site) => void }) 
           </button>
         </div>
       </form>
+      <PrivacySignals site={site} onSaved={onSaved} />
       <div class="settings-group">
         <div class="field-row">
           <span class="field-label">{t("data.export")}</span>

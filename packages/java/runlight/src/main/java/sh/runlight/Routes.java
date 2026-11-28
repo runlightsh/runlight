@@ -3686,6 +3686,10 @@ public final class Routes {
           400,
           Json.object("months", months));
     }
+    Object signals = Js.get(body, "privacySignals");
+    if (signals != Json.UNDEFINED && !(signals instanceof Boolean)) {
+      return coded("privacySignals is true or false", "privacy_signals_bad", 400);
+    }
     String id = decodePart(rawId);
     if (id == null) {
       return coded("Unknown site", "unknown_site", 404);
@@ -3698,6 +3702,9 @@ public final class Routes {
       Map<String, Object> forward = new LinkedHashMap<>();
       if (retention != Json.UNDEFINED) {
         forward.put("retentionMonths", retention);
+      }
+      if (signals != Json.UNDEFINED) {
+        forward.put("privacySignals", signals);
       }
       Map<String, Object> current = rl.site(id);
       if (defined(body, "timezone")
@@ -3728,6 +3735,9 @@ public final class Routes {
       Map<String, Object> patch = new LinkedHashMap<>();
       if (remote == null && retention != Json.UNDEFINED) {
         patch.put("retentionMonths", retention == null ? null : Js.num(Js.toNumber(retention)));
+      }
+      if (remote == null && signals != Json.UNDEFINED) {
+        patch.put("privacySignals", Boolean.TRUE.equals(signals));
       }
       if (defined(body, "name")) {
         patch.put("name", Js.string(Js.get(body, "name")));
@@ -3845,6 +3855,11 @@ public final class Routes {
           row.put(
               "retentionMonths",
               remote != null ? field(rl.remoteInfo(id), "retentionMonths") : rl.retention(id));
+          // Whether hits asking not to be tracked are dropped; left out like retention when a
+          // connected install does not say.
+          row.put(
+              "privacySignals",
+              remote != null ? field(rl.remoteInfo(id), "privacySignals") : rl.privacySignals(id));
         }
         // Whether a connected install still takes this server's token, so the dashboard offers to
         // connect it again only when it no longer does.

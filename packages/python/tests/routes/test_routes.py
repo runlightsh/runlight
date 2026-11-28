@@ -315,6 +315,46 @@ def test_a_sites_name_and_timezone_can_be_changed_and_survive_a_restart() -> Non
     assert again.site("default")["timezone"] == "America/Toronto"
 
 
+def test_a_site_can_drop_hits_from_browsers_that_ask_not_to_be_tracked_with_dnt_or_gpc() -> None:
+    routes = runlight().routes({"token": "secret"})
+
+    def patch(given):
+        return routes.handle(owner("/runlight/api/sites/default", "PATCH", given))
+
+    def site():
+        return next(s for s in body(routes.handle(owner("/runlight/api/sites")))["sites"] if s["id"] == "default")
+
+    def pageviews():
+        return body(routes.handle(owner("/runlight/api/stats?period=today&compare=off")))["stats"]["pageviews"]
+
+    def send(given, headers, ip="203.0.113.1"):
+        headers = {"user-agent": "Mozilla/5.0 (Macintosh) Chrome/129.0.0.0 Safari/537.36", "x-forwarded-for": ip, **headers}
+        routes.handle(req("/runlight/e", "POST", headers, _js.dumps(given)))
+
+    # Off by default: Runlight keeps nothing that identifies anyone, so a browser's ask is the site's to honour.
+    assert site()["privacySignals"] is False
+    send({"k": "pageview", "u": "https://example.com/", "i": "g1"}, {"sec-gpc": "1"})
+    assert pageviews() == 1
+
+    for bad in ("yes", 1, 0, None):
+        answer = patch({"privacySignals": bad})
+        assert answer.status == 400, bad
+        assert body(answer)["code"] == "privacy_signals_bad"
+    assert patch({"privacySignals": True}).status == 200
+    assert site()["privacySignals"] is True
+    send({"k": "pageview", "u": "https://example.com/a", "i": "g2"}, {"sec-gpc": "1"})
+    send({"k": "pageview", "u": "https://example.com/b", "i": "d1"}, {"dnt": " 1 "}, "198.51.100.7")
+    send({"k": "event", "u": "https://example.com/a", "i": "g2", "n": "Signup"}, {"sec-gpc": "1"})
+    # A browser that says no, or says nothing, is counted as before.
+    send({"k": "pageview", "u": "https://example.com/c", "i": "n1"}, {"dnt": "0", "sec-gpc": "0"}, "192.0.2.4")
+    assert pageviews() == 2
+
+    assert patch({"privacySignals": False}).status == 200
+    assert site()["privacySignals"] is False
+    send({"k": "pageview", "u": "https://example.com/d", "i": "g3"}, {"sec-gpc": "1"})
+    assert pageviews() == 3
+
+
 def test_a_share_reads_one_sites_reports_and_nothing_else_until_it_is_deleted() -> None:
     rl = runlight(
         {

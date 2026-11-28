@@ -139,6 +139,34 @@ test("realtime lists every visitor on the site once, on the page they are on now
   assert.deepEqual(later.sources, []);
 });
 
+test("a site can drop hits from browsers that ask not to be tracked, with Do Not Track or Global Privacy Control", async () => {
+  const t = setup();
+  const patch = (body: unknown) =>
+    t.routes.PATCH(new Request("https://example.com/runlight/api/sites/default", { method: "PATCH", headers: { authorization: "Bearer secret", "content-type": "application/json" }, body: JSON.stringify(body) }));
+  const site = async () => (await t.get("/api/sites")).sites.find((s: { id: string }) => s.id === "default");
+  const pageviews = async () => (await t.get("/api/stats?period=today&compare=off")).stats.pageviews;
+
+  // Off by default: Runlight keeps nothing that identifies anyone, so a browser's ask is the site's to honour.
+  assert.equal((await site()).privacySignals, false);
+  await t.send({ k: "pageview", u: "https://example.com/", i: "g1" }, { headers: { "sec-gpc": "1" } });
+  assert.equal(await pageviews(), 1);
+
+  assert.equal((await patch({ privacySignals: "yes" })).status, 400);
+  assert.equal((await (await patch({ privacySignals: "yes" })).json()).code, "privacy_signals_bad");
+  assert.equal((await patch({ privacySignals: true })).status, 200);
+  assert.equal((await site()).privacySignals, true);
+  await t.send({ k: "pageview", u: "https://example.com/a", i: "g2" }, { headers: { "sec-gpc": "1" } });
+  await t.send({ k: "pageview", u: "https://example.com/b", i: "d1" }, { ip: "198.51.100.7", headers: { dnt: "1" } });
+  await t.send({ k: "event", u: "https://example.com/a", i: "g2", n: "Signup" }, { headers: { "sec-gpc": "1" } });
+  // A browser that says no, or says nothing, is counted as before.
+  await t.send({ k: "pageview", u: "https://example.com/c", i: "n1" }, { ip: "192.0.2.4", headers: { dnt: "0", "sec-gpc": "0" } });
+  assert.equal(await pageviews(), 2);
+
+  assert.equal((await patch({ privacySignals: false })).status, 200);
+  await t.send({ k: "pageview", u: "https://example.com/d", i: "g3" }, { headers: { "sec-gpc": "1" } });
+  assert.equal(await pageviews(), 3);
+});
+
 test("thirty idle minutes start a new session; a new day is a new visitor", async () => {
   const t = setup();
   await t.send({ k: "pageview", u: "https://example.com/", i: "a1" });

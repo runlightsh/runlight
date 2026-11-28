@@ -135,16 +135,18 @@ class CoreSitesTest < CoreTestCase
     assert_equal utc(2025, 9, 15, 8), t.rl.retention_cutoff("default"), "and a day that exists stays as it is"
   end
 
-  def test_deleting_a_site_forgets_its_retention_its_plugin_key_and_its_umami_import_progress
+  def test_deleting_a_site_forgets_its_retention_its_privacy_signals_its_plugin_key_and_its_umami_import_progress
     rl = Runlight::Core.new({ "store" => Runlight::Stores.sqlite(":memory:"), "managedSites" => true })
     rl.init
     site = rl.add_site({ "hostnames" => "gone.example.com" })
     rl.set_retention(site["id"], 12)
+    rl.set_privacy_signals(site["id"], true)
     rl.store.set_setting("observe-key:#{site["id"]}", "rlo_x")
     rl.store.set_setting("import:umami-visits:#{site["id"]}:w1", "{}")
     rl.delete_site(site["id"])
     rl.idle
     assert_nil rl.store.setting("retention:#{site["id"]}")
+    assert_nil rl.store.setting("signals:#{site["id"]}")
     assert_nil rl.store.setting("observe-key:#{site["id"]}")
     assert_nil rl.store.setting("import:umami-visits:#{site["id"]}:w1")
   end
@@ -160,8 +162,8 @@ class CoreSitesTest < CoreTestCase
                  t.rl.remote(site["id"]))
     assert_equal "Bearer rl_1", fetcher.requests[0]["headers"]["authorization"]
 
-    answers = [Response.json({ "sites" => [{ "id" => "default", "lastSeen" => 123, "retentionMonths" => 12 }] })]
-    assert_equal({ "lastSeen" => 123, "retentionMonths" => 12, "connection" => "ok" }, t.rl.remote_info(site["id"]))
+    answers = [Response.json({ "sites" => [{ "id" => "default", "lastSeen" => 123, "retentionMonths" => 12, "privacySignals" => true }] })]
+    assert_equal({ "lastSeen" => 123, "retentionMonths" => 12, "privacySignals" => true, "connection" => "ok" }, t.rl.remote_info(site["id"]))
     asked = fetcher.requests.length
     assert_equal 123, t.rl.remote_last_seen(site["id"]), "from what it said a moment ago"
     assert_equal asked, fetcher.requests.length
@@ -177,6 +179,7 @@ class CoreSitesTest < CoreTestCase
     t.rl.collect(Harness.hit("https://stats.example.com/runlight/e", { "k" => "pageview", "u" => "https://shop.example.com/", "s" => site["id"] }))
     assert_equal 0, t.count("SELECT COUNT(*) AS n FROM rl_events")
     refused("unknown_site") { t.rl.set_retention(site["id"], 6) }
+    refused("unknown_site") { t.rl.set_privacy_signals(site["id"], true) }
 
     # Deleting it asks the install to delete the token, and keeps nothing of it here.
     answers = [Response.new("", status: 204)]

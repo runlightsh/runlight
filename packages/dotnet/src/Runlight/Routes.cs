@@ -3033,6 +3033,11 @@ public sealed class Routes
             string months = string.Join(", ", RetentionMonths.Select(Js.Str));
             return Coded("Keep visits for " + months + " months, or forever", "retention_bad", 400, new JsObject { ["months"] = months });
         }
+        object? signals = body.Prop("privacySignals");
+        if (signals is not Undefined and not bool)
+        {
+            return Coded("privacySignals is true or false", "privacy_signals_bad", 400);
+        }
         string? id = DecodePart(rawId);
         if (id == null)
         {
@@ -3047,6 +3052,10 @@ public sealed class Routes
             if (retention is not Undefined)
             {
                 forward["retentionMonths"] = retention;
+            }
+            if (signals is not Undefined)
+            {
+                forward["privacySignals"] = signals;
             }
             if (Defined(body, "timezone") && Js.String(body.Get("timezone")) != rl.Site(id)?.Str("timezone"))
             {
@@ -3075,6 +3084,10 @@ public sealed class Routes
             if (remote == null && retention is not Undefined)
             {
                 patch["retentionMonths"] = retention == null ? null : Js.Number(retention);
+            }
+            if (remote == null && signals is not Undefined)
+            {
+                patch["privacySignals"] = signals is true;
             }
             if (Defined(body, "name"))
             {
@@ -3187,6 +3200,8 @@ public sealed class Routes
                 if (shared == null)
                 {
                     row["retentionMonths"] = remote != null ? Field(await rl.RemoteInfoAsync(id, cancellationToken).ConfigureAwait(false), "retentionMonths") : await rl.RetentionAsync(id, cancellationToken).ConfigureAwait(false);
+                    // Whether hits asking not to be tracked are dropped; left out like retention when a connected install does not say.
+                    row["privacySignals"] = remote != null ? Field(await rl.RemoteInfoAsync(id, cancellationToken).ConfigureAwait(false), "privacySignals") : await rl.PrivacySignalsAsync(id, cancellationToken).ConfigureAwait(false);
                 }
                 // Whether a connected install still takes this server's token, so the dashboard offers to connect it
                 // again only when it no longer does.

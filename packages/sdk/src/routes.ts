@@ -1811,6 +1811,7 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
       if (body.retentionMonths !== undefined && body.retentionMonths !== null && !RETENTION_MONTHS.includes(Number(body.retentionMonths))) {
         return coded(`Keep visits for ${RETENTION_MONTHS.join(", ")} months, or forever`, "retention_bad", 400, { months: RETENTION_MONTHS.join(", ") });
       }
+      if (body.privacySignals !== undefined && typeof body.privacySignals !== "boolean") return coded("privacySignals is true or false", "privacy_signals_bad", 400);
       const id = decodePart(siteMatch[1]!);
       if (id === null) return coded("Unknown site", "unknown_site", 404);
       try {
@@ -1819,6 +1820,7 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
         // settings: this server passes them on, and changes its own row only once the install took them.
         const forward = {
           ...(body.retentionMonths !== undefined ? { retentionMonths: body.retentionMonths } : {}),
+          ...(body.privacySignals !== undefined ? { privacySignals: body.privacySignals } : {}),
           ...(body.timezone !== undefined && String(body.timezone) !== runlight.site(id)?.timezone ? { timezone: String(body.timezone) } : {}),
         };
         if (remote && Object.keys(forward).length) {
@@ -1836,6 +1838,7 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
         // updateSite checks every field, hostnames too, before it changes anything.
         const site = await runlight.updateSite(id, {
           ...(!remote && body.retentionMonths !== undefined ? { retentionMonths: body.retentionMonths === null ? null : Number(body.retentionMonths) } : {}),
+          ...(!remote && body.privacySignals !== undefined ? { privacySignals: body.privacySignals === true } : {}),
           ...(body.name !== undefined ? { name: String(body.name) } : {}),
           ...(body.timezone !== undefined ? { timezone: String(body.timezone) } : {}),
           ...(body.hostnames !== undefined && runlight.managedSites ? { hostnames: body.hostnames } : {}),
@@ -1891,6 +1894,8 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
           lastSeen: runlight.remote(site.id) ? await runlight.remoteLastSeen(site.id) : await runlight.store.lastSeen(site.id),
           // Left out for a connected install that cannot be reached, so nobody reads "forever" by mistake.
           ...(shared ? {} : { retentionMonths: runlight.remote(site.id) ? (await runlight.remoteInfo(site.id))?.retentionMonths : await runlight.retention(site.id) }),
+          // Whether hits asking not to be tracked are dropped; left out like retention when a connected install does not say.
+          ...(shared ? {} : { privacySignals: runlight.remote(site.id) ? (await runlight.remoteInfo(site.id))?.privacySignals : await runlight.privacySignals(site.id) }),
           // Whether a connected install still takes this server's token, so the dashboard offers to connect it
           // again only when it no longer does.
           ...(runlight.remote(site.id) && !shared ? { connection: (await runlight.remoteInfo(site.id))?.connection } : {}),

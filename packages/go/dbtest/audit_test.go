@@ -661,6 +661,62 @@ func TestNMonthsBackFromAMonthsLastDaysStaysInThatMonthAndPagingTakesWholeNumber
 	}
 }
 
+func TestASiteCanDropHitsFromBrowsersThatAskNotToBeTracked(t *testing.T) {
+	for _, kind := range Kinds() {
+		t.Run(kind.Name, func(t *testing.T) {
+			h := newAudit(t, kind)
+			patch := func(body string) *runlight.Response {
+				t.Helper()
+				return h.routes.Handle(h.ctx, web.NewRequest("PATCH", "https://example.com/runlight/api/sites/default", web.NewHeaders("authorization", "Bearer secret", "content-type", "application/json"), []byte(body)))
+			}
+			signals := func() any {
+				for _, s := range js.Arr(js.Dig(h.get("/api/sites"), "sites")) {
+					if js.Dig(s, "id") == "default" {
+						return js.Dig(s, "privacySignals")
+					}
+				}
+				return nil
+			}
+			pageviews := func() float64 {
+				return js.Num(js.Dig(h.get("/api/stats?period=today&compare=off"), "stats", "pageviews"))
+			}
+			// Off by default: Runlight keeps nothing that identifies anyone, so a browser's ask is the site's to honour.
+			if on := signals(); on != false {
+				t.Fatalf("privacySignals is %v", on)
+			}
+			h.send(pageview("example.com", "/", "g1"), "203.0.113.1", "sec-gpc", "1")
+			if n := pageviews(); n != 1 {
+				t.Fatalf("%v pageviews with the setting off", n)
+			}
+			r := patch(`{"privacySignals":"yes"}`)
+			if v, _ := js.Parse(string(r.Body)); r.Status != 400 || js.Dig(v, "code") != "privacy_signals_bad" {
+				t.Fatalf("a bad value: %d %s", r.Status, r.Body)
+			}
+			if r := patch(`{"privacySignals":true}`); r.Status != 200 {
+				t.Fatalf("turning it on: %d %s", r.Status, r.Body)
+			}
+			if on := signals(); on != true {
+				t.Fatalf("privacySignals is %v once on", on)
+			}
+			h.send(pageview("example.com", "/a", "g2"), "203.0.113.1", "sec-gpc", "1")
+			h.send(pageview("example.com", "/b", "d1"), "198.51.100.7", "dnt", "1")
+			h.send(`{"k":"event","u":"https://example.com/a","i":"g2","n":"Signup"}`, "203.0.113.1", "sec-gpc", "1")
+			// A browser that says no, or says nothing, is counted as before.
+			h.send(pageview("example.com", "/c", "n1"), "192.0.2.4", "dnt", "0", "sec-gpc", "0")
+			if n := pageviews(); n != 2 {
+				t.Fatalf("%v pageviews with the setting on", n)
+			}
+			if r := patch(`{"privacySignals":false}`); r.Status != 200 {
+				t.Fatalf("turning it off: %d %s", r.Status, r.Body)
+			}
+			h.send(pageview("example.com", "/d", "g3"), "203.0.113.1", "sec-gpc", "1")
+			if n := pageviews(); n != 3 {
+				t.Fatalf("%v pageviews with the setting off again", n)
+			}
+		})
+	}
+}
+
 func TestHostnameSuggestionsRespectVisitsFiltersDatesAndSitesWithoutCountingTotals(t *testing.T) {
 	for _, kind := range Kinds() {
 		t.Run(kind.Name, func(t *testing.T) {

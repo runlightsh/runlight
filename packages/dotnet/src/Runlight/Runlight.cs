@@ -122,6 +122,9 @@ public sealed partial class Runlight
 
     private volatile LinkDomains? _linkDomainCache;
 
+    /// <summary>Each site's privacySignals setting as tracker hits read it, and when, kept for half a minute so a hit asking not to be tracked costs no query.</summary>
+    private readonly ConcurrentDictionary<string, (long At, bool On)> _signalCache = new(StringComparer.Ordinal);
+
     /// <summary>How soon the link domains are asked for again after the database could not give them; a test sets another.</summary>
     internal int LinkDomainRetryMs { get; set; } = 5000;
 
@@ -723,8 +726,9 @@ public sealed partial class Runlight
     }
 
     /// <summary>
-    /// What a connected install says about its site: { lastSeen, retentionMonths, connection }, asked at most
-    /// once a minute. Retention is Undefined while the install cannot be reached, and <c>connection</c> says
+    /// What a connected install says about its site: { lastSeen, retentionMonths, privacySignals, connection },
+    /// asked at most once a minute. Retention is Undefined while the install cannot be reached, privacySignals
+    /// is Undefined too when the install does not say, and <c>connection</c> says
     /// whether it answered ("ok"), refused this server's token ("refused"), or could not be reached
     /// ("unreachable"). Null for a site that is not connected.
     /// </summary>
@@ -738,7 +742,7 @@ public sealed partial class Runlight
         {
             return Without(cached, "at");
         }
-        var info = new JsObject { ["lastSeen"] = cached?.Get("lastSeen"), ["retentionMonths"] = Undefined.Value, ["connection"] = "unreachable" };
+        var info = new JsObject { ["lastSeen"] = cached?.Get("lastSeen"), ["retentionMonths"] = Undefined.Value, ["privacySignals"] = Undefined.Value, ["connection"] = "unreachable" };
         try
         {
             var answer = await Safefetch.InstallFetchAsync(remote.Str("url") + "/api/sites", new PublicFetchInit
@@ -767,7 +771,14 @@ public sealed partial class Runlight
                     }
                     if (Same(site.Prop("id"), remote.Prop("site")))
                     {
-                        info = new JsObject { ["lastSeen"] = Coalesce(site.Prop("lastSeen")), ["retentionMonths"] = Coalesce(site.Prop("retentionMonths")), ["connection"] = "ok" };
+                        object? signals = site.Prop("privacySignals");
+                        info = new JsObject
+                        {
+                            ["lastSeen"] = Coalesce(site.Prop("lastSeen")),
+                            ["retentionMonths"] = Coalesce(site.Prop("retentionMonths")),
+                            ["privacySignals"] = signals is Undefined ? Undefined.Value : signals is true,
+                            ["connection"] = "ok",
+                        };
                         break;
                     }
                 }
@@ -1027,6 +1038,8 @@ public sealed partial class Runlight
         }
         await Store.DeleteSiteAsync(id, cancellationToken).ConfigureAwait(false);
         await Store.SetSettingAsync("retention:" + id, null, cancellationToken).ConfigureAwait(false);
+        await Store.SetSettingAsync("signals:" + id, null, cancellationToken).ConfigureAwait(false);
+        _signalCache.TryRemove(id, out _);
         await Store.SetSettingAsync("observe-key:" + id, null, cancellationToken).ConfigureAwait(false);
         await Store.SetSettingAsync("rollup-zone:" + id, null, cancellationToken).ConfigureAwait(false);
         await Store.SetSettingAsync("orphans-swept:" + id, null, cancellationToken).ConfigureAwait(false);
@@ -1052,7 +1065,7 @@ public sealed partial class Runlight
     }
 
     /// <summary>
-    /// Changes a site's name, timezone, or retention from the dashboard. Stored apart from the settings in code,
+    /// Changes a site's name, timezone, retention, or privacy signals from the dashboard. Stored apart from the settings in code,
     /// which keep being written on every start. A managed site has no settings in code, so its changes, hostnames
     /// too, go to its row. A key left out of <paramref name="patch"/> (or Undefined) is left alone. Every field is
     /// checked before anything changes, since a new timezone clears the built days and a shorter retention
@@ -1089,6 +1102,11 @@ public sealed partial class Runlight
         if (retains)
         {
             CheckRetention(id, months);
+        }
+        object? signals = patch.Prop("privacySignals");
+        if (signals is not Undefined)
+        {
+            CheckPrivacySignals(id, signals);
         }
         if (timezone != null && timezone != Site(id)?.Str("timezone"))
         {
@@ -1136,7 +1154,63 @@ public sealed partial class Runlight
         {
             await SetRetentionAsync(id, months, cancellationToken).ConfigureAwait(false);
         }
+        if (signals is not Undefined)
+        {
+            await SetPrivacySignalsAsync(id, signals is true, cancellationToken).ConfigureAwait(false);
+        }
         return Site(id)!;
+    }
+
+    // ---- privacy signals
+
+    /// <summary>Whether a request carries Do Not Track or Global Privacy Control, the browser's ask not to be tracked.</summary>
+    public static bool AsksNotToTrack(Request request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        string? gpc = request.Headers.Get("sec-gpc");
+        string? dnt = request.Headers.Get("dnt");
+        return (gpc != null && Js.Trim(gpc) == "1") || (dnt != null && Js.Trim(dnt) == "1");
+    }
+
+    /// <summary>
+    /// Whether a site drops hits from browsers that ask not to be tracked, with Do Not Track (<c>DNT: 1</c>)
+    /// or Global Privacy Control (<c>Sec-GPC: 1</c>). Off unless it is turned on; the tracker's data-dnt
+    /// stands down in such a browser before it sends anything, and this catches every other hit.
+    /// </summary>
+    public async Task<bool> PrivacySignalsAsync(string site, CancellationToken cancellationToken = default) =>
+        await Store.SettingAsync("signals:" + site, cancellationToken).ConfigureAwait(false) == "1";
+
+    /// <summary>Turns a site's <see cref="PrivacySignalsAsync"/> setting on or off.</summary>
+    public async Task SetPrivacySignalsAsync(string site, bool on, CancellationToken cancellationToken = default)
+    {
+        CheckPrivacySignals(site, on);
+        await Store.SetSettingAsync("signals:" + site, on ? "1" : null, cancellationToken).ConfigureAwait(false);
+        _signalCache.TryRemove(site, out _);
+    }
+
+    private void CheckPrivacySignals(string site, object? on)
+    {
+        if (Site(site) == null || _remotes.ContainsKey(site))
+        {
+            throw new SettingsError("Unknown site", "unknown_site");
+        }
+        if (on is not bool)
+        {
+            throw new SettingsError("privacySignals is true or false", "privacy_signals_bad");
+        }
+    }
+
+    /// <summary>The setting as tracker hits read it, asked again once what was read is half a minute old.</summary>
+    private async Task<bool> HonoursSignalsAsync(string site, CancellationToken cancellationToken)
+    {
+        long now = Now();
+        if (_signalCache.TryGetValue(site, out var cached) && now - cached.At < 30_000)
+        {
+            return cached.On;
+        }
+        bool on = await PrivacySignalsAsync(site, cancellationToken).ConfigureAwait(false);
+        _signalCache[site] = (now, on);
+        return on;
     }
 
     // ---- retention
@@ -1778,6 +1852,11 @@ public sealed partial class Runlight
         var url = payload.Url;
         var site = SiteFor(url.Hostname, payload.Site) ?? await SetupSiteAsync(url.Hostname, payload.Site, cancellationToken).ConfigureAwait(false);
         if (site == null)
+        {
+            return;
+        }
+        // A browser that asks not to be tracked, on a site that honours it, is dropped like a bot.
+        if (AsksNotToTrack(request) && await HonoursSignalsAsync(Id(site), cancellationToken).ConfigureAwait(false))
         {
             return;
         }

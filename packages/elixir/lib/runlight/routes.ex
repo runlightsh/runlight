@@ -3032,6 +3032,7 @@ defmodule Runlight.Routes do
       name = JS.prop(body, "name")
       timezone = JS.prop(body, "timezone")
       retention = JS.prop(body, "retentionMonths")
+      signals = JS.prop(body, "privacySignals")
       choices = Enum.join(Runlight.retention_months(), ", ")
       id = JS.decode_uri_component(binary_part(path, 11, byte_size(path) - 11))
 
@@ -3048,6 +3049,9 @@ defmodule Runlight.Routes do
         retention not in [:undefined, nil] and JS.number(retention) not in Runlight.retention_months() ->
           coded("Keep visits for #{choices} months, or forever", "retention_bad", 400, %{"months" => choices})
 
+        signals != :undefined and not is_boolean(signals) ->
+          coded("privacySignals is true or false", "privacy_signals_bad", 400)
+
         id == nil ->
           coded("Unknown site", "unknown_site", 404)
 
@@ -3059,6 +3063,7 @@ defmodule Runlight.Routes do
             # this server passes them on, and changes its own row only once the install took them.
             forward = Object.new()
             forward = if retention != :undefined, do: Object.put(forward, "retentionMonths", retention), else: forward
+            forward = if signals != :undefined, do: Object.put(forward, "privacySignals", signals), else: forward
 
             forward =
               if timezone != :undefined and JS.string(timezone) != current_zone,
@@ -3109,6 +3114,11 @@ defmodule Runlight.Routes do
                       "retentionMonths",
                       if(retention == nil, do: nil, else: JS.normalize(JS.number(retention)))
                     ),
+                  else: patch
+
+              patch =
+                if remote == nil and signals != :undefined,
+                  do: Object.put(patch, "privacySignals", signals == true),
                   else: patch
 
               patch = if name != :undefined, do: Object.put(patch, "name", JS.string(name)), else: patch
@@ -3233,7 +3243,8 @@ defmodule Runlight.Routes do
         |> Map.new()
 
       info = fn id ->
-        Map.get(infos, id) || %{last_seen: nil, retention_months: :undefined, connection: "unreachable"}
+        Map.get(infos, id) ||
+          %{last_seen: nil, retention_months: :undefined, privacy_signals: :undefined, connection: "unreachable"}
       end
 
       sites =
@@ -3271,6 +3282,21 @@ defmodule Runlight.Routes do
                 if(remote,
                   do: info.(site["id"]).retention_months,
                   else: Runlight.retention(rl, site["id"])
+                )
+              )
+            end
+
+          # Whether hits asking not to be tracked are dropped; left out like retention when a connected install does not say.
+          out =
+            if shared do
+              out
+            else
+              Object.put(
+                out,
+                "privacySignals",
+                if(remote,
+                  do: info.(site["id"]).privacy_signals,
+                  else: Runlight.privacy_signals(rl, site["id"])
                 )
               )
             end

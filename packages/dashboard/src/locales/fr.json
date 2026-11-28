@@ -1190,5 +1190,9 @@
   "utm.result": "Votre lien",
   "utm.needPage": "Saisissez l’adresse d’une page, par exemple https://example.com/tarifs.",
   "utm.needSource": "Ajoutez une source pour créer le lien.",
-  "utm.case": "Les valeurs sont comptées telles qu’elles sont écrites : Newsletter et newsletter font deux sources. Écrivez chacune toujours de la même façon."
+  "utm.case": "Les valeurs sont comptées telles qu’elles sont écrites : Newsletter et newsletter font deux sources. Écrivez chacune toujours de la même façon.",
+  "data.signals": "Visiteurs qui demandent à ne pas être suivis",
+  "data.signalsHint": "Certains navigateurs demandent à tous les sites de ne pas les suivre, avec Do Not Track ou Global Privacy Control. Runlight ne pose aucun cookie et ne garde rien qui identifie qui que ce soit, il compte donc leurs visites tant que ceci est désactivé. Activé, leurs visites sont écartées dès leur arrivée, même depuis un script sans {attr}.",
+  "data.signalsOn": "Ne pas compter les visites des navigateurs qui demandent à ne pas être suivis",
+  "error.privacy_signals_bad": "Choisissez activé ou désactivé pour les visiteurs qui demandent à ne pas être suivis."
 }

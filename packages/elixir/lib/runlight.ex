@@ -780,8 +780,9 @@ defmodule Runlight do
   end
 
   @doc """
-  What a connected install says about its site: its last visit and how long
-  it keeps visits, asked at most once a minute, and whether it answered.
+  What a connected install says about its site: its last visit, how long it
+  keeps visits, and whether it drops hits that ask not to be tracked, asked at
+  most once a minute, and whether it answered.
   """
   @spec remote_info(t(), String.t()) :: map() | nil
   def remote_info(rl, id) do
@@ -796,7 +797,12 @@ defmodule Runlight do
         cached
 
       true ->
-        info = %{last_seen: if(cached, do: cached.last_seen), retention_months: :undefined, connection: "unreachable"}
+        info = %{
+          last_seen: if(cached, do: cached.last_seen),
+          retention_months: :undefined,
+          privacy_signals: :undefined,
+          connection: "unreachable"
+        }
 
         info =
           case Safefetch.install_fetch(
@@ -814,6 +820,11 @@ defmodule Runlight do
                 %{
                   last_seen: JS.nullish(JS.prop(there, "lastSeen"), nil),
                   retention_months: JS.nullish(JS.prop(there, "retentionMonths"), nil),
+                  privacy_signals:
+                    case JS.prop(there, "privacySignals") do
+                      :undefined -> :undefined
+                      on -> on == true
+                    end,
                   connection: "ok"
                 }
               else
@@ -1026,8 +1037,10 @@ defmodule Runlight do
 
     Store.delete_site(rl.store, id)
 
-    for key <- ["retention:#{id}", "observe-key:#{id}", "rollup-zone:#{id}", "orphans-swept:#{id}"],
+    for key <- ["retention:#{id}", "signals:#{id}", "observe-key:#{id}", "rollup-zone:#{id}", "orphans-swept:#{id}"],
         do: Store.set_setting(rl.store, key, nil)
+
+    State.delete(rl.table, {:signals, id})
 
     # A site made again with the same id starts its Umami import from the beginning.
     for %{key: key} <- Store.settings_starting_with(rl.store, "import:umami-visits:#{id}:"),
@@ -1095,6 +1108,8 @@ defmodule Runlight do
 
     retention = if Object.has_key?(patch, "retentionMonths"), do: patch["retentionMonths"], else: :undefined
     if retention != :undefined, do: check_retention(rl, id, retention)
+    signals = if Object.has_key?(patch, "privacySignals"), do: patch["privacySignals"], else: :undefined
+    if signals != :undefined, do: check_privacy_signals(rl, id, signals)
     if zone != nil and zone != (site(rl, id) || %{})["timezone"], do: zone_changed(rl, id, zone)
 
     if rl.managed_sites do
@@ -1112,7 +1127,59 @@ defmodule Runlight do
     end
 
     if retention != :undefined, do: set_retention(rl, id, retention)
+    if signals != :undefined, do: set_privacy_signals(rl, id, signals)
     site(rl, id)
+  end
+
+  @doc """
+  Whether a site drops hits from browsers that ask not to be tracked, with Do Not
+  Track (`DNT: 1`) or Global Privacy Control (`Sec-GPC: 1`). Off unless it is
+  turned on; the tracker's data-dnt stands down in such a browser before it sends
+  anything, and this catches every other hit.
+  """
+  @spec privacy_signals(t(), String.t()) :: boolean()
+  def privacy_signals(rl, site), do: Store.setting(rl.store, "signals:#{site}") == "1"
+
+  @doc "Turns a site's honouring of Do Not Track and Global Privacy Control on or off."
+  @spec set_privacy_signals(t(), String.t(), boolean()) :: :ok
+  def set_privacy_signals(rl, site, on) do
+    check_privacy_signals(rl, site, on)
+    Store.set_setting(rl.store, "signals:#{site}", if(on, do: "1"))
+    State.delete(rl.table, {:signals, site})
+  end
+
+  defp check_privacy_signals(rl, site, on) do
+    if site(rl, site) == nil or remote(rl, site) != nil,
+      do: raise(SettingsError, message: "Unknown site", code: "unknown_site")
+
+    unless is_boolean(on),
+      do: raise(SettingsError, message: "privacySignals is true or false", code: "privacy_signals_bad")
+  end
+
+  # The setting as tracker hits read it, kept for half a minute so a hit asking not to be tracked costs no query.
+  defp honours_signals?(rl, site) do
+    now = now(rl)
+
+    case State.get(rl.table, {:signals, site}) do
+      %{at: at, on: on} when now - at < 30_000 ->
+        on
+
+      _ ->
+        on = privacy_signals(rl, site)
+        State.put(rl.table, {:signals, site}, %{at: now, on: on})
+        on
+    end
+  end
+
+  @doc "Whether a request carries Do Not Track or Global Privacy Control, the browser's ask not to be tracked."
+  @spec asks_not_to_track?(Request.t()) :: boolean()
+  def asks_not_to_track?(%Request{} = request) do
+    Enum.any?(["sec-gpc", "dnt"], fn name ->
+      case Request.header(request, name) do
+        nil -> false
+        value -> JS.trim(value) == "1"
+      end
+    end)
   end
 
   @doc "How many months of visits a site keeps, or nil to keep everything (the default)."
@@ -1637,6 +1704,10 @@ defmodule Runlight do
 
     cond do
       site == nil ->
+        :ok
+
+      # A browser that asks not to be tracked, on a site that honours it, is dropped like a bot.
+      asks_not_to_track?(request) and honours_signals?(rl, site["id"]) ->
         :ok
 
       payload.kind == "engagement" ->

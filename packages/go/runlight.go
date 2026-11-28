@@ -143,6 +143,8 @@ type RemoteInfo struct {
 	// RetentionMonths is unknown (Known false) while the install cannot be reached.
 	RetentionMonths      *int64
 	RetentionMonthsKnown bool
+	// PrivacySignals is whether the install drops hits that ask not to be tracked; nil when it does not say.
+	PrivacySignals *bool
 	// Connection is ok, refused, or unreachable.
 	Connection string
 	at         int64
@@ -308,6 +310,7 @@ type Runlight struct {
 	remotes     map[string]Remote
 	remoteOrder []string
 	remoteSeen  map[string]RemoteInfo
+	signals     map[string]signalSetting
 	routeBases  map[string]bool
 	linkDomains *linkDomainCache
 	salts       map[string]salts
@@ -363,6 +366,7 @@ func New(options Options) (*Runlight, error) {
 		overrides:         map[string]*js.Object{},
 		remotes:           map[string]Remote{},
 		remoteSeen:        map[string]RemoteInfo{},
+		signals:           map[string]signalSetting{},
 		routeBases:        map[string]bool{},
 		salts:             map[string]salts{},
 	}
@@ -809,6 +813,11 @@ func (r *Runlight) RemoteInfo(ctx context.Context, id string) *RemoteInfo {
 					if v, ok := js.Dig(s, "retentionMonths").(float64); ok {
 						info.RetentionMonths = i64(int64(v))
 					}
+					if o, ok := s.(*js.Object); ok {
+						if v, has := o.Get("privacySignals"); has {
+							info.PrivacySignals = ptr(v == true)
+						}
+					}
 					break
 				}
 			}
@@ -1079,11 +1088,14 @@ func (r *Runlight) DeleteSite(ctx context.Context, id string) error {
 	if err := r.Store.DeleteSite(ctx, id); err != nil {
 		return err
 	}
-	for _, key := range []string{"retention:", "observe-key:", "rollup-zone:", "orphans-swept:"} {
+	for _, key := range []string{"retention:", "signals:", "observe-key:", "rollup-zone:", "orphans-swept:"} {
 		if err := r.Store.SetSetting(ctx, key+id, nil); err != nil {
 			return err
 		}
 	}
+	r.mu.Lock()
+	delete(r.signals, id)
+	r.mu.Unlock()
 	// A site made again with the same id starts its Umami import from the beginning.
 	imports, err := r.Store.SettingsStartingWith(ctx, "import:umami-visits:"+id+":")
 	if err != nil {
@@ -1131,6 +1143,8 @@ type SitePatch struct {
 	Hostnames    any
 	HasRetention bool
 	Retention    *float64
+	// PrivacySignals is true or false; nil leaves it as it is.
+	PrivacySignals any
 }
 
 // UpdateSite changes a site's name, timezone, or retention from the dashboard.
@@ -1179,6 +1193,11 @@ func (r *Runlight) UpdateSite(ctx context.Context, id string, patch SitePatch) (
 	}
 	if patch.HasRetention {
 		if err := r.checkRetention(id, patch.Retention); err != nil {
+			return SiteRow{}, err
+		}
+	}
+	if patch.PrivacySignals != nil {
+		if err := r.checkPrivacySignals(id, patch.PrivacySignals); err != nil {
 			return SiteRow{}, err
 		}
 	}
@@ -1235,8 +1254,84 @@ func (r *Runlight) UpdateSite(ctx context.Context, id string, patch SitePatch) (
 			return SiteRow{}, err
 		}
 	}
+	if on, ok := patch.PrivacySignals.(bool); ok {
+		if err := r.SetPrivacySignals(ctx, id, on); err != nil {
+			return SiteRow{}, err
+		}
+	}
 	site, _ := r.Site(id)
 	return site, nil
+}
+
+// PrivacySignals is whether a site drops hits from browsers that ask not to be tracked, with Do Not Track
+// (DNT: 1) or Global Privacy Control (Sec-GPC: 1). Off unless it is turned on; the tracker's data-dnt
+// stands down in such a browser before it sends anything, and this catches every other hit.
+func (r *Runlight) PrivacySignals(ctx context.Context, site string) (bool, error) {
+	value, ok, err := r.Store.Setting(ctx, "signals:"+site)
+	if err != nil {
+		return false, err
+	}
+	return ok && value == "1", nil
+}
+
+func (r *Runlight) checkPrivacySignals(site string, on any) error {
+	_, known := r.Site(site)
+	if _, remote := r.Remote(site); !known || remote {
+		return settingsError("Unknown site", "unknown_site")
+	}
+	if _, ok := on.(bool); !ok {
+		return settingsError("privacySignals is true or false", "privacy_signals_bad")
+	}
+	return nil
+}
+
+// SetPrivacySignals turns on or off dropping hits that ask not to be tracked.
+func (r *Runlight) SetPrivacySignals(ctx context.Context, site string, on bool) error {
+	if err := r.checkPrivacySignals(site, on); err != nil {
+		return err
+	}
+	var value *string
+	if on {
+		value = ptr("1")
+	}
+	if err := r.Store.SetSetting(ctx, "signals:"+site, value); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	delete(r.signals, site)
+	r.mu.Unlock()
+	return nil
+}
+
+// signalSetting is the setting as tracker hits read it, kept for half a minute so a hit asking not to be
+// tracked costs no query.
+type signalSetting struct {
+	at int64
+	on bool
+}
+
+func (r *Runlight) honoursSignals(ctx context.Context, site string) (bool, error) {
+	now := r.now()
+	r.mu.Lock()
+	cached, have := r.signals[site]
+	r.mu.Unlock()
+	if have && now-cached.at < 30_000 {
+		return cached.on, nil
+	}
+	on, err := r.PrivacySignals(ctx, site)
+	if err != nil {
+		return false, err
+	}
+	r.mu.Lock()
+	r.signals[site] = signalSetting{at: now, on: on}
+	r.mu.Unlock()
+	return on, nil
+}
+
+// asksNotToTrack is whether a request carries Do Not Track or Global Privacy Control, the browser's ask
+// not to be tracked.
+func asksNotToTrack(request *Request) bool {
+	return jsTrim(request.Header.Get("sec-gpc")) == "1" || jsTrim(request.Header.Get("dnt")) == "1"
 }
 
 // Retention is how many months of visits a site keeps, or nil to keep everything (the default).
@@ -1881,6 +1976,12 @@ func (r *Runlight) record(ctx context.Context, payload *Payload, request *Reques
 		var err error
 		site, ok, err = r.setupSite(ctx, payload.URL.Hostname, payload.Site)
 		if err != nil || !ok {
+			return err
+		}
+	}
+	// A browser that asks not to be tracked, on a site that honours it, is dropped like a bot.
+	if asksNotToTrack(request) {
+		if on, err := r.honoursSignals(ctx, site.ID); err != nil || on {
 			return err
 		}
 	}

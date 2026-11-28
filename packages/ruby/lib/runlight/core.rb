@@ -222,6 +222,9 @@ module Runlight
       # When statistics were last checked for staleness, which reports do at most hourly.
       @freshened_at = 0
       @link_domain_cache = nil
+      # Whether each site drops hits that ask not to be tracked, as tracker hits read it, and when it was read.
+      @signal_cache = {}
+      @signal_lock = Mutex.new
       # Each timezone's salts for its current day, so a lookup is a map read until midnight there.
       @salts = {}
       # Retention work asked for and not yet done: a site's id, or nil for every site.
@@ -487,7 +490,8 @@ module Runlight
     end
 
     # What a connected install says about its site: its last visit and how long it keeps visits, asked
-    # at most once a minute. Retention is UNDEFINED while the install cannot be reached, and `connection`
+    # at most once a minute. Retention and privacy signals are UNDEFINED while the install cannot be reached
+    # (privacy signals also when the install does not say), and `connection`
     # says whether it answered ("ok"), refused this server's token ("refused"), or could not be reached
     # ("unreachable").
     def remote_info(id)
@@ -497,7 +501,7 @@ module Runlight
       cached = @remote_seen[id]
       return cached.except("at") if !cached.nil? && now - cached["at"] < 60_000
 
-      info = { "lastSeen" => cached&.[]("lastSeen"), "retentionMonths" => UNDEFINED, "connection" => "unreachable" }
+      info = { "lastSeen" => cached&.[]("lastSeen"), "retentionMonths" => UNDEFINED, "privacySignals" => UNDEFINED, "connection" => "unreachable" }
       begin
         answer = Safefetch.owner_fetch("#{remote["url"]}/api/sites", {
           "headers" => { "authorization" => "Bearer #{remote["token"]}" }, "timeoutMs" => 8000, "maxBytes" => REMOTE_MAX_BYTES,
@@ -514,7 +518,8 @@ module Runlight
           end
           next unless s.key?("id") && s["id"] == remote["site"]
 
-          info = { "lastSeen" => s["lastSeen"], "retentionMonths" => s["retentionMonths"], "connection" => "ok" }
+          signals = s.key?("privacySignals") ? s["privacySignals"] == true : UNDEFINED
+          info = { "lastSeen" => s["lastSeen"], "retentionMonths" => s["retentionMonths"], "privacySignals" => signals, "connection" => "ok" }
           break
         end
       rescue StandardError
@@ -575,6 +580,8 @@ module Runlight
 
       @store.delete_site(id)
       @store.set_setting("retention:#{id}", nil)
+      @store.set_setting("signals:#{id}", nil)
+      @signal_lock.synchronize { @signal_cache.delete(id) }
       @store.set_setting("observe-key:#{id}", nil)
       @store.set_setting("rollup-zone:#{id}", nil)
       @store.set_setting("orphans-swept:#{id}", nil)
@@ -625,6 +632,7 @@ module Runlight
         nxt["hostnames"] = hostnames_for(patch["hostnames"], id)
       end
       check_retention(id, patch["retentionMonths"]) if given?(patch, "retentionMonths")
+      check_privacy_signals(id, patch["privacySignals"]) if given?(patch, "privacySignals")
       zone_changed(id, timezone) if !timezone.nil? && timezone != site(id)&.[]("timezone")
       if @managed_sites
         @store.upsert_site(nxt, now)
@@ -635,7 +643,22 @@ module Runlight
       end
       sites_changed
       set_retention(id, patch["retentionMonths"]) if given?(patch, "retentionMonths")
+      set_privacy_signals(id, patch["privacySignals"]) if given?(patch, "privacySignals")
       site(id)
+    end
+
+    # Whether a site drops hits from browsers that ask not to be tracked, with Do Not Track (`DNT: 1`)
+    # or Global Privacy Control (`Sec-GPC: 1`). Off unless it is turned on; the tracker's data-dnt
+    # stands down in such a browser before it sends anything, and this catches every other hit.
+    def privacy_signals(site)
+      @store.setting("signals:#{site}") == "1"
+    end
+
+    def set_privacy_signals(site, on)
+      check_privacy_signals(site, on)
+      @store.set_setting("signals:#{site}", on ? "1" : nil)
+      @signal_lock.synchronize { @signal_cache.delete(site) }
+      nil
     end
 
     # How many months of visits a site keeps, or nil to keep everything (the default).
@@ -1178,6 +1201,27 @@ module Runlight
       end
     end
 
+    def check_privacy_signals(site, on)
+      raise SettingsError.new("Unknown site", "unknown_site") if site(site).nil? || @remotes.key?(site)
+      raise SettingsError.new("privacySignals is true or false", "privacy_signals_bad") unless [true, false].include?(on)
+    end
+
+    # Whether a request carries Do Not Track or Global Privacy Control, the browser's ask not to be tracked.
+    def asks_not_to_track?(request)
+      Js.trim(request.headers.get("sec-gpc").to_s) == "1" || Js.trim(request.headers.get("dnt").to_s) == "1"
+    end
+
+    # The setting as tracker hits read it, kept for half a minute so a hit asking not to be tracked costs no query.
+    def honours_signals?(site)
+      at = now
+      cached = @signal_lock.synchronize { @signal_cache[site] }
+      return cached["on"] if !cached.nil? && at - cached["at"] < 30_000
+
+      on = privacy_signals(site)
+      @signal_lock.synchronize { @signal_cache[site] = { "at" => at, "on" => on } }
+      on
+    end
+
     def hostnames_for(input, except = nil)
       items = input.is_a?(Array) ? input : Js.string(input.nil? ? "" : input).split(/[#{Js::SPACE},]+/)
       hostnames = []
@@ -1508,6 +1552,8 @@ module Runlight
       url = payload["url"]
       site = site_for(url.hostname, payload["site"]) || setup_site(url.hostname, payload["site"])
       return if site.nil?
+      # A browser that asks not to be tracked, on a site that honours it, is dropped like a bot.
+      return if asks_not_to_track?(request) && honours_signals?(site["id"])
 
       if payload["kind"] == "engagement"
         engagement(site, payload, at, done)

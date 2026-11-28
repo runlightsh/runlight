@@ -18,6 +18,8 @@ export interface Site {
   connection?: "ok" | "refused" | "unreachable";
   /** How many months of visits the site keeps; null keeps everything. */
   retentionMonths?: number | null;
+  /** Whether visits that ask not to be tracked (Do Not Track, Global Privacy Control) are dropped. */
+  privacySignals?: boolean;
 }
 
 export interface Stats {
@@ -542,7 +544,7 @@ export const api = {
   checkLinkDomain: (site: string, domain: string) =>
     get<{ domain: string; working: boolean; reason: string; code?: string; params?: Record<string, string>; target?: { host: string; addresses: string[] } }>(`link-domains/${encodeURIComponent(domain)}/check`, new URLSearchParams(site ? { site } : {})),
   removeLinkDomain: (site: string, domain: string) => del(`link-domains/${encodeURIComponent(domain)}${siteQuery(site)}`),
-  updateSite: (id: string, patch: { name?: string; timezone?: string; hostnames?: string; retentionMonths?: number | null }) => send<{ site: Site }>("PATCH", `sites/${encodeURIComponent(id)}`, patch),
+  updateSite: (id: string, patch: { name?: string; timezone?: string; hostnames?: string; retentionMonths?: number | null; privacySignals?: boolean }) => send<{ site: Site }>("PATCH", `sites/${encodeURIComponent(id)}`, patch),
   /** The install's own version, as GET <base>/api reports it. */
   about: async () => {
     const response = await reach(`${base}/api`, { credentials: "same-origin" });

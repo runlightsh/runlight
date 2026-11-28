@@ -303,3 +303,52 @@ async fn a_site_change_refused_for_a_bad_domain_changes_nothing_retention_and_ti
     rl.idle().await;
     assert_eq!(visits().await, 0.0, "a change that passes prunes once saved");
 }
+
+#[tokio::test]
+async fn a_site_can_drop_hits_from_browsers_that_ask_not_to_be_tracked_with_do_not_track_or_global_privacy_control() {
+    let rl = runlight_at(Some(Arc::new(AtomicI64::new(1_759_276_800_000)))).await;
+    let routes = routes(&rl);
+    let sent = async |method: &str, path: &str, body: &str| routes.handle(call(method, path, body, "secret")).await;
+    let patch = async |body: &str| sent("PATCH", "/runlight/api/sites/blog", body).await;
+    let signals = async || {
+        let sites = sent("GET", "/runlight/api/sites", "").await.json_body().unwrap();
+        sites.get("sites").and_then(Value::as_array).unwrap()[0].get("privacySignals").cloned()
+    };
+    let hit = async |body: &str, ip: &str, headers: &[(&str, &str)]| {
+        let mut request = Request::new("POST", format!("{APP}/runlight/e"))
+            .header("user-agent", "Mozilla/5.0 (Macintosh) Chrome/129.0.0.0 Safari/537.36")
+            .header("x-forwarded-for", ip)
+            .body(body.to_string());
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        routes.handle(request).await;
+    };
+    let pageviews = async || {
+        let stats = sent("GET", "/runlight/api/stats?site=blog&period=today&compare=off", "").await;
+        stats.json_body().unwrap().get("stats").and_then(|s| s.get("pageviews")).and_then(Value::as_f64).unwrap()
+    };
+
+    // Off by default: Runlight keeps nothing that identifies anyone, so a browser's ask is the site's to honour.
+    assert_eq!(signals().await, Some(Value::Bool(false)));
+    hit(r#"{"k":"pageview","u":"https://blog.example.com/","i":"g1"}"#, "203.0.113.1", &[("sec-gpc", "1")]).await;
+    assert_eq!(pageviews().await, 1.0);
+
+    let refused = patch(r#"{"privacySignals":"yes"}"#).await;
+    assert_eq!((refused.status, code(&refused)), (400, "privacy_signals_bad".to_string()));
+    assert_eq!(patch(r#"{"privacySignals":true}"#).await.status, 200);
+    assert_eq!(signals().await, Some(Value::Bool(true)));
+    hit(r#"{"k":"pageview","u":"https://blog.example.com/a","i":"g2"}"#, "203.0.113.1", &[("sec-gpc", "1")]).await;
+    hit(r#"{"k":"pageview","u":"https://blog.example.com/b","i":"d1"}"#, "198.51.100.7", &[("dnt", "1")]).await;
+    let event = r#"{"k":"event","u":"https://blog.example.com/a","i":"g2","n":"Signup"}"#;
+    hit(event, "203.0.113.1", &[("sec-gpc", " 1 ")]).await;
+    // A browser that says no, or says nothing, is counted as before.
+    let no = r#"{"k":"pageview","u":"https://blog.example.com/c","i":"n1"}"#;
+    hit(no, "192.0.2.4", &[("dnt", "0"), ("sec-gpc", "0")]).await;
+    assert_eq!(pageviews().await, 2.0);
+
+    assert_eq!(patch(r#"{"privacySignals":false}"#).await.status, 200);
+    assert_eq!(rl.store().setting("signals:blog").await.unwrap(), None, "turning it off clears the setting");
+    hit(r#"{"k":"pageview","u":"https://blog.example.com/d","i":"g3"}"#, "203.0.113.1", &[("sec-gpc", "1")]).await;
+    assert_eq!(pageviews().await, 3.0);
+}

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Runlight\Tests\Core;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use Runlight\Http\Request;
 use Runlight\Http\Response;
 use Runlight\Json;
 use Runlight\Runlight;
@@ -133,6 +134,45 @@ final class SitesTest extends CoreTestCase
         self::assertNull($t->rl->retention('default'));
     }
 
+    public function testASiteCanDropHitsFromBrowsersThatAskNotToBeTracked(): void
+    {
+        $t = new Harness('sqlite', ['site' => ['hostnames' => ['example.com']]]);
+        $routes = $t->rl->routes(['token' => 'secret']);
+        $patch = fn (mixed $body): Response => $routes->handle(new Request('https://example.com/runlight/api/sites/default', 'PATCH', ['authorization' => 'Bearer secret', 'content-type' => 'application/json'], Json::encode($body)));
+        $site = function () use ($routes): array {
+            $answer = $routes->handle(new Request('https://example.com/runlight/api/sites', 'GET', ['authorization' => 'Bearer secret']));
+            return Json::tryDecode($answer->text(), true)['sites'][0];
+        };
+        $pageviews = fn (): int => $t->stats($t->today())['pageviews'];
+
+        // Off by default: Runlight keeps nothing that identifies anyone, so a browser's ask is the site's to honour.
+        self::assertFalse($site()['privacySignals']);
+        $t->send(['k' => 'pageview', 'u' => 'https://example.com/', 'i' => 'g1'], ['headers' => ['sec-gpc' => '1']]);
+        self::assertSame(1, $pageviews());
+
+        foreach (['yes', 1, 0, null] as $bad) {
+            $answer = $patch(['privacySignals' => $bad]);
+            self::assertSame(400, $answer->status);
+            self::assertSame('privacy_signals_bad', Json::tryDecode($answer->text(), true)['code']);
+        }
+        self::refused(fn () => $t->rl->setPrivacySignals('elsewhere', true), 'unknown_site');
+        self::assertSame(200, $patch(['privacySignals' => true])->status);
+        self::assertTrue($site()['privacySignals']);
+        self::assertSame('1', $t->store()->setting('signals:default'));
+        $t->send(['k' => 'pageview', 'u' => 'https://example.com/a', 'i' => 'g2'], ['headers' => ['sec-gpc' => '1']]);
+        $t->send(['k' => 'pageview', 'u' => 'https://example.com/b', 'i' => 'd1'], ['ip' => '198.51.100.7', 'headers' => ['dnt' => ' 1 ']]);
+        $t->send(['k' => 'event', 'u' => 'https://example.com/a', 'i' => 'g2', 'n' => 'Signup'], ['headers' => ['sec-gpc' => '1']]);
+        // A browser that says no, or says nothing, is counted as before.
+        $t->send(['k' => 'pageview', 'u' => 'https://example.com/c', 'i' => 'n1'], ['ip' => '192.0.2.4', 'headers' => ['dnt' => '0', 'sec-gpc' => '0']]);
+        self::assertSame(2, $pageviews());
+        self::assertSame(0, $t->count("SELECT COUNT(*) AS n FROM rl_events WHERE name = 'Signup'"));
+
+        self::assertSame(200, $patch(['privacySignals' => false])->status);
+        self::assertNull($t->store()->setting('signals:default'), 'off is no setting at all');
+        $t->send(['k' => 'pageview', 'u' => 'https://example.com/d', 'i' => 'g3'], ['headers' => ['sec-gpc' => '1']]);
+        self::assertSame(3, $pageviews());
+    }
+
     #[DataProvider('kinds')]
     public function testASiteChangeRefusedForABadDomainChangesNothingRetentionAndTimezoneIncluded(string $kind): void
     {
@@ -178,11 +218,13 @@ final class SitesTest extends CoreTestCase
         $rl->init();
         $site = $rl->addSite(['hostnames' => 'gone.example.com']);
         $rl->setRetention($site['id'], 12);
+        $rl->setPrivacySignals($site['id'], true);
         $rl->store->setSetting("observe-key:{$site['id']}", 'rlo_x');
         $rl->store->setSetting("import:umami-visits:{$site['id']}:w1", '{}');
         $rl->deleteSite($site['id']);
         $rl->idle();
         self::assertNull($rl->store->setting("retention:{$site['id']}"));
+        self::assertNull($rl->store->setting("signals:{$site['id']}"));
         self::assertNull($rl->store->setting("observe-key:{$site['id']}"));
         self::assertNull($rl->store->setting("import:umami-visits:{$site['id']}:w1"));
     }
@@ -201,7 +243,7 @@ final class SitesTest extends CoreTestCase
         self::assertSame('Bearer rl_1', $fetcher->requests[0]['headers']['authorization']);
 
         $answers = [Response::json(['sites' => [['id' => 'default', 'lastSeen' => 123, 'retentionMonths' => 12]]])];
-        self::assertSame(['lastSeen' => 123, 'retentionMonths' => 12, 'connection' => 'ok'], $t->rl->remoteInfo($site['id']));
+        self::assertSame('{"lastSeen":123,"retentionMonths":12,"connection":"ok"}', Json::encode($t->rl->remoteInfo($site['id'])), 'privacySignals left out, as the install did not say');
         $asked = count($fetcher->requests);
         self::assertSame(123, $t->rl->remoteLastSeen($site['id']), 'from what it said a moment ago');
         self::assertCount($asked, $fetcher->requests);

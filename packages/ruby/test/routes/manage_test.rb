@@ -68,6 +68,56 @@ class RoutesManageTest < RoutesTestCase
     assert_equal 200, call.call("PATCH", "/api/sites/blog", manage, { "name" => "The blog", "retentionMonths" => 12 })["status"]
   end
 
+  def test_a_site_can_drop_hits_from_browsers_that_ask_not_to_be_tracked
+    now = RoutesMake.utc(2026, 10, 6, 12)
+    rl = RoutesMake.runlight({ "sites" => [{ "id" => "blog", "hostnames" => ["blog.example.com"] }], "now" => -> { now } })
+    routes = rl.routes({ "token" => "owner" })
+    owner = ->(method, path, body = nil) { routes.handle(RoutesMake.owner("/runlight#{path}", method, body, "owner")) }
+    patch = ->(body) { owner.call("PATCH", "/api/sites/blog", body) }
+    site = -> { RoutesMake.body(owner.call("GET", "/api/sites"))["sites"].find { |s| s["id"] == "blog" } }
+    pageviews = -> { RoutesMake.body(owner.call("GET", "/api/stats?site=blog&period=today&compare=off"))["stats"]["pageviews"] }
+    hit = lambda do |body, headers = {}, ip = "203.0.113.1"|
+      sent = { "user-agent" => "Mozilla/5.0 (Macintosh) Chrome/129.0.0.0 Safari/537.36", "x-forwarded-for" => ip }.merge(headers)
+      routes.handle(RoutesMake.req("/runlight/e", "POST", sent, Json.encode(body)))
+    end
+
+    # Off by default: Runlight keeps nothing that identifies anyone, so a browser's ask is the site's to honour.
+    assert_equal false, site.call["privacySignals"]
+    assert_equal %w[lastSeen retentionMonths privacySignals], site.call.keys.last(3), "right after retention"
+    hit.call({ "k" => "pageview", "u" => "https://blog.example.com/", "i" => "g1" }, { "sec-gpc" => "1" })
+    assert_equal 1, pageviews.call
+
+    named = rl.site("blog")["name"]
+    ["yes", 1, 0, nil].each do |value|
+      answer = patch.call({ "privacySignals" => value, "name" => "Renamed" })
+      assert_equal 400, answer.status, value.inspect
+      assert_equal({ "error" => "privacySignals is true or false", "code" => "privacy_signals_bad" }, RoutesMake.body(answer))
+    end
+    assert_equal named, rl.site("blog")["name"], "nothing changes when one field is refused"
+    assert_equal 200, patch.call({ "privacySignals" => true }).status
+    assert_equal true, site.call["privacySignals"]
+    assert_equal "1", rl.store.setting("signals:blog")
+    hit.call({ "k" => "pageview", "u" => "https://blog.example.com/a", "i" => "g2" }, { "sec-gpc" => "1" })
+    hit.call({ "k" => "pageview", "u" => "https://blog.example.com/b", "i" => "d1" }, { "dnt" => " 1 " }, "198.51.100.7")
+    hit.call({ "k" => "event", "u" => "https://blog.example.com/a", "i" => "g2", "n" => "Signup" }, { "sec-gpc" => "1" })
+    # A browser that says no, or says nothing, is counted as before.
+    hit.call({ "k" => "pageview", "u" => "https://blog.example.com/c", "i" => "n1" }, { "dnt" => "0", "sec-gpc" => "0" }, "192.0.2.4")
+    assert_equal 2, pageviews.call
+
+    assert_equal 200, patch.call({ "privacySignals" => false }).status
+    assert_nil rl.store.setting("signals:blog")
+    hit.call({ "k" => "pageview", "u" => "https://blog.example.com/d", "i" => "g3" }, { "sec-gpc" => "1" })
+    assert_equal 3, pageviews.call
+
+    # A change made by another process reaches tracker hits within half a minute.
+    rl.store.set_setting("signals:blog", "1")
+    hit.call({ "k" => "pageview", "u" => "https://blog.example.com/e", "i" => "g4" }, { "sec-gpc" => "1" })
+    assert_equal 4, pageviews.call, "still the setting read a moment ago"
+    now += 30_000
+    hit.call({ "k" => "pageview", "u" => "https://blog.example.com/f", "i" => "g5" }, { "sec-gpc" => "1" })
+    assert_equal 4, pageviews.call
+  end
+
   def test_a_read_token_still_only_reads
     _, call, make = app
     read = make.call("read", "blog")

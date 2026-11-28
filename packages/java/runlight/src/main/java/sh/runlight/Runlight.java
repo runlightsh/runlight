@@ -362,6 +362,11 @@ public final class Runlight
 
   private volatile LinkDomains linkDomainCache;
 
+  private record Signals(long at, boolean on) {}
+
+  /** Each site's privacySignals as tracker hits read it, kept for half a minute. */
+  private final Map<String, Signals> signalCache = new ConcurrentHashMap<>();
+
   private record Salts(String day, String today, String yesterday) {}
 
   /** Each timezone's salts for its current day, so a lookup is a map read until midnight there. */
@@ -1038,10 +1043,11 @@ public final class Runlight
   }
 
   /**
-   * What a connected install says about its site: its last visit and how long it keeps visits,
-   * asked at most once a minute. retentionMonths is {@link Json#UNDEFINED} while the install cannot
-   * be reached, and connection says whether it answered ("ok"), refused this server's token
-   * ("refused"), or could not be reached ("unreachable").
+   * What a connected install says about its site: its last visit, how long it keeps visits, and
+   * whether it drops hits that ask not to be tracked, asked at most once a minute. retentionMonths
+   * and privacySignals are {@link Json#UNDEFINED} while the install cannot be reached
+   * (privacySignals also when it does not say), and connection says whether it answered ("ok"),
+   * refused this server's token ("refused"), or could not be reached ("unreachable").
    */
   public Map<String, Object> remoteInfo(String id) {
     Map<String, Object> remote = remotes.get(id);
@@ -1059,6 +1065,8 @@ public final class Runlight
             "lastSeen",
             cached != null ? cached.get("lastSeen") : null,
             "retentionMonths",
+            Json.UNDEFINED,
+            "privacySignals",
             Json.UNDEFINED,
             "connection",
             "unreachable");
@@ -1090,12 +1098,15 @@ public final class Runlight
             continue;
           }
           if (Js.same(found.get("id"), remote.get("site")) && found.containsKey("id")) {
+            Object signals = Js.get(found, "privacySignals");
             info =
                 Json.object(
                     "lastSeen",
                     nullish(found.get("lastSeen")),
                     "retentionMonths",
                     nullish(found.get("retentionMonths")),
+                    "privacySignals",
+                    signals == Json.UNDEFINED ? Json.UNDEFINED : Boolean.TRUE.equals(signals),
                     "connection",
                     "ok");
             break;
@@ -1449,6 +1460,8 @@ public final class Runlight
     }
     store.deleteSite(id);
     store.setSetting("retention:" + id, null);
+    store.setSetting("signals:" + id, null);
+    signalCache.remove(id);
     store.setSetting("observe-key:" + id, null);
     store.setSetting("rollup-zone:" + id, null);
     store.setSetting("orphans-swept:" + id, null);
@@ -1484,12 +1497,12 @@ public final class Runlight
   }
 
   /**
-   * Changes a site's name, timezone, or retention from the dashboard. Stored apart from the
-   * settings in code, which keep being written on every start. A managed site has no settings in
-   * code, so its changes, hostnames too, go to its row. A key left out of the patch is left alone,
-   * as TS's undefined is. Every field is checked before anything changes, since a new timezone
-   * clears the built days and a shorter retention deletes visits, and pruning starts only once
-   * saved.
+   * Changes a site's name, timezone, retention, or privacySignals from the dashboard. Stored apart
+   * from the settings in code, which keep being written on every start. A managed site has no
+   * settings in code, so its changes, hostnames too, go to its row. A key left out of the patch is
+   * left alone, as TS's undefined is. Every field is checked before anything changes, since a new
+   * timezone clears the built days and a shorter retention deletes visits, and pruning starts only
+   * once saved.
    */
   public Map<String, Object> updateSite(String id, Map<String, Object> patch) {
     sitesLock.lock();
@@ -1533,6 +1546,11 @@ public final class Runlight
       if (retains) {
         checkRetention(id, patch.get("retentionMonths"));
       }
+      boolean signals =
+          patch.containsKey("privacySignals") && patch.get("privacySignals") != Json.UNDEFINED;
+      if (signals) {
+        checkPrivacySignals(id, patch.get("privacySignals"));
+      }
       Map<String, Object> next =
           new LinkedHashMap<>(managedSites ? current : overrides.getOrDefault(id, Map.of()));
       if (name != null) {
@@ -1564,10 +1582,58 @@ public final class Runlight
       if (retains) {
         setRetention(id, patch.get("retentionMonths"));
       }
+      if (signals) {
+        setPrivacySignals(id, (Boolean) patch.get("privacySignals"));
+      }
       return site(id);
     } finally {
       sitesLock.unlock();
     }
+  }
+
+  /**
+   * Whether a site drops hits from browsers that ask not to be tracked, with Do Not Track ({@code
+   * DNT: 1}) or Global Privacy Control ({@code Sec-GPC: 1}). Off unless it is turned on; the
+   * tracker's data-dnt stands down in such a browser before it sends anything, and this catches
+   * every other hit.
+   */
+  public boolean privacySignals(String site) {
+    return "1".equals(store.setting("signals:" + site));
+  }
+
+  private void checkPrivacySignals(String site, Object on) {
+    if (site(site) == null || remotes.containsKey(site)) {
+      throw new SettingsError("Unknown site", "unknown_site");
+    }
+    if (!(on instanceof Boolean)) {
+      throw new SettingsError("privacySignals is true or false", "privacy_signals_bad");
+    }
+  }
+
+  /** Turns privacySignals on or off for a site. */
+  public void setPrivacySignals(String site, boolean on) {
+    checkPrivacySignals(site, on);
+    store.setSetting("signals:" + site, on ? "1" : null);
+    signalCache.remove(site);
+  }
+
+  /** The setting as tracker hits read it, so a hit asking not to be tracked costs no query. */
+  private boolean honoursSignals(String site) {
+    long now = now();
+    Signals cached = signalCache.get(site);
+    if (cached != null && now - cached.at() < 30_000) {
+      return cached.on();
+    }
+    boolean on = privacySignals(site);
+    signalCache.put(site, new Signals(now, on));
+    return on;
+  }
+
+  /** Whether a request carries Do Not Track or Global Privacy Control. */
+  private static boolean asksNotToTrack(Request request) {
+    String gpc = request.headers().get("sec-gpc");
+    String dnt = request.headers().get("dnt");
+    return (gpc != null && Js.trim(gpc).equals("1")) || (dnt != null && Js.trim(dnt).equals("1"));
   }
 
   /** How many months of visits a site keeps, or null to keep everything (the default). */
@@ -2237,6 +2303,10 @@ public final class Runlight
       site = setupSite(url.hostname, siteId);
     }
     if (site == null) {
+      return;
+    }
+    // A browser that asks not to be tracked, on a site that honours it, is dropped like a bot.
+    if (asksNotToTrack(request) && honoursSignals(id(site))) {
       return;
     }
 
