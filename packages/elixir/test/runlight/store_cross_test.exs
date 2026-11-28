@@ -252,7 +252,7 @@ defmodule Runlight.StoreCrossTest do
     Store.migrate(store)
     assert_answers(store, fixture, "sqlite")
     rows = Runlight.Db.all(store.db, ~s(SELECT value FROM rl_meta WHERE "key" = 'schema'), [])
-    assert Enum.map(rows, & &1["value"]) == ["11"]
+    assert Enum.map(rows, & &1["value"]) == ["12"]
     GenServer.stop(pid)
   end
 

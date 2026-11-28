@@ -139,8 +139,8 @@ async fn a_prefix_keeps_a_second_set_of_tables_beside_the_first_in_one_database(
         assert_eq!(other.prefix(), "wp_rl_");
         assert_eq!(other.tables(), TABLES.map(|t| format!("wp_rl_{t}")));
         assert!(
-            other.tables()[..15].iter().all(|t| made.contains(t)),
-            "{kind}: the store's 15 tables, listed for removing them"
+            other.tables()[..17].iter().all(|t| made.contains(t)),
+            "{kind}: the store's 17 tables, listed for removing them"
         );
 
         plain.migrate().await.unwrap();
@@ -149,7 +149,7 @@ async fn a_prefix_keeps_a_second_set_of_tables_beside_the_first_in_one_database(
             .into_iter()
             .filter(|n| n.strip_prefix(PREFIX).is_some_and(|t| TABLES.contains(&t)))
             .count();
-        assert_eq!(plain_tables, 15, "{kind}");
+        assert_eq!(plain_tables, 17, "{kind}");
         plain.upsert_site(&site("first"), 1).await.unwrap();
         other.upsert_site(&site("second"), 1).await.unwrap();
         assert_eq!(plain.sites().await.unwrap().iter().map(|s| s.id.clone()).collect::<Vec<_>>(), ["first"]);

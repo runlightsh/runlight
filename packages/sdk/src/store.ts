@@ -121,6 +121,54 @@ export interface SiteRow {
 }
 
 /** What the dashboard may change about a site. */
+/** An import of daily totals from another service: in review until it is kept. */
+export interface ImportRow {
+  id: string;
+  site: string;
+  source: string;
+  state: "review" | "kept";
+  createdAt: number;
+  keptAt: number | null;
+}
+
+/** One day's totals for one value of one report, as a built day keeps them; dim "" is the day's own totals. */
+export interface ImportedRollup {
+  day: string;
+  dim: string;
+  value: string;
+  visitors: number;
+  visits: number;
+  pageviews: number;
+  bounced: number;
+  duration: number;
+  engaged: number;
+  views: number;
+  scrollSum: number;
+  scrollN: number;
+  events: number;
+}
+
+export interface ImportTotals {
+  from: string;
+  to: string;
+  days: number;
+  visitors: number;
+  visits: number;
+  pageviews: number;
+  months: Array<{ month: string; visitors: number; visits: number; pageviews: number }>;
+}
+
+function importRow(row: Record<string, unknown>): ImportRow {
+  return {
+    id: String(row.id),
+    site: String(row.site),
+    source: String(row.source),
+    state: row.state === "kept" ? "kept" : "review",
+    createdAt: num(row.created_at),
+    keptAt: row.kept_at === null || row.kept_at === undefined ? null : num(row.kept_at),
+  };
+}
+
 export interface SiteOverrides {
   name?: string;
   timezone?: string;
@@ -378,7 +426,7 @@ export const PREFIX = "rl_";
  */
 export const TABLES = [
   "meta", "sites", "salts", "sessions", "events", "links", "link_domains", "shares", "goals", "settings",
-  "reports", "tokens", "funnels", "rollup_days", "rollups", "users", "invites",
+  "reports", "tokens", "funnels", "rollup_days", "rollups", "imports", "import_days", "users", "invites",
 ] as const;
 
 /** The prefix each prefixed Db was made with, so a store over one keeps it. */
@@ -491,7 +539,7 @@ const IS_VISIT = "(s.pageviews > 0 OR s.events > 0)";
 /** Engaged time, or for imported visits with none, first to last request. */
 const DURATION = "COALESCE(s.engaged_ms, s.last_at - s.started_at)";
 
-const SCHEMA_VERSION = 11;
+const SCHEMA_VERSION = 12;
 
 /**
  * MySQL's text collation: UTF-8 compared and sorted by code point, case and trailing spaces included,
@@ -601,6 +649,16 @@ function schema(dialect: Db["dialect"]): string[] {
       engaged BIGINT NOT NULL DEFAULT 0, views BIGINT NOT NULL DEFAULT 0, scroll_sum BIGINT NOT NULL DEFAULT 0, scroll_n BIGINT NOT NULL DEFAULT 0,
       events BIGINT NOT NULL DEFAULT 0,
       ${my ? "KEY rl_rollups_day (site, dim, day)" : "PRIMARY KEY (site, dim, day, value)"})${table}`,
+    // Version 12: daily totals imported from another service. An import stays in review until it is kept,
+    // its rows waiting in rl_rollups with no built mark; a day belongs to one import at most.
+    `CREATE TABLE IF NOT EXISTS rl_imports (
+      id ${key} PRIMARY KEY, site ${site} NOT NULL, source ${str(32)} NOT NULL, state ${str(16)} NOT NULL,
+      created_at BIGINT NOT NULL, kept_at BIGINT)${table}`,
+    `CREATE INDEX IF NOT EXISTS rl_imports_site ON rl_imports (site, created_at)`,
+    `CREATE TABLE IF NOT EXISTS rl_import_days (
+      site ${site} NOT NULL, day ${str(32)} NOT NULL, import_id ${key} NOT NULL, start_at BIGINT NOT NULL, end_at BIGINT NOT NULL,
+      PRIMARY KEY (site, day))${table}`,
+    `CREATE INDEX IF NOT EXISTS rl_import_days_import ON rl_import_days (import_id)`,
   ];
 }
 
@@ -1142,7 +1200,7 @@ export class SqlStore {
       }
     }
     await this.transaction(async (store) => {
-      for (const table of ["rl_events", "rl_sessions", "rl_links", "rl_link_domains", "rl_shares", "rl_goals", "rl_funnels", "rl_reports", "rl_tokens", "rl_rollups", "rl_rollup_days", "rl_sites"]) {
+      for (const table of ["rl_events", "rl_sessions", "rl_links", "rl_link_domains", "rl_shares", "rl_goals", "rl_funnels", "rl_reports", "rl_tokens", "rl_rollups", "rl_rollup_days", "rl_import_days", "rl_imports", "rl_sites"]) {
         await store.db.run(`DELETE FROM ${table} WHERE ${table === "rl_sites" ? "id" : "site"} = ?`, [id]);
       }
     });
@@ -1180,6 +1238,14 @@ export class SqlStore {
     }
     // A day that lost any of its visits is built again later, from what is left.
     await this.clearRollups(site, { before: ts });
+    // Imported days go as visits do, and an import left with none goes too.
+    const old = await this.db.all(`SELECT day, import_id FROM rl_import_days WHERE site = ? AND start_at < ?`, [site, ts]);
+    for (const row of old) {
+      await this.transaction(async (store) => {
+        for (const table of ["rl_rollups", "rl_rollup_days", "rl_import_days"]) await store.db.run(`DELETE FROM ${table} WHERE site = ? AND day = ?`, [site, String(row.day)]);
+      });
+    }
+    await this.db.run(`DELETE FROM rl_imports WHERE site = ? AND id NOT IN (SELECT import_id FROM rl_import_days WHERE site = ?)`, [site, site]);
   }
 
   /** Deletes a site's events from `from` on whose visit no longer exists, a day at a time. */
@@ -1192,6 +1258,118 @@ export class SqlStore {
       );
       await pause();
     }
+  }
+
+  // Imported daily totals
+
+  async createImport(row: ImportRow): Promise<void> {
+    await this.db.run(`INSERT INTO rl_imports (id, site, source, state, created_at, kept_at) VALUES (?, ?, ?, ?, ?, ?)`, [
+      row.id,
+      row.site,
+      row.source,
+      row.state,
+      row.createdAt,
+      row.keptAt,
+    ]);
+  }
+
+  /** A site's imports, newest first. */
+  async imports(site: string): Promise<ImportRow[]> {
+    const rows = await this.db.all(`SELECT * FROM rl_imports WHERE site = ? ORDER BY created_at DESC, id DESC`, [site]);
+    return rows.map(importRow);
+  }
+
+  async importById(site: string, id: string): Promise<ImportRow | null> {
+    const [row] = await this.db.all(`SELECT * FROM rl_imports WHERE site = ? AND id = ?`, [site, id]);
+    return row ? importRow(row) : null;
+  }
+
+  /** The days of a site marked built, from its visits or a kept import. */
+  async builtDays(site: string): Promise<Set<string>> {
+    return new Set((await this.db.all(`SELECT day FROM rl_rollup_days WHERE site = ?`, [site])).map((r) => String(r.day)));
+  }
+
+  /** The days each import of a site holds, so a new one takes none of them. */
+  async importedDays(site: string): Promise<Map<string, string>> {
+    const rows = await this.db.all(`SELECT day, import_id FROM rl_import_days WHERE site = ?`, [site]);
+    return new Map(rows.map((r) => [String(r.day), String(r.import_id)]));
+  }
+
+  /**
+   * Writes the days of an import, each whole: what the import had for a day before is replaced, so sending a
+   * day again does no harm. The rows wait without a built mark until the import is kept.
+   */
+  async putImportDays(site: string, id: string, days: Array<{ day: string; start: number; end: number }>, rows: ImportedRollup[]): Promise<void> {
+    await this.importStep(async (store) => {
+      const db = store.db;
+      for (const d of days) {
+        await db.run(`DELETE FROM rl_rollups WHERE site = ? AND day = ?`, [site, d.day]);
+        await db.run(`DELETE FROM rl_import_days WHERE site = ? AND day = ?`, [site, d.day]);
+        await db.run(`INSERT INTO rl_import_days (site, day, import_id, start_at, end_at) VALUES (?, ?, ?, ?, ?)`, [site, d.day, id, d.start, d.end]);
+      }
+      const cols = "(site, day, dim, value, visitors, visits, pageviews, bounced, duration, engaged, views, scroll_sum, scroll_n, events)";
+      const each = Math.floor(MAX_PARAMS / 14);
+      for (let i = 0; i < rows.length; i += each) {
+        const piece = rows.slice(i, i + each);
+        await db.run(
+          `INSERT INTO rl_rollups ${cols} VALUES ${piece.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").join(", ")}`,
+          piece.flatMap((r) => [site, r.day, r.dim, r.value, r.visitors, r.visits, r.pageviews, r.bounced, r.duration, r.engaged, r.views, r.scrollSum, r.scrollN, r.events]),
+        );
+      }
+    });
+  }
+
+  /** Marks an import's days built, so every report reads them from now on. */
+  async keepImport(site: string, id: string, now: number): Promise<void> {
+    await this.transaction(async (store) => {
+      const db = store.db;
+      await db.run(`DELETE FROM rl_rollup_days WHERE site = ? AND day IN (SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?)`, [site, site, id]);
+      await db.run(
+        `INSERT INTO rl_rollup_days (site, day, start_at, end_at) SELECT site, day, start_at, end_at FROM rl_import_days WHERE site = ? AND import_id = ?`,
+        [site, id],
+      );
+      await db.run(`UPDATE rl_imports SET state = 'kept', kept_at = ? WHERE site = ? AND id = ?`, [now, site, id]);
+    });
+  }
+
+  /** Takes an import away, in review or kept: its rows, its built marks, its days, and itself. */
+  async deleteImport(site: string, id: string): Promise<void> {
+    const days = (await this.db.all(`SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?`, [site, id])).map((r) => String(r.day));
+    // The days stop counting as built first, so a stop part way never leaves a day marked built without its rows.
+    await this.db.run(`DELETE FROM rl_rollup_days WHERE site = ? AND day IN (SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?)`, [site, site, id]);
+    for (let i = 0; i < days.length; i += 20) {
+      const piece = days.slice(i, i + 20);
+      await this.transaction(async (store) => {
+        for (const day of piece) {
+          await store.db.run(`DELETE FROM rl_rollups WHERE site = ? AND day = ?`, [site, day]);
+          await store.db.run(`DELETE FROM rl_import_days WHERE site = ? AND day = ?`, [site, day]);
+        }
+      });
+      await pause();
+    }
+    await this.db.run(`DELETE FROM rl_imports WHERE site = ? AND id = ?`, [site, id]);
+  }
+
+  /** An import's first and last day, how many days, and its visitors, visits, and pageviews, by month too. */
+  async importTotals(site: string, id: string): Promise<ImportTotals> {
+    const rows = await this.db.all(
+      `SELECT d.day AS day, r.visitors AS visitors, r.visits AS visits, r.pageviews AS pageviews
+       FROM rl_import_days d LEFT JOIN rl_rollups r ON r.site = d.site AND r.day = d.day AND r.dim = '' AND r.value = ''
+       WHERE d.site = ? AND d.import_id = ? ORDER BY d.day`,
+      [site, id],
+    );
+    const months = new Map<string, { month: string; visitors: number; visits: number; pageviews: number }>();
+    const total = { visitors: 0, visits: 0, pageviews: 0 };
+    for (const row of rows) {
+      const month = String(row.day).slice(0, 7);
+      const m = months.get(month) ?? { month, visitors: 0, visits: 0, pageviews: 0 };
+      for (const k of ["visitors", "visits", "pageviews"] as const) {
+        m[k] += num(row[k]);
+        total[k] += num(row[k]);
+      }
+      months.set(month, m);
+    }
+    return { from: rows.length ? String(rows[0]!.day) : "", to: rows.length ? String(rows[rows.length - 1]!.day) : "", days: rows.length, ...total, months: [...months.values()] };
   }
 
   // Daily rollups
@@ -1267,7 +1445,9 @@ export class SqlStore {
 
   /** The days of a site already built. */
   async rollupDays(site: string): Promise<Set<string>> {
-    return new Set((await this.db.all(`SELECT day FROM rl_rollup_days WHERE site = ?`, [site])).map((r) => String(r.day)));
+    // An imported day, kept or in review, is never built from visits, which would replace its totals.
+    const rows = await this.db.all(`SELECT day FROM rl_rollup_days WHERE site = ? UNION SELECT day FROM rl_import_days WHERE site = ?`, [site, site]);
+    return new Set(rows.map((r) => String(r.day)));
   }
 
   /** Forgets built days, all of a site's or those touching a stretch of time, so they are built again. */
@@ -1281,6 +1461,9 @@ export class SqlStore {
       where += " AND start_at < ? AND end_at > ?";
       params.push(range.to, range.from);
     }
+    // Imported days have no visits to be built again from, so they stay; retention deletes them (dropBefore).
+    where += " AND day NOT IN (SELECT day FROM rl_import_days WHERE site = ?)";
+    params.push(site);
     const days = (await this.db.all(`SELECT day FROM rl_rollup_days WHERE ${where}`, params)).map((r) => String(r.day));
     // The days stop counting as built first, so if this stops part way, no day is left marked built
     // without its rows. Rows of a day not built are never read, and building it replaces them. Another
@@ -2090,7 +2273,21 @@ export class SqlStore {
          AND day IN (SELECT day FROM rl_rollups WHERE site = ? AND dim = 'event' AND value = ?)`,
         [g.site, before.name, g.site, g.name],
       )).map((r) => String(r.day));
+      const imported = new Set((await db.all(`SELECT day FROM rl_import_days WHERE site = ?`, [g.site])).map((r) => String(r.day)));
       for (const day of both) {
+        if (imported.has(day)) {
+          // An imported day cannot be built again, so the old name's counts join the new name's.
+          const [old] = await db.all(`SELECT visitors, events FROM rl_rollups WHERE site = ? AND day = ? AND dim = 'event' AND value = ?`, [g.site, day, before.name]);
+          await db.run(`UPDATE rl_rollups SET visitors = visitors + ?, events = events + ? WHERE site = ? AND day = ? AND dim = 'event' AND value = ?`, [
+            num(old?.visitors),
+            num(old?.events),
+            g.site,
+            day,
+            g.name,
+          ]);
+          await db.run(`DELETE FROM rl_rollups WHERE site = ? AND day = ? AND dim = 'event' AND value = ?`, [g.site, day, before.name]);
+          continue;
+        }
         await db.run(`DELETE FROM rl_rollup_days WHERE site = ? AND day = ?`, [g.site, day]);
         await db.run(`DELETE FROM rl_rollups WHERE site = ? AND day = ?`, [g.site, day]);
       }

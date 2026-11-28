@@ -16,6 +16,7 @@ import (
 
 var (
 	funnelPath  = regexp.MustCompile(`^/api/funnels/[a-f0-9]{24}$`)
+	totalsPath  = regexp.MustCompile(`^/api/imports(?:/([a-f0-9]{24})(?:/(rows|keep))?)?$`)
 	goalAnyPath = regexp.MustCompile(`^/api/goals/[^/]+$`)
 	siteOnePath = regexp.MustCompile(`^/api/sites/([^/]+)$`)
 	linkGetPath = regexp.MustCompile(`^/api/links/[a-f0-9]+$`)
@@ -410,6 +411,12 @@ func (rt *Routes) api(c *call, path string, u *whatwg.URL) (*Response, error) {
 		return jsonAnswer(result, 200), nil
 	}
 
+	// Daily totals from another service: started, sent a few days at a time, reviewed, then kept or thrown
+	// away. A kept import can be taken back. Every store here keeps daily totals.
+	if m := totalsPath.FindStringSubmatch(path); m != nil {
+		return rt.importsAPI(c, m[1], m[2], u)
+	}
+
 	// Each site's agents key, for CMS plugins reporting AI agent fetches: made on first ask, replaced on request.
 	if (path == "/api/observe-key" && request.Method == "GET") || (path == "/api/observe-key/new" && request.Method == "POST") {
 		if access := rt.canRead(c); access != canFull {
@@ -720,6 +727,112 @@ func (rt *Routes) observeAPI(c *call) (*Response, error) {
 		return web.NewResponse(204, nil), nil
 	}
 	return jsonAnswer(js.NewObject("recorded", recorded, "skipped", len(pages)-recorded), 200), nil
+}
+
+// importsAPI answers /api/imports and one import's own paths: id and action are "" when the path has none.
+func (rt *Routes) importsAPI(c *call, id, action string, u *whatwg.URL) (*Response, error) {
+	ctx, request, r := c.ctx, c.req, rt.r
+	allowed := []string{"GET", "DELETE"}
+	if id == "" {
+		allowed = []string{"GET", "POST"}
+	} else if action != "" {
+		allowed = []string{"POST"}
+	}
+	if !methodIn(request.Method, allowed...) {
+		return Coded("Method not allowed", "method_not_allowed", 405, nil), nil
+	}
+	if access := rt.canRead(c); access != canFull {
+		return denied(access), nil
+	}
+	if err := r.Init(ctx); err != nil {
+		return nil, err
+	}
+	site, refused := rt.querySite(u)
+	if refused != nil {
+		return refused, nil
+	}
+	answer, err := func() (*Response, error) {
+		if id == "" {
+			if request.Method == "GET" {
+				rows, err := r.Store.Imports(ctx, site.ID)
+				if err != nil {
+					return nil, err
+				}
+				list := make([]ImportSummary, len(rows))
+				for i, row := range rows {
+					if list[i], err = ImportSummaryOf(ctx, r, row); err != nil {
+						return nil, err
+					}
+				}
+				return jsonAnswer(js.NewObject("imports", list), 200), nil
+			}
+			body, refused := readJSON(request)
+			if refused != nil {
+				return refused, nil
+			}
+			row, err := StartImport(ctx, r, site.ID, body.Value("source"))
+			if err != nil {
+				return nil, err
+			}
+			summary, err := ImportSummaryOf(ctx, r, row)
+			if err != nil {
+				return nil, err
+			}
+			return jsonAnswer(js.NewObject("import", summary), 201), nil
+		}
+		row, err := r.Store.ImportByID(ctx, site.ID, id)
+		if err != nil {
+			return nil, err
+		}
+		if row == nil {
+			return Coded("Unknown import", "unknown_import", 404, nil), nil
+		}
+		switch {
+		case action == "rows":
+			body, refused := readJSON(request)
+			if refused != nil {
+				return refused, nil
+			}
+			added, err := AddImportRows(ctx, r, site.ID, *row, body.Value("rows"))
+			if err != nil {
+				return nil, err
+			}
+			return jsonAnswer(added, 200), nil
+		case action == "keep":
+			if row.State == "review" {
+				if err := r.Store.KeepImport(ctx, site.ID, row.ID, r.now()); err != nil {
+					return nil, err
+				}
+				if row, err = r.Store.ImportByID(ctx, site.ID, id); err != nil || row == nil {
+					return nil, err
+				}
+			}
+			summary, err := ImportSummaryOf(ctx, r, *row)
+			if err != nil {
+				return nil, err
+			}
+			return jsonAnswer(js.NewObject("import", summary), 200), nil
+		case request.Method == "DELETE":
+			if err := r.Store.DeleteImport(ctx, site.ID, row.ID); err != nil {
+				return nil, err
+			}
+			return ok(), nil
+		}
+		totals, err := r.Store.ImportTotals(ctx, site.ID, row.ID)
+		if err != nil {
+			return nil, err
+		}
+		return jsonAnswer(js.NewObject("import", summaryOf(*row, totals), "months", totals.Months), 200), nil
+	}()
+	var refusal *ImportRowsError
+	if errors.As(err, &refusal) {
+		status := 400
+		if refusal.Code == "import_kept" {
+			status = 409
+		}
+		return Coded(refusal.Message, refusal.Code, status, refusal.Params), nil
+	}
+	return answer, err
 }
 
 func (rt *Routes) funnelWrites(c *call, path string, u *whatwg.URL) (*Response, error) {

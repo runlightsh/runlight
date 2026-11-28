@@ -104,8 +104,8 @@ public sealed class MigrateTests : IAsyncLifetime
         await store.MigrateAsync();
         await store.MigrateAsync();
         await new SqlStore(store.Db).MigrateAsync();
-        Assert.Equal(15, await TablesAsync(store.Db));
-        Assert.Equal("[{\"value\":\"11\"}]", J(await store.Db.AllAsync(Schema)));
+        Assert.Equal(17, await TablesAsync(store.Db));
+        Assert.Equal("[{\"value\":\"12\"}]", J(await store.Db.AllAsync(Schema)));
     }
 
     [Theory]
@@ -125,7 +125,7 @@ public sealed class MigrateTests : IAsyncLifetime
         await store.CloseAsync();
         var next = again();
         await next.MigrateAsync();
-        Assert.Equal("[{\"value\":\"11\"}]", J(await next.Db.AllAsync(Schema)));
+        Assert.Equal("[{\"value\":\"12\"}]", J(await next.Db.AllAsync(Schema)));
         await next.CloseAsync();
     }
 
@@ -181,8 +181,8 @@ public sealed class MigrateTests : IAsyncLifetime
         var (store, again) = await SharedAsync(kind);
         var others = Enumerable.Range(0, 4).Select(_ => again()).ToList();
         await Task.WhenAll(others.Select(s => Task.Run(() => s.MigrateAsync())));
-        Assert.Equal(15, await TablesAsync(store.Db));
-        Assert.Equal("[{\"value\":\"11\"}]", J(await store.Db.AllAsync(Schema)));
+        Assert.Equal(17, await TablesAsync(store.Db));
+        Assert.Equal("[{\"value\":\"12\"}]", J(await store.Db.AllAsync(Schema)));
     }
 
     private static async Task<string> SqliteSchemaAsync(SqlStore s) =>
@@ -258,7 +258,7 @@ public sealed class MigrateTests : IAsyncLifetime
         var (status, _, error) = await Node.StoreAsync(node, "migrate", theirsUrl);
         Assert.True(status == 0, error);
         var (expected, tables) = await DescribeAsync(theirs);
-        Assert.Equal(15, tables);
+        Assert.Equal(17, tables);
         Assert.Equal(expected, mineJson);
     }
 
@@ -416,7 +416,7 @@ public sealed class MigrateTests : IAsyncLifetime
     [Fact]
     public void The_schema_version_is_the_TypeScript_one()
     {
-        Assert.Equal(11, Sql.SchemaVersion);
+        Assert.Equal(12, Sql.SchemaVersion);
         Assert.Equal("utf8mb4_0900_bin", SqlStore.MysqlCollation);
     }
 }

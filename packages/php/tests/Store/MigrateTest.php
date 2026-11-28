@@ -89,8 +89,8 @@ final class MigrateTest extends TestCase
         $store->migrate();
         $store->migrate();
         (new SqlStore($store->db))->migrate();
-        $this->assertSame(15, self::tables($store->db));
-        $this->assertSame([['value' => '11']], $store->db->all('SELECT value FROM rl_meta WHERE "key" = \'schema\''));
+        $this->assertSame(17, self::tables($store->db));
+        $this->assertSame([['value' => '12']], $store->db->all('SELECT value FROM rl_meta WHERE "key" = \'schema\''));
     }
 
     /**
@@ -130,10 +130,10 @@ final class MigrateTest extends TestCase
         $this->assertNotSame([], $names);
         $this->assertSame([], array_values(array_filter($names, static fn (string $n): bool => !str_starts_with($n, $prefix))), 'every name is under the prefix');
         $this->assertSame(array_map(static fn (string $t): string => $prefix . $t, Sql::TABLES), $other->tables());
-        $this->assertSame([], array_values(array_diff(array_slice($other->tables(), 0, 15), $names)), "the store's 15 tables, listed for removing them");
+        $this->assertSame([], array_values(array_diff(array_slice($other->tables(), 0, 17), $names)), "the store's 17 tables, listed for removing them");
 
         $plain->migrate();
-        $this->assertSame(15, count(array_filter(self::names($raw), static fn (string $n): bool => str_starts_with($n, 'rl_') && in_array(substr($n, 3), Sql::TABLES, true))));
+        $this->assertSame(17, count(array_filter(self::names($raw), static fn (string $n): bool => str_starts_with($n, 'rl_') && in_array(substr($n, 3), Sql::TABLES, true))));
         $site = static fn (string $id): array => ['id' => $id, 'name' => $id, 'hostnames' => ["$id.example"], 'timezone' => 'UTC'];
         $plain->upsertSite($site('first'), 1);
         $other->upsertSite($site('second'), 1);
@@ -159,7 +159,7 @@ final class MigrateTest extends TestCase
         $store->close();
         $next = $again();
         $next->migrate();
-        $this->assertSame([['value' => '11']], $next->db->all('SELECT value FROM rl_meta WHERE "key" = \'schema\''));
+        $this->assertSame([['value' => '12']], $next->db->all('SELECT value FROM rl_meta WHERE "key" = \'schema\''));
         $next->close();
     }
 
@@ -256,7 +256,7 @@ final class MigrateTest extends TestCase
             $this->assertSame(0, proc_close($process), "$out $err");
             $this->assertSame("ok\n", $out);
         }
-        $this->assertSame(15, self::tables($store->db));
+        $this->assertSame(17, self::tables($store->db));
         $store->close();
     }
 
@@ -310,7 +310,7 @@ final class MigrateTest extends TestCase
             // Once the other process is done, the tables are made.
             $other->run($kind === 'postgres' ? 'SELECT pg_advisory_unlock(' . PdoDb::MIGRATION_LOCK . ')' : "DO RELEASE_LOCK($lock)");
             $store->migrate();
-            $this->assertSame(15, self::tables($store->db));
+            $this->assertSame(17, self::tables($store->db));
         } finally {
             TablesBusy::inTests(null);
             $other->close();
@@ -364,7 +364,7 @@ final class MigrateTest extends TestCase
             return [$columns, $indexes];
         };
         $expected = $describe($theirs);
-        $this->assertCount(15, array_unique(array_column($expected[0], array_key_exists('table_name', $expected[0][0]) ? 'table_name' : 'TABLE_NAME')));
+        $this->assertCount(17, array_unique(array_column($expected[0], array_key_exists('table_name', $expected[0][0]) ? 'table_name' : 'TABLE_NAME')));
         $this->assertEquals($expected, $describe($mine));
         $theirs->close();
         $mine->close();
@@ -471,7 +471,7 @@ final class MigrateTest extends TestCase
 
     public function testTheSchemaVersionIsTheTypeScriptOne(): void
     {
-        $this->assertSame(11, Sql::SCHEMA_VERSION);
+        $this->assertSame(12, Sql::SCHEMA_VERSION);
         $this->assertSame('utf8mb4_0900_bin', SqlStore::MYSQL_COLLATION);
     }
 }

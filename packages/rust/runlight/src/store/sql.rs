@@ -40,7 +40,7 @@ pub(crate) const LIVE_VIEWS: &str = "SUM(CASE WHEN e.pageview <> '' THEN 1 ELSE 
 pub(crate) const IS_VISIT: &str = "(s.pageviews > 0 OR s.events > 0)";
 /// Engaged time, or for imported visits with none, first to last request.
 pub(crate) const DURATION: &str = "COALESCE(s.engaged_ms, s.last_at - s.started_at)";
-pub(crate) const SCHEMA_VERSION: i64 = 11;
+pub(crate) const SCHEMA_VERSION: i64 = 12;
 
 /// MySQL's text collation: UTF-8 compared and sorted by code point, case and trailing spaces
 /// included, as SQLite and Postgres's "C" collation do. MariaDB has it too, from 11.4.
@@ -255,6 +255,23 @@ pub(crate) fn schema(dialect: Dialect) -> Vec<String> {
             text(path),
             if my { "KEY rl_rollups_day (site, dim, day)" } else { "PRIMARY KEY (site, dim, day, value)" }
         ),
+        // Version 12: daily totals imported from another service. An import stays in review until it is kept,
+        // its rows waiting in rl_rollups with no built mark; a day belongs to one import at most.
+        format!(
+            "CREATE TABLE IF NOT EXISTS rl_imports (
+      id {key} PRIMARY KEY, site {site} NOT NULL, source {} NOT NULL, state {} NOT NULL,
+      created_at BIGINT NOT NULL, kept_at BIGINT){table}",
+            str_(32),
+            str_(16)
+        ),
+        "CREATE INDEX IF NOT EXISTS rl_imports_site ON rl_imports (site, created_at)".to_string(),
+        format!(
+            "CREATE TABLE IF NOT EXISTS rl_import_days (
+      site {site} NOT NULL, day {} NOT NULL, import_id {key} NOT NULL, start_at BIGINT NOT NULL, end_at BIGINT NOT NULL,
+      PRIMARY KEY (site, day)){table}",
+            str_(32)
+        ),
+        "CREATE INDEX IF NOT EXISTS rl_import_days_import ON rl_import_days (import_id)".to_string(),
     ];
     if dialect == Dialect::Sqlite {
         // Hostname suggestions seek one hostname at a time through this.

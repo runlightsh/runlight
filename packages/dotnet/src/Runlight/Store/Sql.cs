@@ -72,13 +72,13 @@ public static class Sql
     public static readonly IReadOnlyList<string> Tables =
     [
         "meta", "sites", "salts", "sessions", "events", "links", "link_domains", "shares", "goals", "settings",
-        "reports", "tokens", "funnels", "rollup_days", "rollups", "users", "invites",
+        "reports", "tokens", "funnels", "rollup_days", "rollups", "imports", "import_days", "users", "invites",
     ];
 
     /// <summary>The longest a process waits for another one creating or upgrading the tables before it gives up.</summary>
     public const int LockWaitMs = 30_000;
 
-    public const int SchemaVersion = 11;
+    public const int SchemaVersion = 12;
 
     /// <summary>
     /// MySQL's text collation: UTF-8 compared and sorted by code point, case and trailing spaces
@@ -248,6 +248,20 @@ public static class Sql
                   events BIGINT NOT NULL DEFAULT 0,
                   {(my ? "KEY rl_rollups_day (site, dim, day)" : "PRIMARY KEY (site, dim, day, value)")}){table}
             """,
+            // Version 12: daily totals imported from another service. An import stays in review until it is kept,
+            // its rows waiting in rl_rollups with no built mark; a day belongs to one import at most.
+            $"""
+            CREATE TABLE IF NOT EXISTS rl_imports (
+                  id {key} PRIMARY KEY, site {site} NOT NULL, source {Str(32)} NOT NULL, state {Str(16)} NOT NULL,
+                  created_at BIGINT NOT NULL, kept_at BIGINT){table}
+            """,
+            "CREATE INDEX IF NOT EXISTS rl_imports_site ON rl_imports (site, created_at)",
+            $"""
+            CREATE TABLE IF NOT EXISTS rl_import_days (
+                  site {site} NOT NULL, day {Str(32)} NOT NULL, import_id {key} NOT NULL, start_at BIGINT NOT NULL, end_at BIGINT NOT NULL,
+                  PRIMARY KEY (site, day)){table}
+            """,
+            "CREATE INDEX IF NOT EXISTS rl_import_days_import ON rl_import_days (import_id)",
         ];
     }
 
@@ -268,6 +282,17 @@ public static class Sql
         ["valueProp"] = S(r.Get("value_prop")),
         ["currency"] = r.Get("currency") == null ? "USD" : S(r.Get("currency")),
         ["createdAt"] = Js.Number(r.Get("created_at")),
+    };
+
+    /// <summary>An ImportRow { id, site, source, state ("review" or "kept"), createdAt, keptAt } from a database row.</summary>
+    public static JsObject ImportRow(JsObject r) => new()
+    {
+        ["id"] = S(r.Get("id")),
+        ["site"] = S(r.Get("site")),
+        ["source"] = S(r.Get("source")),
+        ["state"] = S(r.Get("state")) == "kept" ? "kept" : "review",
+        ["createdAt"] = Num(r.Get("created_at")),
+        ["keptAt"] = r.Get("kept_at") is null or Undefined ? null : Num(r.Get("kept_at")),
     };
 
     /// <summary>A <c>*</c> pattern as SQLite GLOB, everything else taken literally ([ and ? are GLOB's own).</summary>

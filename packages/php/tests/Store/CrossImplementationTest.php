@@ -97,7 +97,7 @@ final class CrossImplementationTest extends TestCase
         $store->migrate();
         $this->assertAnswers($store, 'sqlite');
         // Opening it changed nothing a reader would see: the schema is the same version.
-        $this->assertSame([['value' => '11']], $store->db->all('SELECT value FROM rl_meta WHERE "key" = \'schema\''));
+        $this->assertSame([['value' => '12']], $store->db->all('SELECT value FROM rl_meta WHERE "key" = \'schema\''));
         $store->close();
     }
 

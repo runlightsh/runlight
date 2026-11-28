@@ -260,3 +260,91 @@ pub(crate) async fn csv_import(routes: &Routes, site: &str, body: &Value) -> R {
         Err(ImportError::Other(e)) => Err(e),
     }
 }
+
+/// The imports of daily totals (routes.ts's importMatch block): `id` and `action` as the path names them.
+pub(crate) async fn imports(
+    routes: &Routes,
+    request: &Request,
+    url: &Url,
+    call: &Call,
+    id: Option<String>,
+    action: Option<String>,
+) -> R {
+    use crate::imports::{add_import_rows, import_summary, start_import};
+    let method = request.method.as_str();
+    let allowed: &[&str] = if id.is_none() {
+        &["GET", "POST"]
+    } else if action.is_some() {
+        &["POST"]
+    } else {
+        &["GET", "DELETE"]
+    };
+    if !allowed.contains(&method) {
+        return Ok(coded("Method not allowed", "method_not_allowed", 405, None));
+    }
+    let access = routes.can_read(request, call).await;
+    if access != CanRead::Yes {
+        return Ok(routes.denied(access));
+    }
+    let rl = routes.rl();
+    rl.init().await?;
+    let site = match routes.query_site(url) {
+        Ok(s) => s,
+        Err(r) => return Ok(r),
+    };
+    let refused_import = |error: ImportError| match error {
+        ImportError::Coded { error, .. } => {
+            let status = if error.code == "import_kept" { 409 } else { 400 };
+            Ok(refused(&error, status))
+        }
+        ImportError::Other(e) => Err(e),
+    };
+    let Some(id) = id else {
+        if method == "GET" {
+            let mut list = Vec::new();
+            for row in rl.store().imports(&site.id).await? {
+                list.push(import_summary(rl, &row).await?);
+            }
+            return Ok(json(&obj! { "imports" => Value::Array(list) }, 200, &[]));
+        }
+        let body = match read_json(request) {
+            Ok(b) => Value::Object(b),
+            Err(r) => return Ok(r),
+        };
+        return match start_import(rl, &site.id, body.get("source")).await {
+            Ok(row) => Ok(json(&obj! { "import" => import_summary(rl, &row).await? }, 201, &[])),
+            Err(error) => refused_import(error),
+        };
+    };
+    let Some(row) = rl.store().import_by_id(&site.id, &id).await? else {
+        return Ok(coded("Unknown import", "unknown_import", 404, None));
+    };
+    match action.as_deref() {
+        Some("rows") => {
+            let body = match read_json(request) {
+                Ok(b) => Value::Object(b),
+                Err(r) => return Ok(r),
+            };
+            match add_import_rows(rl, &site.id, &row, body.get("rows")).await {
+                Ok(answer) => Ok(json(&answer, 200, &[])),
+                Err(error) => refused_import(error),
+            }
+        }
+        Some(_) => {
+            if row.state == "review" {
+                rl.store().keep_import(&site.id, &row.id, rl.now()).await?;
+            }
+            let row = rl.store().import_by_id(&site.id, &id).await?.unwrap_or(row);
+            Ok(json(&obj! { "import" => import_summary(rl, &row).await? }, 200, &[]))
+        }
+        None if method == "DELETE" => {
+            rl.store().delete_import(&site.id, &row.id).await?;
+            Ok(json(&obj! { "ok" => true }, 200, &[]))
+        }
+        None => {
+            let totals = rl.store().import_totals(&site.id, &row.id).await?;
+            let months = Value::Array(totals.months.iter().map(|m| m.to_value()).collect());
+            Ok(json(&obj! { "import" => totals.summary(&row), "months" => months }, 200, &[]))
+        }
+    }
+}

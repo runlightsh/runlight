@@ -293,6 +293,13 @@ impl Routes {
             return glue::csv_import(self, &site.id, &body).await;
         }
 
+        // Daily totals from another service: started, sent a few days at a time, reviewed, then kept or thrown
+        // away. A kept import can be taken back.
+        if let Some(caps) = js_re!(r"^/api/imports(?:/([a-f0-9]{24})(?:/(rows|keep))?)?$").captures(path.as_bytes()) {
+            let text = |i: usize| caps.get(i).map(|m| String::from_utf8_lossy(m.as_bytes()).into_owned());
+            return glue::imports(self, request, url, call, text(1), text(2)).await;
+        }
+
         // Each site's agents key, for CMS plugins reporting AI agent fetches: made on first ask, replaced on request.
         if (path == "/api/observe-key" && method == "GET") || (path == "/api/observe-key/new" && method == "POST") {
             let access = self.can_read(request, call).await;

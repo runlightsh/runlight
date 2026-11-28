@@ -30,6 +30,8 @@ module Runlight
   autoload :Goals, "runlight/goals"
   autoload :Hashing, "runlight/hashing"
   autoload :Icon, "runlight/icon"
+  autoload :ImportRowsError, "runlight/import_rows_error"
+  autoload :Imports, "runlight/imports"
   autoload :Intl, "runlight/intl"
   autoload :Journeys, "runlight/journeys"
   autoload :Js, "runlight/js"

@@ -4,7 +4,7 @@ import { count } from "./format.js";
 import { Secret } from "./secret.js";
 import { Icon } from "./icons.js";
 import { errorText, t, tn, type Key } from "./i18n.js";
-import { parseCsv } from "./links.js";
+import { parseCsv } from "./csv.js";
 
 type Source = "umami" | "dub" | "bitly" | "shortio" | "rebrandly" | "csv";
 

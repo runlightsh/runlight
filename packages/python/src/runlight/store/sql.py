@@ -53,7 +53,7 @@ IS_VISIT = "(s.pageviews > 0 OR s.events > 0)"
 # Engaged time, or for imported visits with none, first to last request.
 DURATION = "COALESCE(s.engaged_ms, s.last_at - s.started_at)"
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 # MySQL's text collation: UTF-8 compared and sorted by code point, case and trailing spaces included, as SQLite
 # and Postgres's "C" collation do. MariaDB has it too, from 11.4.
@@ -200,6 +200,16 @@ def schema(dialect: str) -> list[str]:
       engaged BIGINT NOT NULL DEFAULT 0, views BIGINT NOT NULL DEFAULT 0, scroll_sum BIGINT NOT NULL DEFAULT 0, scroll_n BIGINT NOT NULL DEFAULT 0,
       events BIGINT NOT NULL DEFAULT 0,
       {"KEY rl_rollups_day (site, dim, day)" if my else "PRIMARY KEY (site, dim, day, value)"}){table}""",
+        # Version 12: daily totals imported from another service. An import stays in review until it is kept, its
+        # rows waiting in rl_rollups with no built mark; a day belongs to one import at most.
+        f"""CREATE TABLE IF NOT EXISTS rl_imports (
+      id {key} PRIMARY KEY, site {site} NOT NULL, source {str_(32)} NOT NULL, state {str_(16)} NOT NULL,
+      created_at BIGINT NOT NULL, kept_at BIGINT){table}""",
+        "CREATE INDEX IF NOT EXISTS rl_imports_site ON rl_imports (site, created_at)",
+        f"""CREATE TABLE IF NOT EXISTS rl_import_days (
+      site {site} NOT NULL, day {str_(32)} NOT NULL, import_id {key} NOT NULL, start_at BIGINT NOT NULL, end_at BIGINT NOT NULL,
+      PRIMARY KEY (site, day)){table}""",
+        "CREATE INDEX IF NOT EXISTS rl_import_days_import ON rl_import_days (import_id)",
     ]
 
 

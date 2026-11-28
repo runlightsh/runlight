@@ -309,7 +309,7 @@ final class SqlStore
             }
         }
         $this->transaction(function (SqlStore $store) use ($id): void {
-            foreach (['rl_events', 'rl_sessions', 'rl_links', 'rl_link_domains', 'rl_shares', 'rl_goals', 'rl_funnels', 'rl_reports', 'rl_tokens', 'rl_rollups', 'rl_rollup_days', 'rl_sites'] as $table) {
+            foreach (['rl_events', 'rl_sessions', 'rl_links', 'rl_link_domains', 'rl_shares', 'rl_goals', 'rl_funnels', 'rl_reports', 'rl_tokens', 'rl_rollups', 'rl_rollup_days', 'rl_import_days', 'rl_imports', 'rl_sites'] as $table) {
                 $store->db->run("DELETE FROM $table WHERE " . ($table === 'rl_sites' ? 'id' : 'site') . ' = ?', [$id]);
             }
         });
@@ -351,6 +351,15 @@ final class SqlStore
         }
         // A day that lost any of its visits is built again later, from what is left.
         $this->clearRollups($site, ['before' => $ts]);
+        // Imported days go as visits do, and an import left with none goes too.
+        foreach ($this->db->all('SELECT day, import_id FROM rl_import_days WHERE site = ? AND start_at < ?', [$site, $ts]) as $row) {
+            $this->transaction(static function (SqlStore $store) use ($site, $row): void {
+                foreach (['rl_rollups', 'rl_rollup_days', 'rl_import_days'] as $table) {
+                    $store->db->run("DELETE FROM $table WHERE site = ? AND day = ?", [$site, (string) $row['day']]);
+                }
+            });
+        }
+        $this->db->run('DELETE FROM rl_imports WHERE site = ? AND id NOT IN (SELECT import_id FROM rl_import_days WHERE site = ?)', [$site, $site]);
     }
 
     /** Deletes a site's events from `from` on whose visit no longer exists, a day at a time. */
@@ -363,6 +372,164 @@ final class SqlStore
                 [$site, $at, $at + $piece],
             );
         }
+    }
+
+    // Imported daily totals
+
+    /** @return array{id: string, site: string, source: string, state: 'review'|'kept', createdAt: int|float, keptAt: int|float|null} */
+    private static function importRow(array $r): array
+    {
+        return [
+            'id' => (string) $r['id'],
+            'site' => (string) $r['site'],
+            'source' => (string) $r['source'],
+            'state' => $r['state'] === 'kept' ? 'kept' : 'review',
+            'createdAt' => Sql::num($r['created_at']),
+            'keptAt' => $r['kept_at'] === null ? null : Sql::num($r['kept_at']),
+        ];
+    }
+
+    /** @param array{id: string, site: string, source: string, state: string, createdAt: int, keptAt: ?int} $row */
+    public function createImport(array $row): void
+    {
+        $this->db->run(
+            'INSERT INTO rl_imports (id, site, source, state, created_at, kept_at) VALUES (?, ?, ?, ?, ?, ?)',
+            [$row['id'], $row['site'], $row['source'], $row['state'], $row['createdAt'], $row['keptAt']],
+        );
+    }
+
+    /**
+     * A site's imports, newest first.
+     *
+     * @return list<array>
+     */
+    public function imports(string $site): array
+    {
+        return array_map(self::importRow(...), $this->db->all('SELECT * FROM rl_imports WHERE site = ? ORDER BY created_at DESC, id DESC', [$site]));
+    }
+
+    public function importById(string $site, string $id): ?array
+    {
+        $row = $this->db->all('SELECT * FROM rl_imports WHERE site = ? AND id = ?', [$site, $id])[0] ?? null;
+        return $row === null ? null : self::importRow($row);
+    }
+
+    /**
+     * The days of a site marked built, from its visits or a kept import.
+     *
+     * @return array<string, true>
+     */
+    public function builtDays(string $site): array
+    {
+        $days = [];
+        foreach ($this->db->all('SELECT day FROM rl_rollup_days WHERE site = ?', [$site]) as $r) {
+            $days[(string) $r['day']] = true;
+        }
+        return $days;
+    }
+
+    /**
+     * The days each import of a site holds, so a new one takes none of them.
+     *
+     * @return array<string, string> import id by day
+     */
+    public function importedDays(string $site): array
+    {
+        $days = [];
+        foreach ($this->db->all('SELECT day, import_id FROM rl_import_days WHERE site = ?', [$site]) as $r) {
+            $days[(string) $r['day']] = (string) $r['import_id'];
+        }
+        return $days;
+    }
+
+    /**
+     * Writes the days of an import, each whole: what the import had for a day before is replaced, so sending a
+     * day again does no harm. The rows wait without a built mark until the import is kept.
+     *
+     * @param list<array{day: string, start: int, end: int}> $days
+     * @param list<array{day: string, dim: string, value: string, visitors: int, visits: int, pageviews: int, bounced: int, duration: int, engaged: int, views: int, scrollSum: int, scrollN: int, events: int}> $rows
+     */
+    public function putImportDays(string $site, string $id, array $days, array $rows): void
+    {
+        $this->transaction(static function (SqlStore $store) use ($site, $id, $days, $rows): void {
+            $db = $store->db;
+            foreach ($days as $d) {
+                $db->run('DELETE FROM rl_rollups WHERE site = ? AND day = ?', [$site, $d['day']]);
+                $db->run('DELETE FROM rl_import_days WHERE site = ? AND day = ?', [$site, $d['day']]);
+                $db->run('INSERT INTO rl_import_days (site, day, import_id, start_at, end_at) VALUES (?, ?, ?, ?, ?)', [$site, $d['day'], $id, $d['start'], $d['end']]);
+            }
+            $cols = '(site, day, dim, value, visitors, visits, pageviews, bounced, duration, engaged, views, scroll_sum, scroll_n, events)';
+            foreach (array_chunk($rows, intdiv(Sql::MAX_PARAMS, 14)) as $piece) {
+                $params = [];
+                foreach ($piece as $r) {
+                    array_push($params, $site, $r['day'], $r['dim'], $r['value'], $r['visitors'], $r['visits'], $r['pageviews'], $r['bounced'], $r['duration'], $r['engaged'], $r['views'], $r['scrollSum'], $r['scrollN'], $r['events']);
+                }
+                $db->run("INSERT INTO rl_rollups $cols VALUES " . implode(', ', array_fill(0, count($piece), '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')), $params);
+            }
+        });
+    }
+
+    /** Marks an import's days built, so every report reads them from now on. */
+    public function keepImport(string $site, string $id, int $now): void
+    {
+        $this->transaction(static function (SqlStore $store) use ($site, $id, $now): void {
+            $db = $store->db;
+            $db->run('DELETE FROM rl_rollup_days WHERE site = ? AND day IN (SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?)', [$site, $site, $id]);
+            $db->run(
+                'INSERT INTO rl_rollup_days (site, day, start_at, end_at) SELECT site, day, start_at, end_at FROM rl_import_days WHERE site = ? AND import_id = ?',
+                [$site, $id],
+            );
+            $db->run("UPDATE rl_imports SET state = 'kept', kept_at = ? WHERE site = ? AND id = ?", [$now, $site, $id]);
+        });
+    }
+
+    /** Takes an import away, in review or kept: its rows, its built marks, its days, and itself. */
+    public function deleteImport(string $site, string $id): void
+    {
+        $days = array_map(static fn (array $r): string => (string) $r['day'], $this->db->all('SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?', [$site, $id]));
+        // The days stop counting as built first, so a stop part way never leaves a day marked built without its rows.
+        $this->db->run('DELETE FROM rl_rollup_days WHERE site = ? AND day IN (SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?)', [$site, $site, $id]);
+        foreach (array_chunk($days, 20) as $piece) {
+            $this->transaction(static function (SqlStore $store) use ($site, $piece): void {
+                foreach ($piece as $day) {
+                    $store->db->run('DELETE FROM rl_rollups WHERE site = ? AND day = ?', [$site, $day]);
+                    $store->db->run('DELETE FROM rl_import_days WHERE site = ? AND day = ?', [$site, $day]);
+                }
+            });
+        }
+        $this->db->run('DELETE FROM rl_imports WHERE site = ? AND id = ?', [$site, $id]);
+    }
+
+    /**
+     * An import's first and last day, how many days, and its visitors, visits, and pageviews, by month too.
+     *
+     * @return array{from: string, to: string, days: int, visitors: int|float, visits: int|float, pageviews: int|float, months: list<array{month: string, visitors: int|float, visits: int|float, pageviews: int|float}>}
+     */
+    public function importTotals(string $site, string $id): array
+    {
+        $rows = $this->db->all(
+            "SELECT d.day AS day, r.visitors AS visitors, r.visits AS visits, r.pageviews AS pageviews
+       FROM rl_import_days d LEFT JOIN rl_rollups r ON r.site = d.site AND r.day = d.day AND r.dim = '' AND r.value = ''
+       WHERE d.site = ? AND d.import_id = ? ORDER BY d.day",
+            [$site, $id],
+        );
+        $months = [];
+        $total = ['visitors' => 0, 'visits' => 0, 'pageviews' => 0];
+        foreach ($rows as $row) {
+            $month = substr((string) $row['day'], 0, 7);
+            $months[$month] ??= ['month' => $month, 'visitors' => 0, 'visits' => 0, 'pageviews' => 0];
+            foreach (['visitors', 'visits', 'pageviews'] as $k) {
+                $months[$month][$k] += Sql::num($row[$k]);
+                $total[$k] += Sql::num($row[$k]);
+            }
+        }
+        return [
+            'from' => $rows ? (string) $rows[0]['day'] : '',
+            'to' => $rows ? (string) $rows[count($rows) - 1]['day'] : '',
+            'days' => count($rows),
+            ...$total,
+            'months' => array_values($months),
+        ];
     }
 
     // Daily rollups
@@ -451,7 +618,8 @@ final class SqlStore
     public function rollupDays(string $site): array
     {
         $days = [];
-        foreach ($this->db->all('SELECT day FROM rl_rollup_days WHERE site = ?', [$site]) as $r) {
+        // An imported day, kept or in review, is never built from visits, which would replace its totals.
+        foreach ($this->db->all('SELECT day FROM rl_rollup_days WHERE site = ? UNION SELECT day FROM rl_import_days WHERE site = ?', [$site, $site]) as $r) {
             $days[(string) $r['day']] = true;
         }
         return array_map('strval', array_keys($days));
@@ -473,6 +641,9 @@ final class SqlStore
             $where .= ' AND start_at < ? AND end_at > ?';
             array_push($params, $range['to'], $range['from']);
         }
+        // Imported days have no visits to be built again from, so they stay; retention deletes them (dropBefore).
+        $where .= ' AND day NOT IN (SELECT day FROM rl_import_days WHERE site = ?)';
+        $params[] = $site;
         $days = array_map(static fn (array $r): string => (string) $r['day'], $this->db->all("SELECT day FROM rl_rollup_days WHERE $where", $params));
         // The days stop counting as built first, so if this stops part way, no day is left marked built
         // without its rows. Rows of a day not built are never read, and building it replaces them. Another
@@ -1423,7 +1594,18 @@ final class SqlStore
          AND day IN (SELECT day FROM rl_rollups WHERE site = ? AND dim = 'event' AND value = ?)",
                 [$g['site'], $before['name'], $g['site'], $g['name']],
             ));
+            $imported = array_flip(array_map(static fn (array $r): string => (string) $r['day'], $db->all('SELECT day FROM rl_import_days WHERE site = ?', [$g['site']])));
             foreach ($both as $day) {
+                if (isset($imported[$day])) {
+                    // An imported day cannot be built again, so the old name's counts join the new name's.
+                    $old = $db->all("SELECT visitors, events FROM rl_rollups WHERE site = ? AND day = ? AND dim = 'event' AND value = ?", [$g['site'], $day, $before['name']])[0] ?? null;
+                    $db->run(
+                        "UPDATE rl_rollups SET visitors = visitors + ?, events = events + ? WHERE site = ? AND day = ? AND dim = 'event' AND value = ?",
+                        [Sql::num($old['visitors'] ?? 0), Sql::num($old['events'] ?? 0), $g['site'], $day, $g['name']],
+                    );
+                    $db->run("DELETE FROM rl_rollups WHERE site = ? AND day = ? AND dim = 'event' AND value = ?", [$g['site'], $day, $before['name']]);
+                    continue;
+                }
                 $db->run('DELETE FROM rl_rollup_days WHERE site = ? AND day = ?', [$g['site'], $day]);
                 $db->run('DELETE FROM rl_rollups WHERE site = ? AND day = ?', [$g['site'], $day]);
             }

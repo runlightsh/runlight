@@ -3216,6 +3216,65 @@ h1 .home:hover {
 /* Copy-a-prompt row */
 
 /* A callout for the copy-a-prompt helpers: filled, with an icon, not a dashed outline. */
+/* An import of daily totals waiting for review: what it holds, a bar for each month's visitors. */
+.import-review {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--sunk);
+}
+
+.import-review strong {
+  color: var(--ink);
+}
+
+.import-months {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.import-months li {
+  display: grid;
+  grid-template-columns: 88px 1fr 64px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.import-month {
+  color: var(--muted);
+}
+
+.import-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--bar);
+  overflow: hidden;
+}
+
+.import-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--s1);
+}
+
+.domain-name.import-name {
+  font: 600 13.5px var(--sans);
+}
+
+.import-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Loading the script from the site's own domain, set up in the install steps. */
 .own-domain-box {
   display: grid;

@@ -43,6 +43,11 @@ defmodule Runlight.ImportError do
   defexception [:message, :code, params: %{}, status: nil]
 end
 
+defmodule Runlight.ImportRowsError do
+  @moduledoc "Daily totals an import cannot take, or an import that takes no more, with a code and params."
+  defexception [:message, :code, params: %{}]
+end
+
 defmodule Runlight.AccountError do
   @moduledoc "A problem with an account change, to show the person making it, with a code and params."
   defexception [:message, :code, params: %{}]
@@ -76,9 +81,15 @@ end
 defmodule Runlight.Errors do
   @moduledoc false
   # Internal. Which errors the routes treat as JavaScript's RangeError: the
-  # SDK's SettingsError, AccountError, and ConnectError extend it.
+  # SDK's SettingsError, AccountError, ConnectError, and ImportRowsError extend it.
 
-  @range [Runlight.SettingsError, Runlight.AccountError, Runlight.ConnectError, Runlight.RangeError]
+  @range [
+    Runlight.SettingsError,
+    Runlight.AccountError,
+    Runlight.ConnectError,
+    Runlight.ImportRowsError,
+    Runlight.RangeError
+  ]
 
   @doc "Whether an error is a RangeError in the TypeScript SDK."
   def range?(%{__struct__: s}), do: s in @range

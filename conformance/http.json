@@ -67298,6 +67298,1330 @@
           }
         }
       ]
+    },
+    {
+      "name": "daily totals imported from another service",
+      "site": {
+        "hostnames": [
+          "example.com"
+        ],
+        "timezone": "Europe/London"
+      },
+      "start": 1791277200000,
+      "token": "conformance",
+      "steps": [
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.1"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://example.com/",
+            "r": "https://www.google.com/",
+            "i": "own"
+          },
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/imports",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "imports": []
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/imports",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "source": "umami"
+          },
+          "expect": {
+            "status": 400,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "Runlight cannot import from umami",
+              "code": "import_source",
+              "params": {
+                "source": "umami"
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/imports",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {},
+          "expect": {
+            "status": 400,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "Runlight cannot import from ",
+              "code": "import_source",
+              "params": {
+                "source": ""
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/imports",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "source": "plausible"
+          },
+          "capture": {
+            "imp": "import.id"
+          },
+          "expect": {
+            "status": 201,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "import": {
+                "id": "<id>",
+                "source": "plausible",
+                "state": "review",
+                "createdAt": 1791277200000,
+                "keptAt": null,
+                "from": "",
+                "to": "",
+                "days": 0,
+                "visitors": 0,
+                "visits": 0,
+                "pageviews": 0
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/imports/{{imp}}/rows",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "rows": [
+              {
+                "day": "2026-09-01",
+                "dim": "",
+                "value": "",
+                "visitors": 10,
+                "visits": 12,
+                "pageviews": 30,
+                "bounced": 4,
+                "duration": 600000,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 0
+              },
+              {
+                "day": "2026-09-01",
+                "dim": "source",
+                "value": "Google",
+                "visitors": 6,
+                "visits": 1.5,
+                "pageviews": 20,
+                "bounced": 2,
+                "duration": 400000,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 0
+              }
+            ]
+          },
+          "expect": {
+            "status": 400,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "Row 1 is not a day's totals",
+              "code": "import_rows_bad",
+              "params": {
+                "row": "1"
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/imports/{{imp}}/rows",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "rows": [
+              {
+                "day": "2026-02-30",
+                "dim": "",
+                "value": "",
+                "visitors": 10,
+                "visits": 12,
+                "pageviews": 30,
+                "bounced": 4,
+                "duration": 600000,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 0
+              }
+            ]
+          },
+          "expect": {
+            "status": 400,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "Row 0 is not a day's totals",
+              "code": "import_rows_bad",
+              "params": {
+                "row": "0"
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/imports/{{imp}}/rows",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "rows": [
+              {
+                "day": "2026-09-01",
+                "dim": "channel",
+                "value": "",
+                "visitors": 6,
+                "visits": 7,
+                "pageviews": 20,
+                "bounced": 2,
+                "duration": 400000,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 0
+              }
+            ]
+          },
+          "expect": {
+            "status": 400,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "Row 0 is not a day's totals",
+              "code": "import_rows_bad",
+              "params": {
+                "row": "0"
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/imports/{{imp}}/rows",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "rows": [
+              {
+                "day": "2026-09-01",
+                "dim": "hostname",
+                "value": "Organic Search",
+                "visitors": 6,
+                "visits": 7,
+                "pageviews": 20,
+                "bounced": 2,
+                "duration": 400000,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 0
+              }
+            ]
+          },
+          "expect": {
+            "status": 400,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "Row 0 is not a day's totals",
+              "code": "import_rows_bad",
+              "params": {
+                "row": "0"
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/imports/{{imp}}/rows",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "rows": "all of them"
+          },
+          "expect": {
+            "status": 400,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "Send 0 to 50000 rows at a time",
+              "code": "import_rows_bad",
+              "params": {
+                "row": "0"
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/imports/{{imp}}/rows",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "rows": [
+              {
+                "day": "2026-09-01",
+                "dim": "",
+                "value": "",
+                "visitors": 10,
+                "visits": 12,
+                "pageviews": 30,
+                "bounced": 4,
+                "duration": 600000,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 0
+              },
+              {
+                "day": "2026-09-01",
+                "dim": "source",
+                "value": "Google",
+                "visitors": 6,
+                "visits": 7,
+                "pageviews": 20,
+                "bounced": 2,
+                "duration": 400000,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 0
+              },
+              {
+                "day": "2026-09-01",
+                "dim": "channel",
+                "value": "Organic Search",
+                "visitors": 6,
+                "visits": 7,
+                "pageviews": 20,
+                "bounced": 2,
+                "duration": 400000,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 0
+              },
+              {
+                "day": "2026-09-02",
+                "dim": "",
+                "value": "",
+                "visitors": 5,
+                "visits": 6,
+                "pageviews": 9,
+                "bounced": 2,
+                "duration": 120000,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 0
+              },
+              {
+                "day": "2026-09-02",
+                "dim": "page",
+                "value": "/pricing",
+                "visitors": 4,
+                "visits": 4,
+                "pageviews": 6,
+                "bounced": 0,
+                "duration": 0,
+                "engaged": 90000,
+                "views": 5,
+                "scrollSum": 250,
+                "scrollN": 4,
+                "events": 0
+              },
+              {
+                "day": "2026-09-02",
+                "dim": "event",
+                "value": "Signup",
+                "visitors": 2,
+                "visits": 0,
+                "pageviews": 0,
+                "bounced": 0,
+                "duration": 0,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 3
+              },
+              {
+                "day": "2026-09-02",
+                "dim": "country",
+                "value": "FR",
+                "visitors": 3,
+                "visits": 3,
+                "pageviews": 4,
+                "bounced": 1,
+                "duration": 30000,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 0
+              },
+              {
+                "day": "2026-09-02",
+                "dim": "device",
+                "value": "mobile",
+                "visitors": 2,
+                "visits": 2,
+                "pageviews": 2,
+                "bounced": 1,
+                "duration": 5000,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 0
+              },
+              {
+                "day": "2026-09-02",
+                "dim": "page",
+                "value": "/pricing",
+                "visitors": 1,
+                "visits": 1,
+                "pageviews": 1,
+                "bounced": 0,
+                "duration": 0,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 0
+              },
+              {
+                "day": "2026-10-07",
+                "dim": "",
+                "value": "",
+                "visitors": 99,
+                "visits": 99,
+                "pageviews": 99,
+                "bounced": 0,
+                "duration": 0,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 0
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "addedDays": 2,
+              "skippedDays": 1,
+              "rows": 8
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/imports/{{imp}}/rows",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "rows": [
+              {
+                "day": "2026-09-02",
+                "dim": "",
+                "value": "",
+                "visitors": 5,
+                "visits": 6,
+                "pageviews": 9,
+                "bounced": 2,
+                "duration": 120000,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 0
+              },
+              {
+                "day": "2026-09-02",
+                "dim": "page",
+                "value": "/pricing",
+                "visitors": 4,
+                "visits": 4,
+                "pageviews": 6,
+                "bounced": 0,
+                "duration": 0,
+                "engaged": 90000,
+                "views": 5,
+                "scrollSum": 250,
+                "scrollN": 4,
+                "events": 0
+              },
+              {
+                "day": "2026-09-02",
+                "dim": "event",
+                "value": "Signup",
+                "visitors": 2,
+                "visits": 0,
+                "pageviews": 0,
+                "bounced": 0,
+                "duration": 0,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 3
+              },
+              {
+                "day": "2026-09-02",
+                "dim": "country",
+                "value": "FR",
+                "visitors": 3,
+                "visits": 3,
+                "pageviews": 4,
+                "bounced": 1,
+                "duration": 30000,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 0
+              },
+              {
+                "day": "2026-09-02",
+                "dim": "device",
+                "value": "mobile",
+                "visitors": 2,
+                "visits": 2,
+                "pageviews": 2,
+                "bounced": 1,
+                "duration": 5000,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 0
+              },
+              {
+                "day": "2026-09-02",
+                "dim": "page",
+                "value": "/pricing",
+                "visitors": 1,
+                "visits": 1,
+                "pageviews": 1,
+                "bounced": 0,
+                "duration": 0,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 0
+              }
+            ]
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "addedDays": 1,
+              "skippedDays": 0,
+              "rows": 5
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/imports/{{imp}}",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "import": {
+                "id": "<id>",
+                "source": "plausible",
+                "state": "review",
+                "createdAt": 1791277200000,
+                "keptAt": null,
+                "from": "2026-09-01",
+                "to": "2026-09-02",
+                "days": 2,
+                "visitors": 15,
+                "visits": 18,
+                "pageviews": 39
+              },
+              "months": [
+                {
+                  "month": "2026-09",
+                  "visitors": 15,
+                  "visits": 18,
+                  "pageviews": 39
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/stats?from=2026-09-01&to=2026-09-30&compare=off",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-09-01",
+                "to": "2026-09-30",
+                "interval": "day",
+                "timezone": "Europe/London"
+              },
+              "stats": {
+                "visitors": 0,
+                "visits": 0,
+                "pageviews": 0,
+                "viewsPerVisit": 0,
+                "bounceRate": 0,
+                "visitDuration": 0
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/imports/{{imp}}/keep",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "advance": 60000,
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "import": {
+                "id": "<id>",
+                "source": "plausible",
+                "state": "kept",
+                "createdAt": 1791277200000,
+                "keptAt": 1791277260000,
+                "from": "2026-09-01",
+                "to": "2026-09-02",
+                "days": 2,
+                "visitors": 15,
+                "visits": 18,
+                "pageviews": 39
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/imports/{{imp}}/keep",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "import": {
+                "id": "<id>",
+                "source": "plausible",
+                "state": "kept",
+                "createdAt": 1791277200000,
+                "keptAt": 1791277260000,
+                "from": "2026-09-01",
+                "to": "2026-09-02",
+                "days": 2,
+                "visitors": 15,
+                "visits": 18,
+                "pageviews": 39
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/imports/{{imp}}/rows",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "rows": [
+              {
+                "day": "2026-09-01",
+                "dim": "",
+                "value": "",
+                "visitors": 10,
+                "visits": 12,
+                "pageviews": 30,
+                "bounced": 4,
+                "duration": 600000,
+                "engaged": 0,
+                "views": 0,
+                "scrollSum": 0,
+                "scrollN": 0,
+                "events": 0
+              }
+            ]
+          },
+          "expect": {
+            "status": 409,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "This import is kept already",
+              "code": "import_kept",
+              "params": {}
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/imports",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "imports": [
+                {
+                  "id": "<id>",
+                  "source": "plausible",
+                  "state": "kept",
+                  "createdAt": 1791277200000,
+                  "keptAt": 1791277260000,
+                  "from": "2026-09-01",
+                  "to": "2026-09-02",
+                  "days": 2,
+                  "visitors": 15,
+                  "visits": 18,
+                  "pageviews": 39
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/stats?from=2026-09-01&to=2026-09-30&compare=off",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-09-01",
+                "to": "2026-09-30",
+                "interval": "day",
+                "timezone": "Europe/London"
+              },
+              "stats": {
+                "visitors": 15,
+                "visits": 18,
+                "pageviews": 39,
+                "viewsPerVisit": 2.17,
+                "bounceRate": 0.3333333333333333,
+                "visitDuration": 40000
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/stats?from=2026-09-01&to=2026-10-06&compare=off",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-09-01",
+                "to": "2026-10-06",
+                "interval": "day",
+                "timezone": "Europe/London"
+              },
+              "stats": {
+                "visitors": 16,
+                "visits": 19,
+                "pageviews": 40,
+                "viewsPerVisit": 2.11,
+                "bounceRate": 0.3684210526315789,
+                "visitDuration": 37895
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/series?from=2026-09-01&to=2026-09-03&compare=off",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-09-01",
+                "to": "2026-09-03",
+                "interval": "day",
+                "timezone": "Europe/London"
+              },
+              "points": [
+                {
+                  "start": 1788217200000,
+                  "visitors": 10,
+                  "visits": 12,
+                  "pageviews": 30,
+                  "viewsPerVisit": 2.5,
+                  "bounceRate": 0.3333333333333333,
+                  "visitDuration": 50000
+                },
+                {
+                  "start": 1788303600000,
+                  "visitors": 5,
+                  "visits": 6,
+                  "pageviews": 9,
+                  "viewsPerVisit": 1.5,
+                  "bounceRate": 0.3333333333333333,
+                  "visitDuration": 20000
+                },
+                {
+                  "start": 1788390000000,
+                  "visitors": 0,
+                  "visits": 0,
+                  "pageviews": 0,
+                  "viewsPerVisit": 0,
+                  "bounceRate": 0,
+                  "visitDuration": 0
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/breakdown?from=2026-09-01&to=2026-09-30&dimension=source",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-09-01",
+                "to": "2026-09-30",
+                "interval": "day",
+                "timezone": "Europe/London"
+              },
+              "dimension": "source",
+              "rows": [
+                {
+                  "value": "Google",
+                  "visitors": 6,
+                  "visits": 7,
+                  "bounceRate": 0.2857142857142857,
+                  "pageviews": 20,
+                  "visitDuration": 57143
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/breakdown?from=2026-09-01&to=2026-09-30&dimension=channel",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-09-01",
+                "to": "2026-09-30",
+                "interval": "day",
+                "timezone": "Europe/London"
+              },
+              "dimension": "channel",
+              "rows": [
+                {
+                  "value": "Organic Search",
+                  "visitors": 6,
+                  "visits": 7,
+                  "bounceRate": 0.2857142857142857,
+                  "pageviews": 20,
+                  "visitDuration": 57143
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/breakdown?from=2026-09-01&to=2026-09-30&dimension=page",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-09-01",
+                "to": "2026-09-30",
+                "interval": "day",
+                "timezone": "Europe/London"
+              },
+              "dimension": "page",
+              "rows": [
+                {
+                  "value": "/pricing",
+                  "visitors": 5,
+                  "pageviews": 7,
+                  "timeOnPage": 18000,
+                  "scrollDepth": 63
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/breakdown?from=2026-09-01&to=2026-09-30&dimension=event",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-09-01",
+                "to": "2026-09-30",
+                "interval": "day",
+                "timezone": "Europe/London"
+              },
+              "dimension": "event",
+              "rows": [
+                {
+                  "value": "Signup",
+                  "visitors": 2,
+                  "events": 3
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/breakdown?from=2026-09-01&to=2026-09-30&dimension=country",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-09-01",
+                "to": "2026-09-30",
+                "interval": "day",
+                "timezone": "Europe/London"
+              },
+              "dimension": "country",
+              "rows": [
+                {
+                  "value": "FR",
+                  "visitors": 3,
+                  "visits": 3,
+                  "bounceRate": 0.3333333333333333,
+                  "pageviews": 4,
+                  "visitDuration": 10000
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/breakdown?from=2026-09-01&to=2026-09-30&dimension=device",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-09-01",
+                "to": "2026-09-30",
+                "interval": "day",
+                "timezone": "Europe/London"
+              },
+              "dimension": "device",
+              "rows": [
+                {
+                  "value": "mobile",
+                  "visitors": 2,
+                  "visits": 2,
+                  "bounceRate": 0.5,
+                  "pageviews": 2,
+                  "visitDuration": 2500
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/stats?from=2026-09-01&to=2026-09-30&compare=off&filter=country:is:FR",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-09-01",
+                "to": "2026-09-30",
+                "interval": "day",
+                "timezone": "Europe/London"
+              },
+              "stats": {
+                "visitors": 0,
+                "visits": 0,
+                "pageviews": 0,
+                "viewsPerVisit": 0,
+                "bounceRate": 0,
+                "visitDuration": 0
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/imports/0123456789abcdef01234567",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "Unknown import",
+              "code": "unknown_import"
+            }
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/imports/{{imp}}",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {},
+          "expect": {
+            "status": 405,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "Method not allowed",
+              "code": "method_not_allowed"
+            }
+          }
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/imports/{{imp}}",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "ok": true
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/imports",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "imports": []
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/imports/{{imp}}",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "Unknown import",
+              "code": "unknown_import"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/stats?from=2026-09-01&to=2026-09-30&compare=off",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-09-01",
+                "to": "2026-09-30",
+                "interval": "day",
+                "timezone": "Europe/London"
+              },
+              "stats": {
+                "visitors": 0,
+                "visits": 0,
+                "pageviews": 0,
+                "viewsPerVisit": 0,
+                "bounceRate": 0,
+                "visitDuration": 0
+              }
+            }
+          }
+        }
+      ]
     }
   ]
 }

@@ -19,7 +19,7 @@ test("an upgrade that stopped after adding a column but before recording its ver
   raw.close();
   const store = sqlite({ path: file });
   await store.migrate();
-  assert.deepEqual(await store.db.all("SELECT value FROM rl_meta WHERE key = 'schema'"), [{ value: "11" }]);
+  assert.deepEqual(await store.db.all("SELECT value FROM rl_meta WHERE key = 'schema'"), [{ value: "12" }]);
   await store.close();
 });
 

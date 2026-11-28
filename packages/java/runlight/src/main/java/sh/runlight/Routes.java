@@ -20,6 +20,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import sh.runlight.CodedError.FunnelError;
 import sh.runlight.CodedError.GoalError;
+import sh.runlight.CodedError.ImportRowsError;
 import sh.runlight.CodedError.LinkError;
 import sh.runlight.CodedError.SettingsError;
 import sh.runlight.accounts.AccountError;
@@ -175,6 +176,8 @@ public final class Routes {
   private static final Pattern REPORT_TOKEN = Pattern.compile("^[a-f0-9]{32}\\z");
   private static final Pattern TOKEN_PATH = Pattern.compile("^/api/tokens/([a-f0-9]{24})\\z");
   private static final Pattern FUNNEL_PATH = Pattern.compile("^/api/funnels/[a-f0-9]{24}\\z");
+  private static final Pattern TOTALS_IMPORT_PATH =
+      Pattern.compile("^/api/imports(?:/([a-f0-9]{24})(?:/(rows|keep))?)?\\z");
   private static final Pattern GOAL_WRITE = Pattern.compile("^/api/goals/[^/]+\\z");
   private static final Pattern GOAL_READ = Pattern.compile("^/api/goals/([a-f0-9]{24})\\z");
   private static final Pattern THROUGH = Pattern.compile("^(\\d+):(" + Js.DOT + "+)\\z");
@@ -3070,6 +3073,93 @@ public final class Routes {
                 Js.get(asMap(read), "secret")));
       } catch (ImportError error) {
         return refused(error, "import_failed");
+      }
+    }
+
+    // Daily totals from another service: started, sent a few days at a time, reviewed, then kept
+    // or thrown away. A kept import can be taken back. Every store here keeps daily totals.
+    Matcher importMatch = TOTALS_IMPORT_PATH.matcher(path);
+    if (importMatch.find()) {
+      String id = importMatch.group(1);
+      String action = importMatch.group(2);
+      List<String> allowed =
+          id == null
+              ? List.of("GET", "POST")
+              : action != null ? List.of("POST") : List.of("GET", "DELETE");
+      if (!allowed.contains(method)) {
+        return coded("Method not allowed", "method_not_allowed", 405);
+      }
+      Object access = canRead(request);
+      if (!Boolean.TRUE.equals(access)) {
+        return denied(access);
+      }
+      rl.init();
+      Object found = querySite(url);
+      if (found instanceof Response r) {
+        return r;
+      }
+      String site = (String) asMap(found).get("id");
+      try {
+        if (id == null) {
+          if (method.equals("GET")) {
+            List<Object> imports = new ArrayList<>();
+            for (Map<String, Object> row : store().imports(site)) {
+              imports.add(Imports.importSummary(rl, row));
+            }
+            return json(Json.object("imports", imports));
+          }
+          Object read = readJson(request);
+          if (read instanceof Response r) {
+            return r;
+          }
+          Map<String, Object> started =
+              Imports.startImport(rl, site, Js.get(asMap(read), "source"));
+          return json(Json.object("import", Imports.importSummary(rl, started)), 201);
+        }
+        Map<String, Object> row = store().importById(site, id);
+        if (row == null) {
+          return coded("Unknown import", "unknown_import", 404);
+        }
+        if ("rows".equals(action)) {
+          Object read = readJson(request);
+          if (read instanceof Response r) {
+            return r;
+          }
+          return json(Imports.addImportRows(rl, site, row, Js.get(asMap(read), "rows")));
+        }
+        if ("keep".equals(action)) {
+          if ("review".equals(row.get("state"))) {
+            store().keepImport(site, id, rl.now());
+          }
+          return json(
+              Json.object("import", Imports.importSummary(rl, store().importById(site, id))));
+        }
+        if (method.equals("DELETE")) {
+          store().deleteImport(site, id);
+          return json(Json.object("ok", true));
+        }
+        Map<String, Object> totals = new LinkedHashMap<>(store().importTotals(site, id));
+        Object months = totals.remove("months");
+        Map<String, Object> summary =
+            Json.object(
+                "id",
+                row.get("id"),
+                "source",
+                row.get("source"),
+                "state",
+                row.get("state"),
+                "createdAt",
+                row.get("createdAt"),
+                "keptAt",
+                row.get("keptAt"));
+        summary.putAll(totals);
+        return json(Json.object("import", summary, "months", months));
+      } catch (ImportRowsError error) {
+        return coded(
+            error.getMessage(),
+            error.code(),
+            error.code().equals("import_kept") ? 409 : 400,
+            error.params());
       }
     }
 

@@ -22,6 +22,21 @@ export interface Site {
   privacySignals?: boolean;
 }
 
+/** An import of daily totals from another service, such as Plausible: in review until it is kept. */
+export interface ImportSummary {
+  id: string;
+  source: string;
+  state: "review" | "kept";
+  createdAt: number;
+  keptAt: number | null;
+  from: string;
+  to: string;
+  days: number;
+  visitors: number;
+  visits: number;
+  pageviews: number;
+}
+
 export interface Stats {
   visitors: number;
   visits: number;
@@ -506,6 +521,16 @@ export const api = {
   importVisits: (site: string, credentials: Record<string, string>, website: string, cursor: string | null) =>
     send<{ cursor: string | null; done: number; total: number; pageviews: number; events: number; visits: number }>("POST", `import/umami/visits${siteQuery(site)}`, { credentials, website, cursor }),
   /** `secret` is the one the first batch's answer gave, so every batch of a file keys its visitors alike. */
+  imports: (site: string) => get<{ imports: ImportSummary[] }>("imports", new URLSearchParams({ site })),
+  importDetail: (site: string, id: string) =>
+    get<{ import: ImportSummary; months: Array<{ month: string; visitors: number; visits: number; pageviews: number }> }>(`imports/${id}`, new URLSearchParams({ site })).then((r) => ({
+      summary: r.import,
+      months: r.months,
+    })),
+  startImport: (site: string, source: string) => send<{ import: ImportSummary }>("POST", `imports${siteQuery(site)}`, { source }),
+  importRows: (site: string, id: string, rows: unknown[]) => send<{ addedDays: number; skippedDays: number; rows: number }>("POST", `imports/${id}/rows${siteQuery(site)}`, { rows }),
+  keepImport: (site: string, id: string) => send<{ import: ImportSummary }>("POST", `imports/${id}/keep${siteQuery(site)}`, {}),
+  deleteImport: (site: string, id: string) => del(`imports/${id}${siteQuery(site)}`),
   importCsvVisits: (site: string, rows: Array<Record<string, string>>, secret?: string) =>
     send<{ pageviews: number; events: number; visits: number; skipped: number; secret?: string }>("POST", `import/csv/visits${siteQuery(site)}`, { rows, ...(secret ? { secret } : {}) }),
   goals: (view: View) =>

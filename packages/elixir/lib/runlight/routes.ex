@@ -2434,6 +2434,90 @@ defmodule Runlight.Routes do
   defp pages_count(_keep, pages), do: pages
   defp pages_of(pages), do: pages
 
+  @import_path ~r/\A\/api\/imports(?:\/([a-f0-9]{24})(?:\/(rows|keep))?)?\z/
+
+  defp imports_api(routes, request, path, url) do
+    rl = routes.rl
+    method = request.method
+
+    {id, action} =
+      case Regex.run(@import_path, path) do
+        [_, id, action] -> {id, action}
+        [_, id] -> {id, ""}
+        _ -> {"", ""}
+      end
+
+    allowed = if id == "", do: ["GET", "POST"], else: if(action != "", do: ["POST"], else: ["GET", "DELETE"])
+
+    if method not in allowed do
+      coded("Method not allowed", "method_not_allowed", 405)
+    else
+      access = can_read(routes, request)
+
+      with true <- access == true || {:denied, access},
+           :ok <- Runlight.init(rl),
+           {:ok, site} <- query_site(routes, url) do
+        try do
+          import_answer(rl, request, site["id"], id, action)
+        rescue
+          error in Runlight.ImportRowsError ->
+            coded(
+              Exception.message(error),
+              error.code,
+              if(error.code == "import_kept", do: 409, else: 400),
+              error.params
+            )
+        end
+      else
+        {:denied, access} -> denied(access)
+        {:error, response} -> response
+      end
+    end
+  end
+
+  defp import_answer(rl, request, site, "", _action) do
+    if request.method == "GET" do
+      json(JS.obj(imports: Enum.map(Store.imports(rl.store, site), &Runlight.Imports.summary(rl, &1))))
+    else
+      with {:ok, body} <- read_json(request) do
+        json(
+          JS.obj(import: Runlight.Imports.summary(rl, Runlight.Imports.start(rl, site, JS.prop(body, "source")))),
+          201
+        )
+      else
+        {:error, response} -> response
+      end
+    end
+  end
+
+  defp import_answer(rl, request, site, id, action) do
+    row = Store.import_by_id(rl.store, site, id)
+
+    cond do
+      row == nil ->
+        coded("Unknown import", "unknown_import", 404)
+
+      action == "rows" ->
+        with {:ok, body} <- read_json(request) do
+          json(Runlight.Imports.add_rows(rl, site, row, JS.prop(body, "rows")))
+        else
+          {:error, response} -> response
+        end
+
+      action == "keep" ->
+        if row["state"] == "review", do: Store.keep_import(rl.store, site, row["id"], Runlight.now(rl))
+        json(JS.obj(import: Runlight.Imports.summary(rl, Store.import_by_id(rl.store, site, id))))
+
+      request.method == "DELETE" ->
+        Store.delete_import(rl.store, site, row["id"])
+        json(JS.obj(ok: true))
+
+      true ->
+        totals = Store.import_totals(rl.store, site, row["id"])
+        json(JS.obj(import: Runlight.Imports.summary_of(row, totals), months: totals.months))
+    end
+  end
+
   defp api_sites(routes, request, path, url) do
     rl = routes.rl
     method = request.method
@@ -2489,6 +2573,11 @@ defmodule Runlight.Routes do
           {:denied, access} -> denied(access)
           {:error, response} -> response
         end
+
+      # Daily totals from another service: started, sent a few days at a time, reviewed, then kept or thrown away.
+      # A kept import can be taken back.
+      Regex.match?(@import_path, path) ->
+        imports_api(routes, request, path, url)
 
       # Each site's agents key, for CMS plugins reporting AI agent fetches: made on first ask, replaced on request.
       (path == "/api/observe-key" and method == "GET") or (path == "/api/observe-key/new" and method == "POST") ->

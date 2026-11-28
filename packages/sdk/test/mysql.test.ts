@@ -32,7 +32,7 @@ test("two MySQL processes starting at once create the tables once", { skip }, as
   try {
     await Promise.all(apps.map((app) => app.init()));
     const [row] = await apps[0]!.store.db.all<{ n: number }>(`SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE()`);
-    assert.equal(Number(row!.n), 15);
+    assert.equal(Number(row!.n), 17);
   } finally {
     for (const app of apps) await app.store.close();
   }

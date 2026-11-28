@@ -380,3 +380,109 @@ pub struct PageviewInfo {
     /// When its visit was last active.
     pub last_at: i64,
 }
+
+/// An import of daily totals from another service: in review until it is kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportRow {
+    /// Its id.
+    pub id: String,
+    /// The site.
+    pub site: String,
+    /// Where the totals came from, such as `plausible`.
+    pub source: String,
+    /// `review` or `kept`.
+    pub state: String,
+    /// When it was started.
+    pub created_at: i64,
+    /// When it was kept, if it was.
+    pub kept_at: Option<i64>,
+}
+
+/// One day's totals for one value of one report, as a built day keeps them; dim "" is the day's own totals.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ImportedRollup {
+    /// The local day, YYYY-MM-DD.
+    pub day: String,
+    /// The report: "", `page`, `event`, or a visit dimension.
+    pub dim: String,
+    /// The value; "" for the day's own totals.
+    pub value: String,
+    /// Visitors.
+    pub visitors: f64,
+    /// Visits.
+    pub visits: f64,
+    /// Pageviews.
+    pub pageviews: f64,
+    /// Visits that bounced.
+    pub bounced: f64,
+    /// Visit time, in milliseconds.
+    pub duration: f64,
+    /// Engaged time on a page, in milliseconds.
+    pub engaged: f64,
+    /// A page's views counted for its time.
+    pub views: f64,
+    /// A page's scroll depths added up.
+    pub scroll_sum: f64,
+    /// How many scroll depths.
+    pub scroll_n: f64,
+    /// Events.
+    pub events: f64,
+}
+
+/// An import's visitors, visits, and pageviews in one month.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ImportMonth {
+    /// YYYY-MM.
+    pub month: String,
+    /// Visitors.
+    pub visitors: f64,
+    /// Visits.
+    pub visits: f64,
+    /// Pageviews.
+    pub pageviews: f64,
+}
+
+impl ImportMonth {
+    /// `{ month, visitors, visits, pageviews }`.
+    pub fn to_value(&self) -> Value {
+        obj! { "month" => self.month.clone(), "visitors" => self.visitors, "visits" => self.visits, "pageviews" => self.pageviews }
+    }
+}
+
+/// An import's first and last day, how many days, and its visitors, visits, and pageviews, by month too.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ImportTotals {
+    /// The first day, or "" with none.
+    pub from: String,
+    /// The last day, or "" with none.
+    pub to: String,
+    /// How many days.
+    pub days: i64,
+    /// Visitors.
+    pub visitors: f64,
+    /// Visits.
+    pub visits: f64,
+    /// Pageviews.
+    pub pageviews: f64,
+    /// By month, oldest first.
+    pub months: Vec<ImportMonth>,
+}
+
+impl ImportTotals {
+    /// The import as the API shows it: `{ id, source, state, createdAt, keptAt, from, to, days, visitors, visits, pageviews }`.
+    pub fn summary(&self, row: &ImportRow) -> Value {
+        obj! {
+            "id" => row.id.clone(),
+            "source" => row.source.clone(),
+            "state" => row.state.clone(),
+            "createdAt" => row.created_at,
+            "keptAt" => row.kept_at,
+            "from" => self.from.clone(),
+            "to" => self.to.clone(),
+            "days" => self.days,
+            "visitors" => self.visitors,
+            "visits" => self.visits,
+            "pageviews" => self.pageviews,
+        }
+    }
+}

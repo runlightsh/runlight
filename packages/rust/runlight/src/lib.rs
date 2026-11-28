@@ -27,6 +27,7 @@ pub mod hash;
 pub mod http;
 pub mod icon;
 pub mod importers;
+pub mod imports;
 pub mod intl;
 pub mod journeys;
 pub mod js;

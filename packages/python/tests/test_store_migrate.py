@@ -56,8 +56,8 @@ def test_migrating_is_safe_any_number_of_times_and_records_the_schema_version(da
     s.migrate()
     s.migrate()
     SqlStore(s.db).migrate()
-    assert _tables(s.db) == 15
-    assert s.db.all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'") == [{"value": "11"}]
+    assert _tables(s.db) == 17
+    assert s.db.all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'") == [{"value": "12"}]
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -74,7 +74,7 @@ def test_an_upgrade_that_stopped_after_adding_a_column_but_before_recording_its_
     s.close()
     nxt = _open(kind, where)
     nxt.migrate()
-    assert nxt.db.all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'") == [{"value": "11"}]
+    assert nxt.db.all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'") == [{"value": "12"}]
     nxt.close()
 
 
@@ -124,7 +124,7 @@ def test_processes_starting_at_once_create_the_tables_once(databases: Any, kind:
         assert process.returncode == 0, f"{out} {err}"
         assert out == "ok\n"
     s = _open(kind, where)
-    assert _tables(s.db) == 15
+    assert _tables(s.db) == 17
     s.close()
 
 
@@ -183,7 +183,7 @@ def test_the_tables_are_the_ones_the_typescript_sdk_makes_on_postgres_and_mysql(
         mine.migrate()
         actual = _describe(mine)
     names = {r.get("table_name", r.get("TABLE_NAME")) for r in expected[0]}
-    assert len(names) == 15
+    assert len(names) == 17
     assert actual == expected
 
 
@@ -266,5 +266,5 @@ def test_a_connection_the_server_drops_is_replaced_and_the_process_carries_on(da
 
 
 def test_the_schema_version_is_the_typescript_one() -> None:
-    assert SCHEMA_VERSION == 11
+    assert SCHEMA_VERSION == 12
     assert MYSQL_COLLATION == "utf8mb4_0900_bin"

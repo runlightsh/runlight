@@ -82,4 +82,17 @@ public class CodedError extends RuntimeException {
       super(message, code, params);
     }
   }
+
+  /** Why rows of imported daily totals, or the import itself, were refused. */
+  public static final class ImportRowsError extends CodedError {
+    private static final long serialVersionUID = 1L;
+
+    public ImportRowsError(String message, String code) {
+      super(message, code);
+    }
+
+    public ImportRowsError(String message, String code, Map<String, Object> params) {
+      super(message, code, params);
+    }
+  }
 }

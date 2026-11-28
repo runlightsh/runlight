@@ -80,7 +80,7 @@ public final class Sql {
   /** Engaged time, or for imported visits with none, first to last request. */
   public static final String DURATION = "COALESCE(s.engaged_ms, s.last_at - s.started_at)";
 
-  public static final int SCHEMA_VERSION = 11;
+  public static final int SCHEMA_VERSION = 12;
 
   /**
    * MySQL's text collation: UTF-8 compared and sorted by code point, case and trailing spaces
@@ -415,7 +415,30 @@ public final class Sql {
             + ",\n      visitors BIGINT NOT NULL DEFAULT 0, visits BIGINT NOT NULL DEFAULT 0, pageviews BIGINT NOT NULL DEFAULT 0,\n      bounced BIGINT NOT NULL DEFAULT 0, duration BIGINT NOT NULL DEFAULT 0,\n      engaged BIGINT NOT NULL DEFAULT 0, views BIGINT NOT NULL DEFAULT 0, scroll_sum BIGINT NOT NULL DEFAULT 0, scroll_n BIGINT NOT NULL DEFAULT 0,\n      events BIGINT NOT NULL DEFAULT 0,\n      "
             + (my ? "KEY rl_rollups_day (site, dim, day)" : "PRIMARY KEY (site, dim, day, value)")
             + ")"
-            + table);
+            + table,
+        // Version 12: daily totals imported from another service. An import stays in review until
+        // it is kept, its rows waiting in rl_rollups with no built mark; a day belongs to one
+        // import at most.
+        "CREATE TABLE IF NOT EXISTS rl_imports (\n      id "
+            + key
+            + " PRIMARY KEY, site "
+            + site
+            + " NOT NULL, source "
+            + str.apply(32)
+            + " NOT NULL, state "
+            + str.apply(16)
+            + " NOT NULL,\n      created_at BIGINT NOT NULL, kept_at BIGINT)"
+            + table,
+        "CREATE INDEX IF NOT EXISTS rl_imports_site ON rl_imports (site, created_at)",
+        "CREATE TABLE IF NOT EXISTS rl_import_days (\n      site "
+            + site
+            + " NOT NULL, day "
+            + str.apply(32)
+            + " NOT NULL, import_id "
+            + key
+            + " NOT NULL, start_at BIGINT NOT NULL, end_at BIGINT NOT NULL,\n      PRIMARY KEY (site, day))"
+            + table,
+        "CREATE INDEX IF NOT EXISTS rl_import_days_import ON rl_import_days (import_id)");
   }
 
   /** A goal row read from rl_goals. */

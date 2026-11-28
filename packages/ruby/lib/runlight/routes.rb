@@ -1819,6 +1819,58 @@ module Runlight
         end
       end
 
+      # Daily totals from another service: started, sent a few days at a time, reviewed, then kept or thrown
+      # away. A kept import can be taken back. The store must keep daily totals.
+      if (import_match = path.match(%r{\A/api/imports(?:/([a-f0-9]{24})(?:/(rows|keep))?)?\z}))
+        id, action = import_match.captures
+        allowed = if id.nil? then %w[GET POST]
+                  elsif action.nil? then %w[GET DELETE]
+                  else %w[POST]
+                  end
+        return coded("Method not allowed", "method_not_allowed", 405) unless allowed.include?(method)
+
+        access = can_read(request)
+        return denied(access) if access != true
+
+        rl.init
+        site = query_site(url)
+        return site if site.is_a?(Http::Response)
+        return coded("This store keeps no daily totals to import into", "imports_unsupported", 400) unless store.respond_to?(:keeps_rollups?) && store.keeps_rollups?
+
+        begin
+          if id.nil?
+            return json({ "imports" => store.imports(site["id"]).map { |row| Imports.summary(rl, row) } }) if method == "GET"
+
+            body = read_json(request)
+            return body if body.is_a?(Http::Response)
+
+            return json({ "import" => Imports.summary(rl, Imports.start(rl, site["id"], Js.get(body, "source"))) }, 201)
+          end
+          row = store.import_by_id(site["id"], id)
+          return coded("Unknown import", "unknown_import", 404) if row.nil?
+
+          if action == "rows"
+            body = read_json(request)
+            return body if body.is_a?(Http::Response)
+
+            return json(Imports.add_rows(rl, site["id"], row, Js.get(body, "rows")))
+          end
+          if action == "keep"
+            store.keep_import(site["id"], row["id"], rl.now) if row["state"] == "review"
+            return json({ "import" => Imports.summary(rl, store.import_by_id(site["id"], id)) })
+          end
+          if method == "DELETE"
+            store.delete_import(site["id"], row["id"])
+            return json({ "ok" => true })
+          end
+          totals = store.import_totals(site["id"], row["id"])
+          view = { "id" => row["id"], "source" => row["source"], "state" => row["state"], "createdAt" => row["createdAt"], "keptAt" => row["keptAt"] }
+          return json({ "import" => view.merge(totals.except("months")), "months" => totals["months"] })
+        rescue ImportRowsError => e
+          return coded(e.message, e.code, e.code == "import_kept" ? 409 : 400, e.params)
+        end
+      end
+
       # Each site's agents key, for CMS plugins reporting AI agent fetches: made on first ask, replaced on request.
       if (path == "/api/observe-key" && method == "GET") || (path == "/api/observe-key/new" && method == "POST")
         access = can_read(request)

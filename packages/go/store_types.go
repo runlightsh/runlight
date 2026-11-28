@@ -34,6 +34,44 @@ type GoalRow struct {
 	CreatedAt int64   `json:"createdAt"`
 }
 
+// ImportRow is an import of daily totals from another service: in review until it is kept.
+type ImportRow struct {
+	ID     string
+	Site   string
+	Source string
+	// State is review or kept.
+	State     string
+	CreatedAt int64
+	KeptAt    *int64
+}
+
+// ImportedRollup is one day's totals for one value of one report, as a built
+// day keeps them; dim "" is the day's own totals.
+type ImportedRollup struct {
+	Day, Dim, Value                                                                            string
+	Visitors, Visits, Pageviews, Bounced, Duration, Engaged, Views, ScrollSum, ScrollN, Events int64
+}
+
+// ImportMonth is an import's visitors, visits, and pageviews in one month.
+type ImportMonth struct {
+	Month     string `json:"month"`
+	Visitors  int64  `json:"visitors"`
+	Visits    int64  `json:"visits"`
+	Pageviews int64  `json:"pageviews"`
+}
+
+// ImportTotals are an import's first and last day, how many days, and its
+// visitors, visits, and pageviews, by month too.
+type ImportTotals struct {
+	From      string
+	To        string
+	Days      int64
+	Visitors  int64
+	Visits    int64
+	Pageviews int64
+	Months    []ImportMonth
+}
+
 // ReportRow is someone who gets a site's report by email. Token is the unsubscribe key.
 type ReportRow struct {
 	ID    string `json:"id"`

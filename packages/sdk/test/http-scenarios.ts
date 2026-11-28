@@ -2249,4 +2249,65 @@ const REVIEW: Scenario[] = [
   },
 ];
 
-export const SCENARIOS: Scenario[] = [...BASICS, ...TRACKING, ...REPORTS, ...GOALS, ...LINKS, ...SHARING, ...TOKENS, ...MCP, ...OAUTH, ...ACCOUNTS, ...FIRST, ...MAIL, ...SITES, ...IMPORTS, ...OBSERVE, ...ASSISTANT, ...PICKING, ...ESCAPES, ...CMS, ...REVIEW];
+/** Three days of September and one after the first visit, as the dashboard sends a Plausible export's totals. */
+function imported(day: string, dim: string, value: string, numbers: Record<string, number>): Record<string, unknown> {
+  return { day, dim, value, visitors: 0, visits: 0, pageviews: 0, bounced: 0, duration: 0, engaged: 0, views: 0, scrollSum: 0, scrollN: 0, events: 0, ...numbers };
+}
+const IMPORTED = [
+  imported("2026-09-01", "", "", { visitors: 10, visits: 12, pageviews: 30, bounced: 4, duration: 600_000 }),
+  imported("2026-09-01", "source", "Google", { visitors: 6, visits: 7, pageviews: 20, bounced: 2, duration: 400_000 }),
+  imported("2026-09-01", "channel", "Organic Search", { visitors: 6, visits: 7, pageviews: 20, bounced: 2, duration: 400_000 }),
+  imported("2026-09-02", "", "", { visitors: 5, visits: 6, pageviews: 9, bounced: 2, duration: 120_000 }),
+  imported("2026-09-02", "page", "/pricing", { visitors: 4, visits: 4, pageviews: 6, engaged: 90_000, views: 5, scrollSum: 250, scrollN: 4 }),
+  imported("2026-09-02", "event", "Signup", { visitors: 2, events: 3 }),
+  imported("2026-09-02", "country", "FR", { visitors: 3, visits: 3, pageviews: 4, bounced: 1, duration: 30_000 }),
+  imported("2026-09-02", "device", "mobile", { visitors: 2, visits: 2, pageviews: 2, bounced: 1, duration: 5_000 }),
+  imported("2026-09-02", "page", "/pricing", { visitors: 1, visits: 1, pageviews: 1 }),
+  imported("2026-10-07", "", "", { visitors: 99, visits: 99, pageviews: 99 }),
+];
+
+const TOTALS: Scenario[] = [
+  {
+    // Daily totals from another service, as the dashboard reads them from a Plausible export: started,
+    // sent, reviewed, kept, shown by the reports, and rolled back. Days from the first visit here on are
+    // left out, and a bad row refuses its whole request.
+    name: "daily totals imported from another service",
+    site: { hostnames: ["example.com"], timezone: "Europe/London" },
+    start: Date.UTC(2026, 9, 6, 9, 0),
+    token: "conformance",
+    steps: [
+      hit({ k: "pageview", u: "https://example.com/", r: "https://www.google.com/", i: "own" }, "203.0.113.1"),
+      get("/api/imports"),
+      post("/api/imports", { source: "umami" }),
+      post("/api/imports", {}),
+      { ...post("/api/imports", { source: "plausible" }), capture: { imp: "import.id" } },
+      post("/api/imports/{{imp}}/rows", { rows: [IMPORTED[0], { ...IMPORTED[1], visits: 1.5 }] }),
+      post("/api/imports/{{imp}}/rows", { rows: [{ ...IMPORTED[0], day: "2026-02-30" }] }),
+      post("/api/imports/{{imp}}/rows", { rows: [{ ...IMPORTED[2], value: "" }] }),
+      post("/api/imports/{{imp}}/rows", { rows: [{ ...IMPORTED[2], dim: "hostname" }] }),
+      post("/api/imports/{{imp}}/rows", { rows: "all of them" }),
+      post("/api/imports/{{imp}}/rows", { rows: IMPORTED }),
+      // A day sent again replaces what the import had for it; two rows for one value add up.
+      post("/api/imports/{{imp}}/rows", { rows: IMPORTED.slice(3, 9) }),
+      get("/api/imports/{{imp}}"),
+      get("/api/stats?from=2026-09-01&to=2026-09-30&compare=off"),
+      later(60_000, post("/api/imports/{{imp}}/keep")),
+      post("/api/imports/{{imp}}/keep"),
+      post("/api/imports/{{imp}}/rows", { rows: IMPORTED.slice(0, 1) }),
+      get("/api/imports"),
+      get("/api/stats?from=2026-09-01&to=2026-09-30&compare=off"),
+      get("/api/stats?from=2026-09-01&to=2026-10-06&compare=off"),
+      get("/api/series?from=2026-09-01&to=2026-09-03&compare=off"),
+      ...["source", "channel", "page", "event", "country", "device"].map((d) => get(`/api/breakdown?from=2026-09-01&to=2026-09-30&dimension=${d}`)),
+      get("/api/stats?from=2026-09-01&to=2026-09-30&compare=off&filter=country:is:FR"),
+      { method: "GET", path: "/api/imports/0123456789abcdef01234567", headers: auth },
+      { method: "PUT", path: "/api/imports/{{imp}}", headers: json, body: {} },
+      { method: "DELETE", path: "/api/imports/{{imp}}", headers: auth },
+      get("/api/imports"),
+      get("/api/imports/{{imp}}"),
+      get("/api/stats?from=2026-09-01&to=2026-09-30&compare=off"),
+    ],
+  },
+];
+
+export const SCENARIOS: Scenario[] = [...BASICS, ...TRACKING, ...REPORTS, ...GOALS, ...LINKS, ...SHARING, ...TOKENS, ...MCP, ...OAUTH, ...ACCOUNTS, ...FIRST, ...MAIL, ...SITES, ...IMPORTS, ...OBSERVE, ...ASSISTANT, ...PICKING, ...ESCAPES, ...CMS, ...REVIEW, ...TOTALS];

@@ -53,6 +53,11 @@ module Runlight
         @checked_all = false
       end
 
+      # Whether upkeep adds up each day into rollups for reports to read, which imported daily totals need.
+      def keeps_rollups?
+        true
+      end
+
       # The store's tables as named in the database, for an app removing Runlight: each one by name, since
       # another app's tables may well start with the same letters.
       def tables
@@ -179,7 +184,7 @@ module Runlight
           end
         end
         transaction do |store|
-          %w[rl_events rl_sessions rl_links rl_link_domains rl_shares rl_goals rl_funnels rl_reports rl_tokens rl_rollups rl_rollup_days rl_sites].each do |table|
+          %w[rl_events rl_sessions rl_links rl_link_domains rl_shares rl_goals rl_funnels rl_reports rl_tokens rl_rollups rl_rollup_days rl_import_days rl_imports rl_sites].each do |table|
             store.db.run("DELETE FROM #{table} WHERE #{table == "rl_sites" ? "id" : "site"} = ?", [id])
           end
         end
@@ -214,6 +219,13 @@ module Runlight
         end
         # A day that lost any of its visits is built again later, from what is left.
         clear_rollups(site, { "before" => ts })
+        # Imported days go as visits do, and an import left with none goes too.
+        @db.all("SELECT day, import_id FROM rl_import_days WHERE site = ? AND start_at < ?", [site, ts]).each do |row|
+          transaction do |store|
+            %w[rl_rollups rl_rollup_days rl_import_days].each { |table| store.db.run("DELETE FROM #{table} WHERE site = ? AND day = ?", [site, Sql.string(row["day"])]) }
+          end
+        end
+        @db.run("DELETE FROM rl_imports WHERE site = ? AND id NOT IN (SELECT import_id FROM rl_import_days WHERE site = ?)", [site, site])
       end
 
       # Deletes a site's events from `from` on whose visit no longer exists, a day at a time.
@@ -227,6 +239,115 @@ module Runlight
           )
           at = oldest("rl_events", "ts", site, at + piece)
         end
+      end
+
+      # Imported daily totals
+
+      def create_import(row)
+        @db.run(
+          "INSERT INTO rl_imports (id, site, source, state, created_at, kept_at) VALUES (?, ?, ?, ?, ?, ?)",
+          [row["id"], row["site"], row["source"], row["state"], row["createdAt"], row["keptAt"]],
+        )
+      end
+
+      # A site's imports, newest first.
+      def imports(site)
+        @db.all("SELECT * FROM rl_imports WHERE site = ? ORDER BY created_at DESC, id DESC", [site]).map { |r| import_row(r) }
+      end
+
+      def import_by_id(site, id)
+        row = @db.all("SELECT * FROM rl_imports WHERE site = ? AND id = ?", [site, id])[0]
+        row.nil? ? nil : import_row(row)
+      end
+
+      # The days of a site marked built, from its visits or a kept import.
+      def built_days(site)
+        @db.all("SELECT day FROM rl_rollup_days WHERE site = ?", [site]).to_h { |r| [Sql.string(r["day"]), true] }
+      end
+
+      # The days each import of a site holds, so a new one takes none of them: day => import id.
+      def imported_days(site)
+        @db.all("SELECT day, import_id FROM rl_import_days WHERE site = ?", [site]).to_h { |r| [Sql.string(r["day"]), Sql.string(r["import_id"])] }
+      end
+
+      # Writes the days of an import, each whole: what the import had for a day before is replaced, so sending a
+      # day again does no harm. The rows wait without a built mark until the import is kept.
+      # days: Array<{"day", "start", "end"}>; rows: ImportedRollup Hashes.
+      def put_import_days(site, id, days, rows)
+        transaction do |store|
+          db = store.db
+          days.each do |d|
+            db.run("DELETE FROM rl_rollups WHERE site = ? AND day = ?", [site, d["day"]])
+            db.run("DELETE FROM rl_import_days WHERE site = ? AND day = ?", [site, d["day"]])
+            db.run("INSERT INTO rl_import_days (site, day, import_id, start_at, end_at) VALUES (?, ?, ?, ?, ?)", [site, d["day"], id, d["start"], d["end"]])
+          end
+          cols = "(site, day, dim, value, visitors, visits, pageviews, bounced, duration, engaged, views, scroll_sum, scroll_n, events)"
+          rows.each_slice(Sql::MAX_PARAMS / 14) do |piece|
+            db.run(
+              "INSERT INTO rl_rollups #{cols} VALUES #{(["(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"] * piece.length).join(", ")}",
+              piece.flat_map do |r|
+                [site, r["day"], r["dim"], r["value"], r["visitors"], r["visits"], r["pageviews"], r["bounced"], r["duration"],
+                 r["engaged"], r["views"], r["scrollSum"], r["scrollN"], r["events"]]
+              end,
+            )
+          end
+        end
+      end
+
+      # Marks an import's days built, so every report reads them from now on.
+      def keep_import(site, id, now)
+        transaction do |store|
+          db = store.db
+          db.run("DELETE FROM rl_rollup_days WHERE site = ? AND day IN (SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?)", [site, site, id])
+          db.run(
+            "INSERT INTO rl_rollup_days (site, day, start_at, end_at) SELECT site, day, start_at, end_at FROM rl_import_days WHERE site = ? AND import_id = ?",
+            [site, id],
+          )
+          db.run("UPDATE rl_imports SET state = 'kept', kept_at = ? WHERE site = ? AND id = ?", [now, site, id])
+        end
+      end
+
+      # Takes an import away, in review or kept: its rows, its built marks, its days, and itself.
+      def delete_import(site, id)
+        days = @db.all("SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?", [site, id]).map { |r| Sql.string(r["day"]) }
+        # The days stop counting as built first, so a stop part way never leaves a day marked built without its rows.
+        @db.run("DELETE FROM rl_rollup_days WHERE site = ? AND day IN (SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?)", [site, site, id])
+        days.each_slice(20) do |piece|
+          transaction do |store|
+            piece.each do |day|
+              store.db.run("DELETE FROM rl_rollups WHERE site = ? AND day = ?", [site, day])
+              store.db.run("DELETE FROM rl_import_days WHERE site = ? AND day = ?", [site, day])
+            end
+          end
+        end
+        @db.run("DELETE FROM rl_imports WHERE site = ? AND id = ?", [site, id])
+      end
+
+      # An import's first and last day, how many days, and its visitors, visits, and pageviews, by month too.
+      def import_totals(site, id)
+        rows = @db.all(
+          "SELECT d.day AS day, r.visitors AS visitors, r.visits AS visits, r.pageviews AS pageviews
+       FROM rl_import_days d LEFT JOIN rl_rollups r ON r.site = d.site AND r.day = d.day AND r.dim = '' AND r.value = ''
+       WHERE d.site = ? AND d.import_id = ? ORDER BY d.day",
+          [site, id],
+        )
+        months = {}
+        total = { "visitors" => 0, "visits" => 0, "pageviews" => 0 }
+        rows.each do |row|
+          month = Sql.string(row["day"])[0, 7]
+          m = months[month] ||= { "month" => month, "visitors" => 0, "visits" => 0, "pageviews" => 0 }
+          total.each_key do |k|
+            m[k] += Sql.num(row[k])
+            total[k] += Sql.num(row[k])
+          end
+        end
+        {
+          "from" => rows.empty? ? "" : Sql.string(rows[0]["day"]),
+          "to" => rows.empty? ? "" : Sql.string(rows[-1]["day"]),
+          "days" => rows.length,
+          **total,
+          "months" => months.values,
+        }
       end
 
       # Daily rollups
@@ -304,7 +425,8 @@ module Runlight
 
       # The days of a site already built.
       def rollup_days(site)
-        @db.all("SELECT day FROM rl_rollup_days WHERE site = ?", [site]).map { |r| Sql.string(r["day"]) }.uniq
+        # An imported day, kept or in review, is never built from visits, which would replace its totals.
+        @db.all("SELECT day FROM rl_rollup_days WHERE site = ? UNION SELECT day FROM rl_import_days WHERE site = ?", [site, site]).map { |r| Sql.string(r["day"]) }.uniq
       end
 
       # Forgets built days, all of a site's or those touching a stretch of time, so they are built again.
@@ -319,6 +441,9 @@ module Runlight
           where << " AND start_at < ? AND end_at > ?"
           params.push(range["to"], range["from"])
         end
+        # Imported days have no visits to be built again from, so they stay; retention deletes them (drop_before).
+        where << " AND day NOT IN (SELECT day FROM rl_import_days WHERE site = ?)"
+        params << site
         days = @db.all("SELECT day FROM rl_rollup_days WHERE #{where}", params).map { |r| Sql.string(r["day"]) }
         # The days stop counting as built first, so if this stops part way, no day is left marked built
         # without its rows. Rows of a day not built are never read, and building it replaces them. Another
@@ -845,7 +970,18 @@ module Runlight
          AND day IN (SELECT day FROM rl_rollups WHERE site = ? AND dim = 'event' AND value = ?)",
             [g["site"], before["name"], g["site"], g["name"]],
           ).map { |r| Sql.string(r["day"]) }
+          imported = db.all("SELECT day FROM rl_import_days WHERE site = ?", [g["site"]]).to_h { |r| [Sql.string(r["day"]), true] }
           both.each do |day|
+            if imported.key?(day)
+              # An imported day cannot be built again, so the old name's counts join the new name's.
+              old = db.all("SELECT visitors, events FROM rl_rollups WHERE site = ? AND day = ? AND dim = 'event' AND value = ?", [g["site"], day, before["name"]])[0]
+              db.run(
+                "UPDATE rl_rollups SET visitors = visitors + ?, events = events + ? WHERE site = ? AND day = ? AND dim = 'event' AND value = ?",
+                [Sql.num(old&.fetch("visitors", nil)), Sql.num(old&.fetch("events", nil)), g["site"], day, g["name"]],
+              )
+              db.run("DELETE FROM rl_rollups WHERE site = ? AND day = ? AND dim = 'event' AND value = ?", [g["site"], day, before["name"]])
+              next
+            end
             db.run("DELETE FROM rl_rollup_days WHERE site = ? AND day = ?", [g["site"], day])
             db.run("DELETE FROM rl_rollups WHERE site = ? AND day = ?", [g["site"], day])
           end
@@ -1802,6 +1938,17 @@ module Runlight
         )[0] || {}
         add = ->(k) { Sql.num(rolled[k]) + Sql.num(raw[k]) }
         stats_of(add.call("visitors"), add.call("visits"), add.call("pageviews"), add.call("bounced"), add.call("duration"))
+      end
+
+      def import_row(r)
+        {
+          "id" => Sql.string(r["id"]),
+          "site" => Sql.string(r["site"]),
+          "source" => Sql.string(r["source"]),
+          "state" => Sql.string(r["state"]) == "kept" ? "kept" : "review",
+          "createdAt" => Sql.num(r["created_at"]),
+          "keptAt" => r["kept_at"].nil? ? nil : Sql.num(r["kept_at"]),
+        }
       end
 
       def share_row(r)

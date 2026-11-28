@@ -127,6 +127,7 @@ public sealed class Routes
     private static readonly Regex Token32 = R("^[a-f0-9]{32}\\z");
     private static readonly Regex TokenPath = R("^/api/tokens/([a-f0-9]{24})\\z");
     private static readonly Regex FunnelPath = R("^/api/funnels/[a-f0-9]{24}\\z");
+    private static readonly Regex ImportsPath = R("^/api/imports(?:/([a-f0-9]{24})(?:/(rows|keep))?)?\\z");
     private static readonly Regex TrailingSlashes = R("/+\\z");
     private static readonly Regex Language = R("^[a-z]{2}\\z");
     private static readonly Regex Through = R("^([0-9]+):([^\\n\\r\\u2028\\u2029]+)\\z");
@@ -2419,6 +2420,91 @@ public sealed class Routes
             catch (ImportError error)
             {
                 return Refused(error, "import_failed");
+            }
+        }
+
+        // Daily totals from another service: started, sent a few days at a time, reviewed, then kept or thrown
+        // away. A kept import can be taken back. Every store here keeps daily totals.
+        var importMatch = ImportsPath.Match(path);
+        if (importMatch.Success)
+        {
+            string? importId = importMatch.Groups[1].Success ? importMatch.Groups[1].Value : null;
+            string? action = importMatch.Groups[2].Success ? importMatch.Groups[2].Value : null;
+            string[] allowed = importId == null ? ["GET", "POST"] : action != null ? ["POST"] : ["GET", "DELETE"];
+            if (!allowed.Contains(method))
+            {
+                return Coded("Method not allowed", "method_not_allowed", 405);
+            }
+            object access = await CanReadAsync(request, cancellationToken).ConfigureAwait(false);
+            if (access is not true)
+            {
+                return Denied(access);
+            }
+            await rl.InitAsync(cancellationToken).ConfigureAwait(false);
+            object siteOrRefusal = QuerySite(url);
+            if (siteOrRefusal is not JsObject site)
+            {
+                return (Response)siteOrRefusal;
+            }
+            string siteId = site.Str("id")!;
+            try
+            {
+                if (importId == null)
+                {
+                    if (method == "GET")
+                    {
+                        var summaries = new List<object?>();
+                        foreach (var row in await Store.ImportsAsync(siteId, cancellationToken).ConfigureAwait(false))
+                        {
+                            summaries.Add(await Imports.SummaryAsync(rl, row, cancellationToken).ConfigureAwait(false));
+                        }
+                        return JsonResponse(new JsObject { ["imports"] = summaries });
+                    }
+                    object parsedStart = ReadJson(request);
+                    if (parsedStart is not JsObject start)
+                    {
+                        return (Response)parsedStart;
+                    }
+                    var started = await Imports.StartAsync(rl, siteId, start.Get("source"), cancellationToken).ConfigureAwait(false);
+                    return JsonResponse(new JsObject { ["import"] = await Imports.SummaryAsync(rl, started, cancellationToken).ConfigureAwait(false) }, 201);
+                }
+                var found = await Store.ImportByIdAsync(siteId, importId, cancellationToken).ConfigureAwait(false);
+                if (found == null)
+                {
+                    return Coded("Unknown import", "unknown_import", 404);
+                }
+                if (action == "rows")
+                {
+                    object parsedRows = ReadJson(request);
+                    if (parsedRows is not JsObject body)
+                    {
+                        return (Response)parsedRows;
+                    }
+                    return JsonResponse(await Imports.AddRowsAsync(rl, siteId, found, body.Get("rows"), cancellationToken).ConfigureAwait(false));
+                }
+                if (action == "keep")
+                {
+                    if (found.Str("state") == "review")
+                    {
+                        await Store.KeepImportAsync(siteId, importId, rl.Now(), cancellationToken).ConfigureAwait(false);
+                    }
+                    var again = (await Store.ImportByIdAsync(siteId, importId, cancellationToken).ConfigureAwait(false))!;
+                    return JsonResponse(new JsObject { ["import"] = await Imports.SummaryAsync(rl, again, cancellationToken).ConfigureAwait(false) });
+                }
+                if (method == "DELETE")
+                {
+                    await Store.DeleteImportAsync(siteId, importId, cancellationToken).ConfigureAwait(false);
+                    return JsonResponse(new JsObject { ["ok"] = true });
+                }
+                var totals = await Store.ImportTotalsAsync(siteId, importId, cancellationToken).ConfigureAwait(false);
+                var months = totals.Get("months");
+                totals.Remove("months");
+                var detail = new JsObject { ["id"] = found.Get("id"), ["source"] = found.Get("source"), ["state"] = found.Get("state"), ["createdAt"] = found.Get("createdAt"), ["keptAt"] = found.Get("keptAt") };
+                return JsonResponse(new JsObject { ["import"] = detail.With(totals), ["months"] = months });
+            }
+            catch (ImportRowsError error)
+            {
+                return Coded(error.Message, error.Code, error.Code == "import_kept" ? 409 : 400, error.Params);
             }
         }
 

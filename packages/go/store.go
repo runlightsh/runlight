@@ -359,7 +359,7 @@ func (s *Store) DeleteSite(ctx context.Context, id string) error {
 		}
 	}
 	return s.Transaction(ctx, func(store *Store) error {
-		for _, table := range []string{"rl_events", "rl_sessions", "rl_links", "rl_link_domains", "rl_shares", "rl_goals", "rl_funnels", "rl_reports", "rl_tokens", "rl_rollups", "rl_rollup_days", "rl_sites"} {
+		for _, table := range []string{"rl_events", "rl_sessions", "rl_links", "rl_link_domains", "rl_shares", "rl_goals", "rl_funnels", "rl_reports", "rl_tokens", "rl_rollups", "rl_rollup_days", "rl_import_days", "rl_imports", "rl_sites"} {
 			col := "site"
 			if table == "rl_sites" {
 				col = "id"
@@ -444,7 +444,28 @@ func (s *Store) DropBefore(ctx context.Context, site string, ts int64) error {
 		return err
 	}
 	// A day that lost any of its visits is built again later, from what is left.
-	return s.ClearRollups(ctx, site, RollupRange{Before: &ts})
+	if err := s.ClearRollups(ctx, site, RollupRange{Before: &ts}); err != nil {
+		return err
+	}
+	// Imported days go as visits do, and an import left with none goes too.
+	old, err := s.db.All(ctx, `SELECT day, import_id FROM rl_import_days WHERE site = ? AND start_at < ?`, site, ts)
+	if err != nil {
+		return err
+	}
+	for _, row := range old {
+		day := str(row["day"])
+		if err := s.Transaction(ctx, func(store *Store) error {
+			for _, table := range []string{"rl_rollups", "rl_rollup_days", "rl_import_days"} {
+				if err := store.db.Run(ctx, `DELETE FROM `+table+` WHERE site = ? AND day = ?`, site, day); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	return s.db.Run(ctx, `DELETE FROM rl_imports WHERE site = ? AND id NOT IN (SELECT import_id FROM rl_import_days WHERE site = ?)`, site, site)
 }
 
 // DropOrphans deletes a site's events from from on whose visit no longer exists, a day at a time.
@@ -462,6 +483,197 @@ func (s *Store) DropOrphans(ctx context.Context, site string, from, until int64)
 		runtime.Gosched()
 	}
 	return err
+}
+
+// Imported daily totals
+
+func importRow(r Row) ImportRow {
+	row := ImportRow{ID: str(r["id"]), Site: str(r["site"]), Source: str(r["source"]), State: "review", CreatedAt: numInt(r["created_at"])}
+	if str(r["state"]) == "kept" {
+		row.State = "kept"
+	}
+	if r["kept_at"] != nil {
+		row.KeptAt = i64(numInt(r["kept_at"]))
+	}
+	return row
+}
+
+// CreateImport records a new import.
+func (s *Store) CreateImport(ctx context.Context, row ImportRow) error {
+	var kept any
+	if row.KeptAt != nil {
+		kept = *row.KeptAt
+	}
+	return s.db.Run(ctx, `INSERT INTO rl_imports (id, site, source, state, created_at, kept_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		row.ID, row.Site, row.Source, row.State, row.CreatedAt, kept)
+}
+
+// Imports are a site's imports, newest first.
+func (s *Store) Imports(ctx context.Context, site string) ([]ImportRow, error) {
+	rows, err := s.db.All(ctx, `SELECT * FROM rl_imports WHERE site = ? ORDER BY created_at DESC, id DESC`, site)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ImportRow, len(rows))
+	for i, r := range rows {
+		out[i] = importRow(r)
+	}
+	return out, nil
+}
+
+// ImportByID is one of a site's imports, or nil.
+func (s *Store) ImportByID(ctx context.Context, site, id string) (*ImportRow, error) {
+	rows, err := s.db.All(ctx, `SELECT * FROM rl_imports WHERE site = ? AND id = ?`, site, id)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	row := importRow(rows[0])
+	return &row, nil
+}
+
+// BuiltDays are the days of a site marked built, from its visits or a kept import.
+func (s *Store) BuiltDays(ctx context.Context, site string) (map[string]bool, error) {
+	rows, err := s.db.All(ctx, `SELECT day FROM rl_rollup_days WHERE site = ?`, site)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, r := range rows {
+		out[str(r["day"])] = true
+	}
+	return out, nil
+}
+
+// ImportedDays are the days each import of a site holds, so a new one takes none of them.
+func (s *Store) ImportedDays(ctx context.Context, site string) (map[string]string, error) {
+	rows, err := s.db.All(ctx, `SELECT day, import_id FROM rl_import_days WHERE site = ?`, site)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, r := range rows {
+		out[str(r["day"])] = str(r["import_id"])
+	}
+	return out, nil
+}
+
+// ImportDay is a day an import holds, and when it begins and ends.
+type ImportDay struct {
+	Day        string
+	Start, End int64
+}
+
+// PutImportDays writes the days of an import, each whole: what the import had
+// for a day before is replaced, so sending a day again does no harm. The rows
+// wait without a built mark until the import is kept.
+func (s *Store) PutImportDays(ctx context.Context, site, id string, days []ImportDay, rows []ImportedRollup) error {
+	return s.Transaction(ctx, func(store *Store) error {
+		db := store.db
+		for _, d := range days {
+			if err := db.Run(ctx, `DELETE FROM rl_rollups WHERE site = ? AND day = ?`, site, d.Day); err != nil {
+				return err
+			}
+			if err := db.Run(ctx, `DELETE FROM rl_import_days WHERE site = ? AND day = ?`, site, d.Day); err != nil {
+				return err
+			}
+			if err := db.Run(ctx, `INSERT INTO rl_import_days (site, day, import_id, start_at, end_at) VALUES (?, ?, ?, ?, ?)`, site, d.Day, id, d.Start, d.End); err != nil {
+				return err
+			}
+		}
+		const cols = "(site, day, dim, value, visitors, visits, pageviews, bounced, duration, engaged, views, scroll_sum, scroll_n, events)"
+		each := maxParams / 14
+		for i := 0; i < len(rows); i += each {
+			piece := rows[i:min(i+each, len(rows))]
+			marks := make([]string, len(piece))
+			params := make([]any, 0, len(piece)*14)
+			for j, r := range piece {
+				marks[j] = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+				params = append(params, site, r.Day, r.Dim, r.Value, r.Visitors, r.Visits, r.Pageviews, r.Bounced, r.Duration, r.Engaged, r.Views, r.ScrollSum, r.ScrollN, r.Events)
+			}
+			if err := db.Run(ctx, `INSERT INTO rl_rollups `+cols+` VALUES `+strings.Join(marks, ", "), params...); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// KeepImport marks an import's days built, so every report reads them from now on.
+func (s *Store) KeepImport(ctx context.Context, site, id string, now int64) error {
+	return s.Transaction(ctx, func(store *Store) error {
+		db := store.db
+		if err := db.Run(ctx, `DELETE FROM rl_rollup_days WHERE site = ? AND day IN (SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?)`, site, site, id); err != nil {
+			return err
+		}
+		if err := db.Run(ctx, `INSERT INTO rl_rollup_days (site, day, start_at, end_at) SELECT site, day, start_at, end_at FROM rl_import_days WHERE site = ? AND import_id = ?`, site, id); err != nil {
+			return err
+		}
+		return db.Run(ctx, `UPDATE rl_imports SET state = 'kept', kept_at = ? WHERE site = ? AND id = ?`, now, site, id)
+	})
+}
+
+// DeleteImport takes an import away, in review or kept: its rows, its built
+// marks, its days, and itself.
+func (s *Store) DeleteImport(ctx context.Context, site, id string) error {
+	rows, err := s.db.All(ctx, `SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?`, site, id)
+	if err != nil {
+		return err
+	}
+	// The days stop counting as built first, so a stop part way never leaves a day marked built without its rows.
+	if err := s.db.Run(ctx, `DELETE FROM rl_rollup_days WHERE site = ? AND day IN (SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?)`, site, site, id); err != nil {
+		return err
+	}
+	for i := 0; i < len(rows); i += 20 {
+		piece := rows[i:min(i+20, len(rows))]
+		if err := s.Transaction(ctx, func(store *Store) error {
+			for _, r := range piece {
+				day := str(r["day"])
+				if err := store.db.Run(ctx, `DELETE FROM rl_rollups WHERE site = ? AND day = ?`, site, day); err != nil {
+					return err
+				}
+				if err := store.db.Run(ctx, `DELETE FROM rl_import_days WHERE site = ? AND day = ?`, site, day); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		runtime.Gosched()
+	}
+	return s.db.Run(ctx, `DELETE FROM rl_imports WHERE site = ? AND id = ?`, site, id)
+}
+
+// ImportTotals are an import's first and last day, how many days, and its
+// visitors, visits, and pageviews, by month too.
+func (s *Store) ImportTotals(ctx context.Context, site, id string) (ImportTotals, error) {
+	rows, err := s.db.All(ctx, `SELECT d.day AS day, r.visitors AS visitors, r.visits AS visits, r.pageviews AS pageviews
+       FROM rl_import_days d LEFT JOIN rl_rollups r ON r.site = d.site AND r.day = d.day AND r.dim = '' AND r.value = ''
+       WHERE d.site = ? AND d.import_id = ? ORDER BY d.day`, site, id)
+	out := ImportTotals{Months: []ImportMonth{}}
+	if err != nil {
+		return out, err
+	}
+	for _, row := range rows {
+		day := str(row["day"])
+		month := day[:min(7, len(day))]
+		if n := len(out.Months); n == 0 || out.Months[n-1].Month != month {
+			out.Months = append(out.Months, ImportMonth{Month: month})
+		}
+		m := &out.Months[len(out.Months)-1]
+		visitors, visits, pageviews := numInt(row["visitors"]), numInt(row["visits"]), numInt(row["pageviews"])
+		m.Visitors += visitors
+		m.Visits += visits
+		m.Pageviews += pageviews
+		out.Visitors += visitors
+		out.Visits += visits
+		out.Pageviews += pageviews
+	}
+	if len(rows) > 0 {
+		out.From, out.To = str(rows[0]["day"]), str(rows[len(rows)-1]["day"])
+	}
+	out.Days = int64(len(rows))
+	return out, nil
 }
 
 // Daily rollups
@@ -548,7 +760,8 @@ func (s *Store) BuildRollupDay(ctx context.Context, site, day string, start, end
 
 // RollupDays are the days of a site already built.
 func (s *Store) RollupDays(ctx context.Context, site string) (map[string]bool, error) {
-	rows, err := s.db.All(ctx, `SELECT day FROM rl_rollup_days WHERE site = ?`, site)
+	// An imported day, kept or in review, is never built from visits, which would replace its totals.
+	rows, err := s.db.All(ctx, `SELECT day FROM rl_rollup_days WHERE site = ? UNION SELECT day FROM rl_import_days WHERE site = ?`, site, site)
 	if err != nil {
 		return nil, err
 	}
@@ -579,6 +792,9 @@ func (s *Store) ClearRollups(ctx context.Context, site string, r RollupRange) er
 		where += " AND start_at < ? AND end_at > ?"
 		params = append(params, *r.To, *r.From)
 	}
+	// Imported days have no visits to be built again from, so they stay; retention deletes them (DropBefore).
+	where += " AND day NOT IN (SELECT day FROM rl_import_days WHERE site = ?)"
+	params = append(params, site)
 	rows, err := s.db.All(ctx, `SELECT day FROM rl_rollup_days WHERE `+where, params...)
 	if err != nil {
 		return err
@@ -1646,8 +1862,35 @@ func (s *Store) SaveGoal(ctx context.Context, g GoalRow, before *GoalRow) error 
 		if err != nil {
 			return err
 		}
+		importedRows, err := db.All(ctx, `SELECT day FROM rl_import_days WHERE site = ?`, g.Site)
+		if err != nil {
+			return err
+		}
+		imported := map[string]bool{}
+		for _, row := range importedRows {
+			imported[str(row["day"])] = true
+		}
 		for _, row := range both {
 			day := str(row["day"])
+			if imported[day] {
+				// An imported day cannot be built again, so the old name's counts join the new name's.
+				old, err := db.All(ctx, `SELECT visitors, events FROM rl_rollups WHERE site = ? AND day = ? AND dim = 'event' AND value = ?`, g.Site, day, before.Name)
+				if err != nil {
+					return err
+				}
+				var visitors, events int64
+				if len(old) > 0 {
+					visitors, events = numInt(old[0]["visitors"]), numInt(old[0]["events"])
+				}
+				if err := db.Run(ctx, `UPDATE rl_rollups SET visitors = visitors + ?, events = events + ? WHERE site = ? AND day = ? AND dim = 'event' AND value = ?`,
+					visitors, events, g.Site, day, g.Name); err != nil {
+					return err
+				}
+				if err := db.Run(ctx, `DELETE FROM rl_rollups WHERE site = ? AND day = ? AND dim = 'event' AND value = ?`, g.Site, day, before.Name); err != nil {
+					return err
+				}
+				continue
+			}
 			if err := db.Run(ctx, `DELETE FROM rl_rollup_days WHERE site = ? AND day = ?`, g.Site, day); err != nil {
 				return err
 			}

@@ -1793,6 +1793,52 @@ class Routes:
             except ImporterError as error:
                 return _refused(error, "import_failed")
 
+        # Daily totals from another service: started, sent a few days at a time, reviewed, then kept or thrown away.
+        # A kept import can be taken back.
+        import_match = re.fullmatch(r"/api/imports(?:/([a-f0-9]{24})(?:/(rows|keep))?)?", path)
+        if import_match:
+            from .imports import ImportRowsError, add_import_rows, import_summary, start_import
+
+            id_, action = import_match.group(1), import_match.group(2)
+            allowed = ("GET", "POST") if not id_ else ("POST",) if action else ("GET", "DELETE")
+            if method not in allowed:
+                return coded("Method not allowed", "method_not_allowed", 405)
+            access = self._can_read(request)
+            if access is not True:
+                return self._denied(access)
+            rl.init()
+            site = self._query_site(url)
+            if isinstance(site, Response):
+                return site
+            try:
+                if not id_:
+                    if method == "GET":
+                        return json({"imports": [import_summary(rl, row) for row in rl.store.imports(site["id"])]})
+                    body = self._read_json(request)
+                    if isinstance(body, Response):
+                        return body
+                    return json({"import": import_summary(rl, start_import(rl, site["id"], _get(body, "source")))}, 201)
+                row = rl.store.import_by_id(site["id"], id_)
+                if not row:
+                    return coded("Unknown import", "unknown_import", 404)
+                if action == "rows":
+                    body = self._read_json(request)
+                    if isinstance(body, Response):
+                        return body
+                    return json(add_import_rows(rl, site["id"], row, _get(body, "rows")))
+                if action == "keep":
+                    if row["state"] == "review":
+                        rl.store.keep_import(site["id"], row["id"], rl.now())
+                    return json({"import": import_summary(rl, rl.store.import_by_id(site["id"], id_))})
+                if method == "DELETE":
+                    rl.store.delete_import(site["id"], row["id"])
+                    return json({"ok": True})
+                totals = rl.store.import_totals(site["id"], row["id"])
+                months = totals.pop("months")
+                return json({"import": {"id": row["id"], "source": row["source"], "state": row["state"], "createdAt": row["createdAt"], "keptAt": row["keptAt"], **totals}, "months": months})
+            except ImportRowsError as error:
+                return coded(error.message, error.code, 409 if error.code == "import_kept" else 400, error.params)
+
         # Each site's agents key, for CMS plugins reporting AI agent fetches: made on first ask, replaced on request.
         if (path == "/api/observe-key" and method == "GET") or (path == "/api/observe-key/new" and method == "POST"):
             access = self._can_read(request)

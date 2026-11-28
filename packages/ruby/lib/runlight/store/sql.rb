@@ -40,7 +40,7 @@ module Runlight
       # Runlight's tables drops these by name, never every table that starts with the prefix.
       TABLES = %w[
         meta sites salts sessions events links link_domains shares goals settings
-        reports tokens funnels rollup_days rollups users invites
+        reports tokens funnels rollup_days rollups imports import_days users invites
       ].freeze
 
       PIECE_MS = 86_400_000
@@ -55,7 +55,7 @@ module Runlight
       # Engaged time, or for imported visits with none, first to last request.
       DURATION = "COALESCE(s.engaged_ms, s.last_at - s.started_at)"
 
-      SCHEMA_VERSION = 11
+      SCHEMA_VERSION = 12
 
       # MySQL's text collation: UTF-8 compared and sorted by code point, case and trailing spaces included,
       # as SQLite and Postgres's "C" collation do. MariaDB has it too, from 11.4.
@@ -208,6 +208,16 @@ module Runlight
       engaged BIGINT NOT NULL DEFAULT 0, views BIGINT NOT NULL DEFAULT 0, scroll_sum BIGINT NOT NULL DEFAULT 0, scroll_n BIGINT NOT NULL DEFAULT 0,
       events BIGINT NOT NULL DEFAULT 0,
       #{my ? "KEY rl_rollups_day (site, dim, day)" : "PRIMARY KEY (site, dim, day, value)"})#{table}",
+          # Version 12: daily totals imported from another service. An import stays in review until it is kept,
+          # its rows waiting in rl_rollups with no built mark; a day belongs to one import at most.
+          "CREATE TABLE IF NOT EXISTS rl_imports (
+      id #{key} PRIMARY KEY, site #{site} NOT NULL, source #{str.(32)} NOT NULL, state #{str.(16)} NOT NULL,
+      created_at BIGINT NOT NULL, kept_at BIGINT)#{table}",
+          "CREATE INDEX IF NOT EXISTS rl_imports_site ON rl_imports (site, created_at)",
+          "CREATE TABLE IF NOT EXISTS rl_import_days (
+      site #{site} NOT NULL, day #{str.(32)} NOT NULL, import_id #{key} NOT NULL, start_at BIGINT NOT NULL, end_at BIGINT NOT NULL,
+      PRIMARY KEY (site, day))#{table}",
+          "CREATE INDEX IF NOT EXISTS rl_import_days_import ON rl_import_days (import_id)",
         ]
       end
 

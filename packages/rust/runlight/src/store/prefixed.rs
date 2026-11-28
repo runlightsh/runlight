@@ -13,7 +13,7 @@ pub const PREFIX: &str = "rl_";
 
 /// Runlight's tables, after the prefix: the store's, and the sign-in accounts' two. An app dropping
 /// Runlight's tables drops these by name, never every table that starts with the prefix.
-pub const TABLES: [&str; 17] = [
+pub const TABLES: [&str; 19] = [
     "meta",
     "sites",
     "salts",
@@ -29,6 +29,8 @@ pub const TABLES: [&str; 17] = [
     "funnels",
     "rollup_days",
     "rollups",
+    "imports",
+    "import_days",
     "users",
     "invites",
 ];

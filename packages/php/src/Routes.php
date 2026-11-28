@@ -2107,6 +2107,65 @@ final class Routes
             }
         }
 
+        // Daily totals from another service: started, sent a few days at a time, reviewed, then kept or thrown
+        // away. A kept import can be taken back. Every store here keeps daily totals to import into.
+        if (preg_match('#^/api/imports(?:/([a-f0-9]{24})(?:/(rows|keep))?)?\z#', $path, $importMatch)) {
+            $id = $importMatch[1] ?? '';
+            $action = $importMatch[2] ?? '';
+            $allowed = $id === '' ? ['GET', 'POST'] : ($action !== '' ? ['POST'] : ['GET', 'DELETE']);
+            if (!in_array($method, $allowed, true)) {
+                return self::coded('Method not allowed', 'method_not_allowed', 405);
+            }
+            $access = $this->canRead($request);
+            if ($access !== true) {
+                return self::denied($access);
+            }
+            $rl->init();
+            $site = $this->querySite($url);
+            if ($site instanceof Response) {
+                return $site;
+            }
+            try {
+                if ($id === '') {
+                    if ($method === 'GET') {
+                        return self::json(['imports' => array_map(static fn (array $row): array => Imports::summary($rl, $row), $this->store()->imports($site['id']))]);
+                    }
+                    $body = self::readJson($request);
+                    if ($body instanceof Response) {
+                        return $body;
+                    }
+                    return self::json(['import' => Imports::summary($rl, Imports::start($rl, $site['id'], Js::get($body, 'source')))], 201);
+                }
+                $row = $this->store()->importById($site['id'], $id);
+                if ($row === null) {
+                    return self::coded('Unknown import', 'unknown_import', 404);
+                }
+                if ($action === 'rows') {
+                    $body = self::readJson($request);
+                    if ($body instanceof Response) {
+                        return $body;
+                    }
+                    return self::json(Imports::addRows($rl, $site['id'], $row, Js::get($body, 'rows')));
+                }
+                if ($action === 'keep') {
+                    if ($row['state'] === 'review') {
+                        $this->store()->keepImport($site['id'], $row['id'], $rl->now());
+                    }
+                    return self::json(['import' => Imports::summary($rl, (array) $this->store()->importById($site['id'], $id))]);
+                }
+                if ($method === 'DELETE') {
+                    $this->store()->deleteImport($site['id'], $row['id']);
+                    return self::json(['ok' => true]);
+                }
+                $totals = $this->store()->importTotals($site['id'], $row['id']);
+                $months = $totals['months'];
+                unset($totals['months']);
+                return self::json(['import' => ['id' => $row['id'], 'source' => $row['source'], 'state' => $row['state'], 'createdAt' => $row['createdAt'], 'keptAt' => $row['keptAt'], ...$totals], 'months' => $months]);
+            } catch (ImportRowsError $error) {
+                return self::coded($error->getMessage(), $error->code, $error->code === 'import_kept' ? 409 : 400, $error->params);
+            }
+        }
+
         // Each site's agents key, for CMS plugins reporting AI agent fetches: made on first ask, replaced on request.
         if (($path === '/api/observe-key' && $method === 'GET') || ($path === '/api/observe-key/new' && $method === 'POST')) {
             $access = $this->canRead($request);

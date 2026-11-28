@@ -202,7 +202,7 @@ public sealed class CrossImplementationTests : IAsyncLifetime
         await store.MigrateAsync();
         await AssertAnswersAsync(store, "sqlite");
         // Opening it changed nothing a reader would see: the schema is the same version.
-        Assert.Equal("[{\"value\":\"11\"}]", J(await store.Db.AllAsync("SELECT value FROM rl_meta WHERE \"key\" = 'schema'")));
+        Assert.Equal("[{\"value\":\"12\"}]", J(await store.Db.AllAsync("SELECT value FROM rl_meta WHERE \"key\" = 'schema'")));
         await store.CloseAsync();
     }
 

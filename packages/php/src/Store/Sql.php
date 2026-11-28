@@ -56,7 +56,7 @@ final class Sql
     /** Engaged time, or for imported visits with none, first to last request. */
     public const DURATION = 'COALESCE(s.engaged_ms, s.last_at - s.started_at)';
 
-    public const SCHEMA_VERSION = 11;
+    public const SCHEMA_VERSION = 12;
 
     /** What every table and index name starts with, unless the store is given another prefix in its place. */
     public const PREFIX = 'rl_';
@@ -67,7 +67,7 @@ final class Sql
      */
     public const TABLES = [
         'meta', 'sites', 'salts', 'sessions', 'events', 'links', 'link_domains', 'shares', 'goals', 'settings',
-        'reports', 'tokens', 'funnels', 'rollup_days', 'rollups', 'users', 'invites',
+        'reports', 'tokens', 'funnels', 'rollup_days', 'rollups', 'imports', 'import_days', 'users', 'invites',
     ];
 
     /**
@@ -201,6 +201,16 @@ final class Sql
       engaged BIGINT NOT NULL DEFAULT 0, views BIGINT NOT NULL DEFAULT 0, scroll_sum BIGINT NOT NULL DEFAULT 0, scroll_n BIGINT NOT NULL DEFAULT 0,
       events BIGINT NOT NULL DEFAULT 0,
       " . ($my ? 'KEY rl_rollups_day (site, dim, day)' : 'PRIMARY KEY (site, dim, day, value)') . ")$table",
+            // Version 12: daily totals imported from another service. An import stays in review until it is kept,
+            // its rows waiting in rl_rollups with no built mark; a day belongs to one import at most.
+            "CREATE TABLE IF NOT EXISTS rl_imports (
+      id $key PRIMARY KEY, site $site NOT NULL, source {$str(32)} NOT NULL, state {$str(16)} NOT NULL,
+      created_at BIGINT NOT NULL, kept_at BIGINT)$table",
+            'CREATE INDEX IF NOT EXISTS rl_imports_site ON rl_imports (site, created_at)',
+            "CREATE TABLE IF NOT EXISTS rl_import_days (
+      site $site NOT NULL, day {$str(32)} NOT NULL, import_id $key NOT NULL, start_at BIGINT NOT NULL, end_at BIGINT NOT NULL,
+      PRIMARY KEY (site, day))$table",
+            'CREATE INDEX IF NOT EXISTS rl_import_days_import ON rl_import_days (import_id)',
         ];
     }
 

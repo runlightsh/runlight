@@ -15,7 +15,7 @@ from support import store as seed
 from support.fixtures import PHP_FIXTURES, load
 
 from runlight import _js
-from runlight.store import SqlStore, Stores
+from runlight.store import SCHEMA_VERSION, SqlStore, Stores
 
 TABLES = ["rl_meta", "rl_sites", "rl_salts", "rl_sessions", "rl_events", "rl_links", "rl_link_domains", "rl_shares", "rl_goals", "rl_settings", "rl_reports", "rl_tokens", "rl_funnels", "rl_rollup_days", "rl_rollups"]
 SERVERS = [k for k in dbkinds.kinds() if k != "sqlite"]
@@ -53,8 +53,8 @@ def test_python_reads_a_database_the_typescript_sdk_wrote_and_answers_the_same(t
     store = Stores.sqlite(_copy(tmp_path))
     store.migrate()
     _assert_answers(store, "sqlite")
-    # Opening it changed nothing a reader would see: the schema is the same version.
-    assert store.db.all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'") == [{"value": "11"}]
+    # Opening it brings it to the current version, as the TypeScript store would.
+    assert store.db.all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'") == [{"value": str(SCHEMA_VERSION)}]
     store.close()
 
 

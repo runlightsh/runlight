@@ -175,7 +175,7 @@ func TestAPrefixKeepsASecondSetOfTablesInOneDatabase(t *testing.T) {
 					count++
 				}
 			}
-			if count != 15 {
+			if count != 17 {
 				t.Errorf("%d rl_ tables", count)
 			}
 			site := func(id string) runlight.SiteRow {

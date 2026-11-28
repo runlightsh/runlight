@@ -80,6 +80,22 @@ def _string(value: Any) -> str:
     return _js.string(value)
 
 
+# An imported row's numbers, in rl_rollups's column order.
+_IMPORT_SUMS = ("visitors", "visits", "pageviews", "bounced", "duration", "engaged", "views", "scrollSum", "scrollN", "events")
+
+
+def _import_row(row: dict[str, Any]) -> dict[str, Any]:
+    """ImportRow: {id, site, source, state: "review" | "kept", createdAt, keptAt}."""
+    return {
+        "id": _string(row["id"]),
+        "site": _string(row["site"]),
+        "source": _string(row["source"]),
+        "state": "kept" if row["state"] == "kept" else "review",
+        "createdAt": num(row["created_at"]),
+        "keptAt": None if row.get("kept_at") is None else num(row["kept_at"]),
+    }
+
+
 def _clip(text: str, most: int) -> str:
     """Text cut to at most `most` characters, as a VARCHAR(most) holds it, never through the middle of one."""
     return text if len(text) <= most else text[:most]
@@ -309,7 +325,7 @@ class SqlStore:
                 from_ = self._oldest(table, col, id, from_ + piece)
 
         def rest(store: SqlStore) -> None:
-            for table in ("rl_events", "rl_sessions", "rl_links", "rl_link_domains", "rl_shares", "rl_goals", "rl_funnels", "rl_reports", "rl_tokens", "rl_rollups", "rl_rollup_days", "rl_sites"):
+            for table in ("rl_events", "rl_sessions", "rl_links", "rl_link_domains", "rl_shares", "rl_goals", "rl_funnels", "rl_reports", "rl_tokens", "rl_rollups", "rl_rollup_days", "rl_import_days", "rl_imports", "rl_sites"):
                 store.db.run(f"DELETE FROM {table} WHERE {'id' if table == 'rl_sites' else 'site'} = ?", [id])
 
         self.transaction(rest)
@@ -354,6 +370,15 @@ class SqlStore:
             from_ = next_(min(from_ + piece, ts))
         # A day that lost any of its visits is built again later, from what is left.
         self.clear_rollups(site, {"before": ts})
+        # Imported days go as visits do, and an import left with none goes too.
+        for row in self.db.all("SELECT day, import_id FROM rl_import_days WHERE site = ? AND start_at < ?", [site, ts]):
+
+            def forget(store: SqlStore, day: str = _string(row["day"])) -> None:
+                for table in ("rl_rollups", "rl_rollup_days", "rl_import_days"):
+                    store.db.run(f"DELETE FROM {table} WHERE site = ? AND day = ?", [site, day])
+
+            self.transaction(forget)
+        self.db.run("DELETE FROM rl_imports WHERE site = ? AND id NOT IN (SELECT import_id FROM rl_import_days WHERE site = ?)", [site, site])
 
     def drop_orphans(self, site: str, from_: int, until: int) -> None:
         """Deletes a site's events from `from_` on whose visit no longer exists, a day at a time."""
@@ -365,6 +390,107 @@ class SqlStore:
                 [site, at, at + piece],
             )
             at = self._oldest("rl_events", "ts", site, at + piece)
+
+    # Imported daily totals
+
+    def create_import(self, row: dict[str, Any]) -> None:
+        self.db.run(
+            "INSERT INTO rl_imports (id, site, source, state, created_at, kept_at) VALUES (?, ?, ?, ?, ?, ?)",
+            [row["id"], row["site"], row["source"], row["state"], row["createdAt"], row["keptAt"]],
+        )
+
+    def imports(self, site: str) -> list[dict[str, Any]]:
+        """A site's imports, newest first."""
+        return [_import_row(r) for r in self.db.all("SELECT * FROM rl_imports WHERE site = ? ORDER BY created_at DESC, id DESC", [site])]
+
+    def import_by_id(self, site: str, id: str) -> dict[str, Any] | None:
+        rows = self.db.all("SELECT * FROM rl_imports WHERE site = ? AND id = ?", [site, id])
+        return _import_row(rows[0]) if rows else None
+
+    def built_days(self, site: str) -> set[str]:
+        """The days of a site marked built, from its visits or a kept import."""
+        return {_string(r["day"]) for r in self.db.all("SELECT day FROM rl_rollup_days WHERE site = ?", [site])}
+
+    def imported_days(self, site: str) -> dict[str, str]:
+        """The days each import of a site holds, so a new one takes none of them."""
+        return {_string(r["day"]): _string(r["import_id"]) for r in self.db.all("SELECT day, import_id FROM rl_import_days WHERE site = ?", [site])}
+
+    def put_import_days(self, site: str, id: str, days: list[dict[str, Any]], rows: list[dict[str, Any]]) -> None:
+        """Writes the days of an import, each whole: what the import had for a day before is replaced, so sending a
+        day again does no harm. The rows wait without a built mark until the import is kept. `days` are {day,
+        start, end}; `rows` are {day, dim, value, visitors, visits, pageviews, bounced, duration, engaged, views,
+        scrollSum, scrollN, events}."""
+
+        def write(store: SqlStore) -> None:
+            db = store.db
+            for d in days:
+                db.run("DELETE FROM rl_rollups WHERE site = ? AND day = ?", [site, d["day"]])
+                db.run("DELETE FROM rl_import_days WHERE site = ? AND day = ?", [site, d["day"]])
+                db.run("INSERT INTO rl_import_days (site, day, import_id, start_at, end_at) VALUES (?, ?, ?, ?, ?)", [site, d["day"], id, d["start"], d["end"]])
+            cols = "(site, day, dim, value, visitors, visits, pageviews, bounced, duration, engaged, views, scroll_sum, scroll_n, events)"
+            each = MAX_PARAMS // 14
+            for i in range(0, len(rows), each):
+                piece = rows[i : i + each]
+                params: list[Any] = []
+                for r in piece:
+                    params.extend([site, r["day"], r["dim"], r["value"], *(r[k] for k in _IMPORT_SUMS)])
+                db.run(f"INSERT INTO rl_rollups {cols} VALUES {', '.join('(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)' for _ in piece)}", params)
+
+        self.transaction(write)
+
+    def keep_import(self, site: str, id: str, now: int | float) -> None:
+        """Marks an import's days built, so every report reads them from now on."""
+
+        def keep(store: SqlStore) -> None:
+            db = store.db
+            db.run("DELETE FROM rl_rollup_days WHERE site = ? AND day IN (SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?)", [site, site, id])
+            db.run(
+                "INSERT INTO rl_rollup_days (site, day, start_at, end_at) SELECT site, day, start_at, end_at FROM rl_import_days WHERE site = ? AND import_id = ?",
+                [site, id],
+            )
+            db.run("UPDATE rl_imports SET state = 'kept', kept_at = ? WHERE site = ? AND id = ?", [now, site, id])
+
+        self.transaction(keep)
+
+    def delete_import(self, site: str, id: str) -> None:
+        """Takes an import away, in review or kept: its rows, its built marks, its days, and itself."""
+        days = [_string(r["day"]) for r in self.db.all("SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?", [site, id])]
+        # The days stop counting as built first, so a stop part way never leaves a day marked built without its rows.
+        self.db.run("DELETE FROM rl_rollup_days WHERE site = ? AND day IN (SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?)", [site, site, id])
+        for i in range(0, len(days), 20):
+
+            def drop(store: SqlStore, piece: list[str] = days[i : i + 20]) -> None:
+                for day in piece:
+                    store.db.run("DELETE FROM rl_rollups WHERE site = ? AND day = ?", [site, day])
+                    store.db.run("DELETE FROM rl_import_days WHERE site = ? AND day = ?", [site, day])
+
+            self.transaction(drop)
+        self.db.run("DELETE FROM rl_imports WHERE site = ? AND id = ?", [site, id])
+
+    def import_totals(self, site: str, id: str) -> dict[str, Any]:
+        """An import's first and last day, how many days, and its visitors, visits, and pageviews, by month too:
+        {from, to, days, visitors, visits, pageviews, months: [{month, visitors, visits, pageviews}]}."""
+        rows = self.db.all(
+            """SELECT d.day AS day, r.visitors AS visitors, r.visits AS visits, r.pageviews AS pageviews
+       FROM rl_import_days d LEFT JOIN rl_rollups r ON r.site = d.site AND r.day = d.day AND r.dim = '' AND r.value = ''
+       WHERE d.site = ? AND d.import_id = ? ORDER BY d.day""",
+            [site, id],
+        )
+        months: dict[str, dict[str, Any]] = {}
+        total = {"visitors": 0, "visits": 0, "pageviews": 0}
+        for row in rows:
+            month = _string(row["day"])[:7]
+            m = months.setdefault(month, {"month": month, "visitors": 0, "visits": 0, "pageviews": 0})
+            for k in ("visitors", "visits", "pageviews"):
+                m[k] += num(row[k])
+                total[k] += num(row[k])
+        return {
+            "from": _string(rows[0]["day"]) if rows else "",
+            "to": _string(rows[-1]["day"]) if rows else "",
+            "days": len(rows),
+            **total,
+            "months": list(months.values()),
+        }
 
     # Daily rollups
 
@@ -441,7 +567,9 @@ class SqlStore:
 
     def rollup_days(self, site: str) -> set[str]:
         """The days of a site already built."""
-        return {_string(r["day"]) for r in self.db.all("SELECT day FROM rl_rollup_days WHERE site = ?", [site])}
+        # An imported day, kept or in review, is never built from visits, which would replace its totals.
+        rows = self.db.all("SELECT day FROM rl_rollup_days WHERE site = ? UNION SELECT day FROM rl_import_days WHERE site = ?", [site, site])
+        return {_string(r["day"]) for r in rows}
 
     def clear_rollups(self, site: str, range: dict[str, Any] | None = None) -> None:
         """Forgets built days, all of a site's or those touching a stretch of time, so they are built again. `range`
@@ -455,6 +583,9 @@ class SqlStore:
         elif range.get("from") is not None and range.get("to") is not None:
             where += " AND start_at < ? AND end_at > ?"
             params.extend([range["to"], range["from"]])
+        # Imported days have no visits to be built again from, so they stay; retention deletes them (drop_before).
+        where += " AND day NOT IN (SELECT day FROM rl_import_days WHERE site = ?)"
+        params.append(site)
         days = [_string(r["day"]) for r in self.db.all(f"SELECT day FROM rl_rollup_days WHERE {where}", params)]
         # The days stop counting as built first, so if this stops part way, no day is left marked built without its
         # rows. Rows of a day not built are never read, and building it replaces them. Another process may build a
@@ -1137,7 +1268,18 @@ class SqlStore:
                     [g["site"], before["name"], g["site"], g["name"]],
                 )
             ]
+            imported = {_string(r["day"]) for r in db.all("SELECT day FROM rl_import_days WHERE site = ?", [g["site"]])}
             for day in both:
+                if day in imported:
+                    # An imported day cannot be built again, so the old name's counts join the new name's.
+                    found = db.all("SELECT visitors, events FROM rl_rollups WHERE site = ? AND day = ? AND dim = 'event' AND value = ?", [g["site"], day, before["name"]])
+                    old = found[0] if found else {}
+                    db.run(
+                        "UPDATE rl_rollups SET visitors = visitors + ?, events = events + ? WHERE site = ? AND day = ? AND dim = 'event' AND value = ?",
+                        [num(old.get("visitors")), num(old.get("events")), g["site"], day, g["name"]],
+                    )
+                    db.run("DELETE FROM rl_rollups WHERE site = ? AND day = ? AND dim = 'event' AND value = ?", [g["site"], day, before["name"]])
+                    continue
                 db.run("DELETE FROM rl_rollup_days WHERE site = ? AND day = ?", [g["site"], day])
                 db.run("DELETE FROM rl_rollups WHERE site = ? AND day = ?", [g["site"], day])
             db.run("UPDATE rl_rollups SET value = ? WHERE site = ? AND dim = 'event' AND value = ?", [g["name"], g["site"], before["name"]])

@@ -141,9 +141,9 @@ class MigrateTest {
     store.migrate();
     store.migrate();
     new SqlStore(store.db()).migrate();
-    assertEquals(15, tables(store.db()));
+    assertEquals(17, tables(store.db()));
     assertJson(
-        List.of(Json.object("value", "11")),
+        List.of(Json.object("value", "12")),
         store.db().all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'"));
   }
 
@@ -163,7 +163,7 @@ class MigrateTest {
     SqlStore next = shared.again().get();
     next.migrate();
     assertJson(
-        List.of(Json.object("value", "11")),
+        List.of(Json.object("value", "12")),
         next.db().all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'"));
     next.close();
   }
@@ -251,7 +251,7 @@ class MigrateTest {
       assertEquals(0, process.waitFor(), out);
       assertTrue(out.endsWith("ok\n"), out);
     }
-    assertEquals(15, tables(shared.store().db()));
+    assertEquals(17, tables(shared.store().db()));
     shared.store().close();
   }
 
@@ -332,7 +332,7 @@ class MigrateTest {
     for (Map<String, Object> c : columns) {
       names.add(c.containsKey("table_name") ? c.get("table_name") : c.get("TABLE_NAME"));
     }
-    assertEquals(15, names.size());
+    assertEquals(17, names.size());
     assertEquals(Json.stringify(expected), Json.stringify(describe(mine)));
     theirs.close();
     mine.close();
@@ -510,7 +510,7 @@ class MigrateTest {
 
   @Test
   void theSchemaVersionIsTheTypeScriptOne() {
-    assertEquals(11, Sql.SCHEMA_VERSION);
+    assertEquals(12, Sql.SCHEMA_VERSION);
     assertEquals("utf8mb4_0900_bin", SqlStore.MYSQL_COLLATION);
   }
 }

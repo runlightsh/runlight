@@ -43,9 +43,10 @@ test("a lane of queries turns work away past its queue or its wait, as busy, so 
 test("every store method that reads or writes visits or events has its ClickHouse version", () => {
   // A method whose SQL names the visit tables, or that builds on the helpers that do, would otherwise read
   // the other store's tables, which ClickHouse leaves empty. Methods that only clear rollups, and private
-  // helpers called only from methods ClickHouseStore has its own of, are left be.
+  // helpers called only from methods ClickHouseStore has its own of, are left be. So are imported daily totals,
+  // which the routes refuse on a store that keeps no rollups.
   const visitSql = /rl_sessions|rl_events|rl_rollups|rl_rollup_days|visitRows\(|visitScope\(|rolledStats\(|rolledBreakdown\(|rollupPlan\(/;
-  const leftBe = new Set(["constructor", "clearRollups", "touchedOldVisit", "rollupPlan", "rolledStats", "rolledBreakdown", "oldest", "optimize", "deleteGoal", "migrate", "rawGoalTotalsAll"]);
+  const leftBe = new Set(["constructor", "clearRollups", "touchedOldVisit", "rollupPlan", "rolledStats", "rolledBreakdown", "oldest", "optimize", "deleteGoal", "migrate", "rawGoalTotalsAll", "builtDays", "putImportDays", "keepImport", "deleteImport", "importTotals"]);
   const missing: string[] = [];
   for (const name of Object.getOwnPropertyNames(SqlStore.prototype)) {
     if (leftBe.has(name)) continue;

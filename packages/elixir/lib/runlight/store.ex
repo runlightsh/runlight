@@ -28,7 +28,7 @@ defmodule Runlight.Store do
   # Runlight's tables, after the prefix: the store's, and the sign-in accounts' two. An app dropping Runlight's
   # tables drops these by name, never every table that starts with the prefix.
   @tables ~w(meta sites salts sessions events links link_domains shares goals settings reports tokens funnels
-             rollup_days rollups users invites)
+             rollup_days rollups imports import_days users invites)
 
   # The longest a process waits for another one creating or upgrading the tables before it gives up.
   @lock_wait_ms 30_000
@@ -356,7 +356,7 @@ defmodule Runlight.Store do
 
     transaction(store, fn store ->
       for table <-
-            ~w(rl_events rl_sessions rl_links rl_link_domains rl_shares rl_goals rl_funnels rl_reports rl_tokens rl_rollups rl_rollup_days rl_sites) do
+            ~w(rl_events rl_sessions rl_links rl_link_domains rl_shares rl_goals rl_funnels rl_reports rl_tokens rl_rollups rl_rollup_days rl_import_days rl_imports rl_sites) do
         run(store, "DELETE FROM #{table} WHERE #{if table == "rl_sites", do: "id", else: "site"} = ?", [id])
       end
     end)
@@ -399,6 +399,23 @@ defmodule Runlight.Store do
     drop_loop(store, site, ts, piece, next, next.(nil))
     # A day that lost any of its visits is built again later, from what is left.
     clear_rollups(store, site, before: ts)
+    # Imported days go as visits do, and an import left with none goes too.
+    old = all(store, "SELECT day, import_id FROM rl_import_days WHERE site = ? AND start_at < ?", [site, ts])
+
+    for row <- old do
+      transaction(store, fn store ->
+        for table <- ~w(rl_rollups rl_rollup_days rl_import_days),
+            do: run(store, "DELETE FROM #{table} WHERE site = ? AND day = ?", [site, str(row["day"])])
+      end)
+    end
+
+    run(
+      store,
+      "DELETE FROM rl_imports WHERE site = ? AND id NOT IN (SELECT import_id FROM rl_import_days WHERE site = ?)",
+      [site, site]
+    )
+
+    :ok
   end
 
   defp drop_loop(store, site, ts, piece, next, from) when is_number(from) and from < ts do
@@ -439,6 +456,196 @@ defmodule Runlight.Store do
   end
 
   defp orphans_loop(_store, _site, _until, _piece, _at), do: :ok
+
+  # Imported daily totals
+
+  defp import_row(r) do
+    JS.obj(
+      id: str(r["id"]),
+      site: str(r["site"]),
+      source: str(r["source"]),
+      state: if(r["state"] == "kept", do: "kept", else: "review"),
+      createdAt: num(r["created_at"]),
+      keptAt: if(r["kept_at"] == nil, do: nil, else: num(r["kept_at"]))
+    )
+  end
+
+  @spec create_import(t(), Object.t()) :: :ok
+  def create_import(store, row) do
+    run(store, "INSERT INTO rl_imports (id, site, source, state, created_at, kept_at) VALUES (?, ?, ?, ?, ?, ?)", [
+      row["id"],
+      row["site"],
+      row["source"],
+      row["state"],
+      row["createdAt"],
+      row["keptAt"]
+    ])
+  end
+
+  @doc "A site's imports, newest first."
+  @spec imports(t(), String.t()) :: [Object.t()]
+  def imports(store, site) do
+    store
+    |> all("SELECT * FROM rl_imports WHERE site = ? ORDER BY created_at DESC, id DESC", [site])
+    |> Enum.map(&import_row/1)
+  end
+
+  @spec import_by_id(t(), String.t(), String.t()) :: Object.t() | nil
+  def import_by_id(store, site, id) do
+    r = first(store, "SELECT * FROM rl_imports WHERE site = ? AND id = ?", [site, id])
+    r && import_row(r)
+  end
+
+  @doc "The days of a site marked built, from its visits or a kept import."
+  @spec built_days(t(), String.t()) :: MapSet.t()
+  def built_days(store, site) do
+    store |> all("SELECT day FROM rl_rollup_days WHERE site = ?", [site]) |> MapSet.new(&str(&1["day"]))
+  end
+
+  @doc "The days each import of a site holds, so a new one takes none of them."
+  @spec imported_days(t(), String.t()) :: %{String.t() => String.t()}
+  def imported_days(store, site) do
+    for r <- all(store, "SELECT day, import_id FROM rl_import_days WHERE site = ?", [site]),
+        into: %{},
+        do: {str(r["day"]), str(r["import_id"])}
+  end
+
+  @import_cols ~w(visitors visits pageviews bounced duration engaged views scrollSum scrollN events)
+
+  @doc """
+  Writes the days of an import, each whole: what the import had for a day
+  before is replaced, so sending a day again does no harm. The rows wait
+  without a built mark until the import is kept.
+  """
+  @spec put_import_days(t(), String.t(), String.t(), [map()], [map()]) :: :ok
+  def put_import_days(store, site, id, days, rows) do
+    transaction(store, fn store ->
+      for d <- days do
+        run(store, "DELETE FROM rl_rollups WHERE site = ? AND day = ?", [site, d.day])
+        run(store, "DELETE FROM rl_import_days WHERE site = ? AND day = ?", [site, d.day])
+
+        run(store, "INSERT INTO rl_import_days (site, day, import_id, start_at, end_at) VALUES (?, ?, ?, ?, ?)", [
+          site,
+          d.day,
+          id,
+          d.start,
+          d.end
+        ])
+      end
+
+      cols =
+        "(site, day, dim, value, visitors, visits, pageviews, bounced, duration, engaged, views, scroll_sum, scroll_n, events)"
+
+      for piece <- Enum.chunk_every(rows, div(Sql.max_params(), 14)) do
+        run(
+          store,
+          "INSERT INTO rl_rollups #{cols} VALUES #{Enum.map_join(piece, ", ", fn _ -> "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" end)}",
+          Enum.flat_map(piece, fn r -> [site, r["day"], r["dim"], r["value"]] ++ Enum.map(@import_cols, &r[&1]) end)
+        )
+      end
+    end)
+
+    :ok
+  end
+
+  @doc "Marks an import's days built, so every report reads them from now on."
+  @spec keep_import(t(), String.t(), String.t(), integer()) :: :ok
+  def keep_import(store, site, id, now) do
+    transaction(store, fn store ->
+      run(
+        store,
+        "DELETE FROM rl_rollup_days WHERE site = ? AND day IN (SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?)",
+        [site, site, id]
+      )
+
+      run(
+        store,
+        "INSERT INTO rl_rollup_days (site, day, start_at, end_at) SELECT site, day, start_at, end_at FROM rl_import_days WHERE site = ? AND import_id = ?",
+        [site, id]
+      )
+
+      run(store, "UPDATE rl_imports SET state = 'kept', kept_at = ? WHERE site = ? AND id = ?", [now, site, id])
+    end)
+
+    :ok
+  end
+
+  @doc "Takes an import away, in review or kept: its rows, its built marks, its days, and itself."
+  @spec delete_import(t(), String.t(), String.t()) :: :ok
+  def delete_import(store, site, id) do
+    days =
+      store
+      |> all("SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?", [site, id])
+      |> Enum.map(&str(&1["day"]))
+
+    # The days stop counting as built first, so a stop part way never leaves a day marked built without its rows.
+    run(
+      store,
+      "DELETE FROM rl_rollup_days WHERE site = ? AND day IN (SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?)",
+      [site, site, id]
+    )
+
+    for piece <- Enum.chunk_every(days, 20) do
+      transaction(store, fn store ->
+        for day <- piece do
+          run(store, "DELETE FROM rl_rollups WHERE site = ? AND day = ?", [site, day])
+          run(store, "DELETE FROM rl_import_days WHERE site = ? AND day = ?", [site, day])
+        end
+      end)
+    end
+
+    run(store, "DELETE FROM rl_imports WHERE site = ? AND id = ?", [site, id])
+    :ok
+  end
+
+  @doc "An import's first and last day, how many days, and its visitors, visits, and pageviews, by month too."
+  @spec import_totals(t(), String.t(), String.t()) :: map()
+  def import_totals(store, site, id) do
+    rows =
+      all(
+        store,
+        """
+        SELECT d.day AS day, r.visitors AS visitors, r.visits AS visits, r.pageviews AS pageviews
+               FROM rl_import_days d LEFT JOIN rl_rollups r ON r.site = d.site AND r.day = d.day AND r.dim = '' AND r.value = ''
+               WHERE d.site = ? AND d.import_id = ? ORDER BY d.day\
+        """,
+        [site, id]
+      )
+
+    keys = ~w(visitors visits pageviews)
+    add = fn sums, row -> Map.new(keys, &{&1, sums[&1] + num(row[&1])}) end
+    zero = Map.new(keys, &{&1, 0})
+
+    {months, total} =
+      Enum.reduce(rows, {[], zero}, fn row, {months, total} ->
+        month = row["day"] |> str() |> String.slice(0, 7)
+
+        months =
+          case months do
+            [{^month, sums} | rest] -> [{month, add.(sums, row)} | rest]
+            _ -> [{month, add.(zero, row)} | months]
+          end
+
+        {months, add.(total, row)}
+      end)
+
+    days = Enum.map(rows, &str(&1["day"]))
+
+    %{
+      from: List.first(days, ""),
+      to: List.last(days, ""),
+      days: length(days),
+      visitors: total["visitors"],
+      visits: total["visits"],
+      pageviews: total["pageviews"],
+      months:
+        months
+        |> Enum.reverse()
+        |> Enum.map(fn {month, s} ->
+          JS.obj(month: month, visitors: s["visitors"], visits: s["visits"], pageviews: s["pageviews"])
+        end)
+    }
+  end
 
   # Daily rollups
 
@@ -536,7 +743,13 @@ defmodule Runlight.Store do
   @doc "The days of a site already built."
   @spec rollup_days(t(), String.t()) :: MapSet.t()
   def rollup_days(store, site) do
-    store |> all("SELECT day FROM rl_rollup_days WHERE site = ?", [site]) |> MapSet.new(&str(&1["day"]))
+    # An imported day, kept or in review, is never built from visits, which would replace its totals.
+    store
+    |> all("SELECT day FROM rl_rollup_days WHERE site = ? UNION SELECT day FROM rl_import_days WHERE site = ?", [
+      site,
+      site
+    ])
+    |> MapSet.new(&str(&1["day"]))
   end
 
   @doc """
@@ -557,6 +770,9 @@ defmodule Runlight.Store do
           {"site = ?", [site]}
       end
 
+    # Imported days have no visits to be built again from, so they stay; retention deletes them (drop_before).
+    where = where <> " AND day NOT IN (SELECT day FROM rl_import_days WHERE site = ?)"
+    params = params ++ [site]
     days = store |> all("SELECT day FROM rl_rollup_days WHERE #{where}", params) |> Enum.map(&str(&1["day"]))
     # The days stop counting as built first, so if this stops part way, no day is left marked built without
     # its rows. Another process may build a day between the two deletes, so its mark goes again after its rows.
@@ -1667,9 +1883,34 @@ defmodule Runlight.Store do
           )
           |> Enum.map(&str(&1["day"]))
 
+        imported =
+          store |> all("SELECT day FROM rl_import_days WHERE site = ?", [g["site"]]) |> MapSet.new(&str(&1["day"]))
+
         for day <- both do
-          run(store, "DELETE FROM rl_rollup_days WHERE site = ? AND day = ?", [g["site"], day])
-          run(store, "DELETE FROM rl_rollups WHERE site = ? AND day = ?", [g["site"], day])
+          if MapSet.member?(imported, day) do
+            # An imported day cannot be built again, so the old name's counts join the new name's.
+            old =
+              first(
+                store,
+                "SELECT visitors, events FROM rl_rollups WHERE site = ? AND day = ? AND dim = 'event' AND value = ?",
+                [g["site"], day, before["name"]]
+              ) || %{}
+
+            run(
+              store,
+              "UPDATE rl_rollups SET visitors = visitors + ?, events = events + ? WHERE site = ? AND day = ? AND dim = 'event' AND value = ?",
+              [num(old["visitors"]), num(old["events"]), g["site"], day, g["name"]]
+            )
+
+            run(store, "DELETE FROM rl_rollups WHERE site = ? AND day = ? AND dim = 'event' AND value = ?", [
+              g["site"],
+              day,
+              before["name"]
+            ])
+          else
+            run(store, "DELETE FROM rl_rollup_days WHERE site = ? AND day = ?", [g["site"], day])
+            run(store, "DELETE FROM rl_rollups WHERE site = ? AND day = ?", [g["site"], day])
+          end
         end
 
         run(store, "UPDATE rl_rollups SET value = ? WHERE site = ? AND dim = 'event' AND value = ?", [

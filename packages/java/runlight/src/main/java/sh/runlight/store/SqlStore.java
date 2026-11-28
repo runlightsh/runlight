@@ -8,6 +8,7 @@ import static sh.runlight.store.Sql.str;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -73,6 +74,8 @@ public final class SqlStore implements AutoCloseable {
           "funnels",
           "rollup_days",
           "rollups",
+          "imports",
+          "import_days",
           "users",
           "invites");
 
@@ -451,6 +454,8 @@ public final class SqlStore implements AutoCloseable {
           "rl_tokens",
           "rl_rollups",
           "rl_rollup_days",
+          "rl_import_days",
+          "rl_imports",
           "rl_sites");
 
   /**
@@ -536,6 +541,25 @@ public final class SqlStore implements AutoCloseable {
     }
     // A day that lost any of its visits is built again later, from what is left.
     clearRollups(site, Map.of("before", ts));
+    // Imported days go as visits do, and an import left with none goes too.
+    List<Map<String, Object>> old =
+        db.all(
+            "SELECT day, import_id FROM rl_import_days WHERE site = ? AND start_at < ?",
+            list(site, ts));
+    for (Map<String, Object> row : old) {
+      String day = text(row.get("day"));
+      transaction(
+          store -> {
+            for (String table : List.of("rl_rollups", "rl_rollup_days", "rl_import_days")) {
+              store.db.run(
+                  "DELETE FROM " + table + " WHERE site = ? AND day = ?", List.of(site, day));
+            }
+            return null;
+          });
+    }
+    db.run(
+        "DELETE FROM rl_imports WHERE site = ? AND id NOT IN (SELECT import_id FROM rl_import_days WHERE site = ?)",
+        List.of(site, site));
   }
 
   /** Deletes a site's events from {@code from} on whose visit no longer exists, a day at a time. */
@@ -548,6 +572,218 @@ public final class SqlStore implements AutoCloseable {
           "DELETE FROM rl_events WHERE site = ? AND ts >= ? AND ts < ? AND session <> '' AND NOT EXISTS (SELECT 1 FROM rl_sessions s WHERE s.id = rl_events.session)",
           list(site, Js.num(at), Js.num(at + piece)));
     }
+  }
+
+  // Imported daily totals
+
+  /** An import row as the store keeps it: in review until it is kept. */
+  private static Map<String, Object> importRow(Map<String, Object> r) {
+    return Json.object(
+        "id", text(r.get("id")),
+        "site", text(r.get("site")),
+        "source", text(r.get("source")),
+        "state", "kept".equals(text(r.get("state"))) ? "kept" : "review",
+        "createdAt", num(r.get("created_at")),
+        "keptAt", r.get("kept_at") == null ? null : num(r.get("kept_at")));
+  }
+
+  public void createImport(Map<String, Object> row) {
+    db.run(
+        "INSERT INTO rl_imports (id, site, source, state, created_at, kept_at) VALUES (?, ?, ?, ?, ?, ?)",
+        list(
+            row.get("id"),
+            row.get("site"),
+            row.get("source"),
+            row.get("state"),
+            row.get("createdAt"),
+            row.get("keptAt")));
+  }
+
+  /** A site's imports, newest first. */
+  public List<Map<String, Object>> imports(String site) {
+    return map(
+        db.all(
+            "SELECT * FROM rl_imports WHERE site = ? ORDER BY created_at DESC, id DESC",
+            List.of(site)),
+        SqlStore::importRow);
+  }
+
+  public Map<String, Object> importById(String site, String id) {
+    Map<String, Object> row =
+        first(db.all("SELECT * FROM rl_imports WHERE site = ? AND id = ?", List.of(site, id)));
+    return row == null ? null : importRow(row);
+  }
+
+  /** The days of a site marked built, from its visits or a kept import. */
+  public Set<String> builtDays(String site) {
+    Set<String> out = new HashSet<>();
+    for (Map<String, Object> r :
+        db.all("SELECT day FROM rl_rollup_days WHERE site = ?", List.of(site))) {
+      out.add(text(r.get("day")));
+    }
+    return out;
+  }
+
+  /** The days each import of a site holds, so a new one takes none of them. */
+  public Map<String, String> importedDays(String site) {
+    Map<String, String> out = new LinkedHashMap<>();
+    for (Map<String, Object> r :
+        db.all("SELECT day, import_id FROM rl_import_days WHERE site = ?", List.of(site))) {
+      out.put(text(r.get("day")), text(r.get("import_id")));
+    }
+    return out;
+  }
+
+  /** The metrics of an imported row, in the order rl_rollups keeps them after its value. */
+  private static final List<String> IMPORT_METRICS =
+      List.of(
+          "visitors",
+          "visits",
+          "pageviews",
+          "bounced",
+          "duration",
+          "engaged",
+          "views",
+          "scrollSum",
+          "scrollN",
+          "events");
+
+  /**
+   * Writes the days of an import, each whole: what the import had for a day before is replaced, so
+   * sending a day again does no harm. The rows wait without a built mark until the import is kept.
+   * Each day is a map of day, start, and end; each row a map of day, dim, value, and the metrics.
+   */
+  public void putImportDays(
+      String site, String id, List<Map<String, Object>> days, List<Map<String, Object>> rows) {
+    transaction(
+        store -> {
+          Db d = store.db;
+          for (Map<String, Object> day : days) {
+            d.run(
+                "DELETE FROM rl_rollups WHERE site = ? AND day = ?", List.of(site, day.get("day")));
+            d.run(
+                "DELETE FROM rl_import_days WHERE site = ? AND day = ?",
+                List.of(site, day.get("day")));
+            d.run(
+                "INSERT INTO rl_import_days (site, day, import_id, start_at, end_at) VALUES (?, ?, ?, ?, ?)",
+                list(site, day.get("day"), id, day.get("start"), day.get("end")));
+          }
+          String cols =
+              "(site, day, dim, value, visitors, visits, pageviews, bounced, duration, engaged, views, scroll_sum, scroll_n, events)";
+          int each = Sql.MAX_PARAMS / 14;
+          for (int i = 0; i < rows.size(); i += each) {
+            List<Map<String, Object>> piece = rows.subList(i, Math.min(rows.size(), i + each));
+            List<String> marks = new ArrayList<>();
+            List<Object> params = new ArrayList<>();
+            for (Map<String, Object> r : piece) {
+              marks.add("(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+              params.add(site);
+              params.add(r.get("day"));
+              params.add(r.get("dim"));
+              params.add(r.get("value"));
+              for (String k : IMPORT_METRICS) {
+                params.add(r.get(k));
+              }
+            }
+            d.run("INSERT INTO rl_rollups " + cols + " VALUES " + String.join(", ", marks), params);
+          }
+          return null;
+        });
+  }
+
+  /** Marks an import's days built, so every report reads them from now on. */
+  public void keepImport(String site, String id, long now) {
+    transaction(
+        store -> {
+          Db d = store.db;
+          d.run(
+              "DELETE FROM rl_rollup_days WHERE site = ? AND day IN (SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?)",
+              List.of(site, site, id));
+          d.run(
+              "INSERT INTO rl_rollup_days (site, day, start_at, end_at) SELECT site, day, start_at, end_at FROM rl_import_days WHERE site = ? AND import_id = ?",
+              List.of(site, id));
+          d.run(
+              "UPDATE rl_imports SET state = 'kept', kept_at = ? WHERE site = ? AND id = ?",
+              list(now, site, id));
+          return null;
+        });
+  }
+
+  /** Takes an import away, in review or kept: its rows, its built marks, its days, and itself. */
+  public void deleteImport(String site, String id) {
+    List<String> days = new ArrayList<>();
+    for (Map<String, Object> r :
+        db.all(
+            "SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?", List.of(site, id))) {
+      days.add(text(r.get("day")));
+    }
+    // The days stop counting as built first, so a stop part way never leaves a day marked built
+    // without its rows.
+    db.run(
+        "DELETE FROM rl_rollup_days WHERE site = ? AND day IN (SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?)",
+        List.of(site, site, id));
+    for (int i = 0; i < days.size(); i += 20) {
+      List<String> piece = days.subList(i, Math.min(days.size(), i + 20));
+      transaction(
+          store -> {
+            for (String day : piece) {
+              store.db.run("DELETE FROM rl_rollups WHERE site = ? AND day = ?", List.of(site, day));
+              store.db.run(
+                  "DELETE FROM rl_import_days WHERE site = ? AND day = ?", List.of(site, day));
+            }
+            return null;
+          });
+    }
+    db.run("DELETE FROM rl_imports WHERE site = ? AND id = ?", List.of(site, id));
+  }
+
+  /**
+   * An import's first and last day, how many days, and its visitors, visits, and pageviews, by
+   * month too: {@code {from, to, days, visitors, visits, pageviews, months}}.
+   */
+  public Map<String, Object> importTotals(String site, String id) {
+    List<Map<String, Object>> rows =
+        db.all(
+            "SELECT d.day AS day, r.visitors AS visitors, r.visits AS visits, r.pageviews AS pageviews\n"
+                + "       FROM rl_import_days d LEFT JOIN rl_rollups r ON r.site = d.site AND r.day = d.day AND r.dim = '' AND r.value = ''\n"
+                + "       WHERE d.site = ? AND d.import_id = ? ORDER BY d.day",
+            List.of(site, id));
+    List<String> keys = List.of("visitors", "visits", "pageviews");
+    Map<String, double[]> months = new LinkedHashMap<>();
+    double[] total = new double[3];
+    for (Map<String, Object> row : rows) {
+      String month = text(row.get("day")).substring(0, Math.min(7, text(row.get("day")).length()));
+      double[] m = months.computeIfAbsent(month, k -> new double[3]);
+      for (int k = 0; k < 3; k++) {
+        double n = dnum(row.get(keys.get(k)));
+        m[k] += n;
+        total[k] += n;
+      }
+    }
+    List<Object> byMonth = new ArrayList<>();
+    for (Map.Entry<String, double[]> e : months.entrySet()) {
+      byMonth.add(
+          Json.object(
+              "month", e.getKey(),
+              "visitors", whole(e.getValue()[0]),
+              "visits", whole(e.getValue()[1]),
+              "pageviews", whole(e.getValue()[2])));
+    }
+    return Json.object(
+        "from",
+        rows.isEmpty() ? "" : text(rows.get(0).get("day")),
+        "to",
+        rows.isEmpty() ? "" : text(rows.get(rows.size() - 1).get("day")),
+        "days",
+        (long) rows.size(),
+        "visitors",
+        whole(total[0]),
+        "visits",
+        whole(total[1]),
+        "pageviews",
+        whole(total[2]),
+        "months",
+        byMonth);
   }
 
   // Daily rollups
@@ -674,9 +910,13 @@ public final class SqlStore implements AutoCloseable {
 
   /** The days of a site already built. */
   public List<String> rollupDays(String site) {
+    // An imported day, kept or in review, is never built from visits, which would replace its
+    // totals.
     LinkedHashSet<String> days = new LinkedHashSet<>();
     for (Map<String, Object> r :
-        db.all("SELECT day FROM rl_rollup_days WHERE site = ?", List.of(site))) {
+        db.all(
+            "SELECT day FROM rl_rollup_days WHERE site = ? UNION SELECT day FROM rl_import_days WHERE site = ?",
+            List.of(site, site))) {
       days.add(text(r.get("day")));
     }
     return new ArrayList<>(days);
@@ -701,6 +941,10 @@ public final class SqlStore implements AutoCloseable {
       params.add(Js.num(range.get("to")));
       params.add(Js.num(range.get("from")));
     }
+    // Imported days have no visits to be built again from, so they stay; retention deletes them
+    // (dropBefore).
+    where += " AND day NOT IN (SELECT day FROM rl_import_days WHERE site = ?)";
+    params.add(site);
     List<String> days = new ArrayList<>();
     for (Map<String, Object> r : db.all("SELECT day FROM rl_rollup_days WHERE " + where, params)) {
       days.add(text(r.get("day")));
@@ -1912,8 +2156,34 @@ public final class SqlStore implements AutoCloseable {
                   "SELECT day FROM rl_rollups WHERE site = ? AND dim = 'event' AND value = ?\n"
                       + "         AND day IN (SELECT day FROM rl_rollups WHERE site = ? AND dim = 'event' AND value = ?)",
                   list(g.get("site"), before.get("name"), g.get("site"), g.get("name")));
+          Set<String> imported = new HashSet<>();
+          for (Map<String, Object> r :
+              d.all("SELECT day FROM rl_import_days WHERE site = ?", List.of(g.get("site")))) {
+            imported.add(text(r.get("day")));
+          }
           for (Map<String, Object> r : both) {
             String day = text(r.get("day"));
+            if (imported.contains(day)) {
+              // An imported day cannot be built again, so the old name's counts join the new
+              // name's.
+              Map<String, Object> old =
+                  first(
+                      d.all(
+                          "SELECT visitors, events FROM rl_rollups WHERE site = ? AND day = ? AND dim = 'event' AND value = ?",
+                          list(g.get("site"), day, before.get("name"))));
+              d.run(
+                  "UPDATE rl_rollups SET visitors = visitors + ?, events = events + ? WHERE site = ? AND day = ? AND dim = 'event' AND value = ?",
+                  list(
+                      num(at(old, "visitors")),
+                      num(at(old, "events")),
+                      g.get("site"),
+                      day,
+                      g.get("name")));
+              d.run(
+                  "DELETE FROM rl_rollups WHERE site = ? AND day = ? AND dim = 'event' AND value = ?",
+                  list(g.get("site"), day, before.get("name")));
+              continue;
+            }
             d.run(
                 "DELETE FROM rl_rollup_days WHERE site = ? AND day = ?",
                 List.of(g.get("site"), day));

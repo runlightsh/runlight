@@ -81,11 +81,11 @@ def test_a_prefix_keeps_a_second_set_of_tables_beside_the_first_in_one_database(
         assert made != []
         assert [name for name in made if not name.startswith("wp_rl_")] == [], "every name is under the prefix"
         assert other.tables() == [f"wp_rl_{table}" for table in TABLES]
-        assert [table for table in other.tables()[:15] if table not in made] == [], "the store's 15 tables, listed for removing them"
+        assert [table for table in other.tables()[:17] if table not in made] == [], "the store's 17 tables, listed for removing them"
 
         plain.migrate()
         plain_names = [name for name in _names(raw) if name.startswith(PREFIX)]
-        assert len([name for name in plain_names if name[len(PREFIX) :] in TABLES]) == 15
+        assert len([name for name in plain_names if name[len(PREFIX) :] in TABLES]) == 17
 
         def site(id: str) -> dict[str, Any]:
             return {"id": id, "name": id, "hostnames": [f"{id}.example"], "timezone": "UTC"}

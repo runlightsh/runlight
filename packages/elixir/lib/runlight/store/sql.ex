@@ -8,7 +8,7 @@ defmodule Runlight.Store.Sql do
   alias Runlight.Query
   alias Runlight.Sources
 
-  @schema_version 11
+  @schema_version 12
   def schema_version, do: @schema_version
 
   @doc "MySQL's text collation: UTF-8 compared and sorted by code point, case and trailing spaces included."
@@ -158,7 +158,21 @@ defmodule Runlight.Store.Sql do
             engaged BIGINT NOT NULL DEFAULT 0, views BIGINT NOT NULL DEFAULT 0, scroll_sum BIGINT NOT NULL DEFAULT 0, scroll_n BIGINT NOT NULL DEFAULT 0,
             events BIGINT NOT NULL DEFAULT 0,
             #{if my, do: "KEY rl_rollups_day (site, dim, day)", else: "PRIMARY KEY (site, dim, day, value)"})#{table}\
+      """,
+      # Version 12: daily totals imported from another service. An import stays in review until it is kept,
+      # its rows waiting in rl_rollups with no built mark; a day belongs to one import at most.
       """
+      CREATE TABLE IF NOT EXISTS rl_imports (
+            id #{key} PRIMARY KEY, site #{site} NOT NULL, source #{str.(32)} NOT NULL, state #{str.(16)} NOT NULL,
+            created_at BIGINT NOT NULL, kept_at BIGINT)#{table}\
+      """,
+      "CREATE INDEX IF NOT EXISTS rl_imports_site ON rl_imports (site, created_at)",
+      """
+      CREATE TABLE IF NOT EXISTS rl_import_days (
+            site #{site} NOT NULL, day #{str.(32)} NOT NULL, import_id #{key} NOT NULL, start_at BIGINT NOT NULL, end_at BIGINT NOT NULL,
+            PRIMARY KEY (site, day))#{table}\
+      """,
+      "CREATE INDEX IF NOT EXISTS rl_import_days_import ON rl_import_days (import_id)"
     ] ++
       if dialect == "sqlite",
         do: [

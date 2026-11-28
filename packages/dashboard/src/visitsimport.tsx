@@ -5,7 +5,8 @@ import { Secret } from "./secret.js";
 import { Callout } from "./callout.js";
 import { Icon } from "./icons.js";
 import { t } from "./i18n.js";
-import { parseCsv } from "./links.js";
+import { parseCsv } from "./csv.js";
+import { PlausibleVisits } from "./plausibleimport.js";
 import { CSV_BATCH, csvFormat, rowTime, type CsvFormat } from "../../sdk/src/importers/csvvisits.js";
 
 interface Website {
@@ -29,26 +30,26 @@ interface Progress {
 const idle: Progress = { running: false, done: 0, total: 0, pageviews: 0, events: 0, visits: 0, finished: false, stopped: false, error: "" };
 const bare = (host: string) => host.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
 
-/** Settings, Import, Visits: history from Umami's API or from a CSV file. */
+/** Settings, Import, Visits: history from Umami's API, a CSV file, or Plausible's daily totals. */
 export function ImportVisits({ site }: { site: Site }) {
-  const [from, setFrom] = useState<"umami" | "csv">("umami");
+  const [from, setFrom] = useState<"umami" | "csv" | "plausible">("umami");
   return (
     <div class="settings-group">
       <p class="settings-text">{t("visits.intro")}</p>
-      <Callout icon="chart" title={t("visits.onlyUmamiTitle")}>
-        {t("visits.onlyUmami")}
+      <Callout icon="chart" title={t("visits.whichTitle")}>
+        {t("visits.which")}
       </Callout>
       <div class="field-row">
         <span class="field-label">{t("visits.from")}</span>
         <div class="ops" role="radiogroup" aria-label={t("visits.from")}>
-          {(["umami", "csv"] as const).map((f) => (
+          {(["umami", "csv", "plausible"] as const).map((f) => (
             <button type="button" role="radio" aria-checked={from === f} class={from === f ? "op on" : "op"} onClick={() => setFrom(f)}>
-              {t(f === "umami" ? "visits.fromUmami" : "visits.fromCsv")}
+              {t(f === "umami" ? "visits.fromUmami" : f === "csv" ? "visits.fromCsv" : "visits.fromPlausible")}
             </button>
           ))}
         </div>
       </div>
-      {from === "umami" ? <UmamiVisits site={site} /> : <CsvVisits site={site} />}
+      {from === "umami" ? <UmamiVisits site={site} /> : from === "csv" ? <CsvVisits site={site} /> : <PlausibleVisits site={site} />}
     </div>
   );
 }

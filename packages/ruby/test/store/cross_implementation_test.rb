@@ -78,8 +78,8 @@ class StoreCrossImplementationTest < StoreTestCase
     store = StoreDatabases.closing(Stores.sqlite(copy))
     store.migrate
     assert_answers(store, "sqlite")
-    # Opening it changed nothing a reader would see: the schema is the same version.
-    assert_equal [{ "value" => "11" }], store.db.all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'")
+    # Opening it brought it up to the current version.
+    assert_equal [{ "value" => "12" }], store.db.all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'")
   end
 
   on_each "the_same_rows_in_postgres_and_mysql_answer_the_same", Databases.kinds - ["sqlite"] do |kind|

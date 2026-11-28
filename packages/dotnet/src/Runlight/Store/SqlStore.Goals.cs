@@ -339,8 +339,20 @@ public sealed partial class SqlStore
                     "SELECT day FROM rl_rollups WHERE site = ? AND dim = 'event' AND value = ? AND day IN (SELECT day FROM rl_rollups WHERE site = ? AND dim = 'event' AND value = ?)",
                     A(g.Get("site"), before.Get("name"), g.Get("site"), g.Get("name")),
                     cancellationToken).ConfigureAwait(false)).Select(r => Sql.S(r.Get("day"))).ToList();
+                var imported = new HashSet<string>((await db.AllAsync("SELECT day FROM rl_import_days WHERE site = ?", A(g.Get("site")), cancellationToken).ConfigureAwait(false)).Select(r => Sql.S(r.Get("day"))), StringComparer.Ordinal);
                 foreach (string day in both)
                 {
+                    if (imported.Contains(day))
+                    {
+                        // An imported day cannot be built again, so the old name's counts join the new name's.
+                        var old = await db.FirstAsync("SELECT visitors, events FROM rl_rollups WHERE site = ? AND day = ? AND dim = 'event' AND value = ?", A(g.Get("site"), day, before.Get("name")), cancellationToken).ConfigureAwait(false);
+                        await db.RunAsync(
+                            "UPDATE rl_rollups SET visitors = visitors + ?, events = events + ? WHERE site = ? AND day = ? AND dim = 'event' AND value = ?",
+                            A((long)Sql.Num(old?.Get("visitors")), (long)Sql.Num(old?.Get("events")), g.Get("site"), day, g.Get("name")),
+                            cancellationToken).ConfigureAwait(false);
+                        await db.RunAsync("DELETE FROM rl_rollups WHERE site = ? AND day = ? AND dim = 'event' AND value = ?", A(g.Get("site"), day, before.Get("name")), cancellationToken).ConfigureAwait(false);
+                        continue;
+                    }
                     await db.RunAsync("DELETE FROM rl_rollup_days WHERE site = ? AND day = ?", A(g.Get("site"), day), cancellationToken).ConfigureAwait(false);
                     await db.RunAsync("DELETE FROM rl_rollups WHERE site = ? AND day = ?", A(g.Get("site"), day), cancellationToken).ConfigureAwait(false);
                 }

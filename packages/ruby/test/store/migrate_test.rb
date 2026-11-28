@@ -72,8 +72,8 @@ class StoreMigrateTest < StoreTestCase
     store.migrate
     store.migrate
     SqlStore.new(store.db).migrate
-    assert_equal 15, tables(store.db)
-    assert_equal [{ "value" => "11" }], schema_version(store.db)
+    assert_equal 17, tables(store.db)
+    assert_equal [{ "value" => "12" }], schema_version(store.db)
   end
 
   on_each "an_upgrade_that_stopped_after_adding_a_column_but_before_recording_its_version_starts_the_next_time", Databases.kinds do |kind|
@@ -88,7 +88,7 @@ class StoreMigrateTest < StoreTestCase
     store.close
     following = again.call
     following.migrate
-    assert_equal [{ "value" => "11" }], schema_version(following.db)
+    assert_equal [{ "value" => "12" }], schema_version(following.db)
   end
 
   def test_a_request_takes_a_current_schema_on_trust_and_the_full_pass_adds_what_is_missing
@@ -133,7 +133,7 @@ class StoreMigrateTest < StoreTestCase
       assert status.success?, "#{out} #{err}"
       assert_equal "ok\n", out
     end
-    assert_equal 15, tables(store.db)
+    assert_equal 17, tables(store.db)
   end
 
   def test_the_tables_are_the_ones_the_type_script_sdk_makes_on_sqlite
@@ -174,7 +174,7 @@ class StoreMigrateTest < StoreTestCase
       end
     end
     expected = describe.call(theirs)
-    assert_equal 15, expected[0].map { |c| c["table_name"] || c["TABLE_NAME"] }.uniq.length
+    assert_equal 17, expected[0].map { |c| c["table_name"] || c["TABLE_NAME"] }.uniq.length
     assert_equal expected, describe.call(mine)
   end
 
@@ -255,7 +255,7 @@ class StoreMigrateTest < StoreTestCase
   end
 
   def test_the_schema_version_is_the_type_script_one
-    assert_equal 11, Runlight::Store::Sql::SCHEMA_VERSION
+    assert_equal 12, Runlight::Store::Sql::SCHEMA_VERSION
     assert_equal "utf8mb4_0900_bin", SqlStore::MYSQL_COLLATION
   end
 end

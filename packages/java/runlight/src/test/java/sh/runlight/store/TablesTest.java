@@ -139,8 +139,8 @@ class TablesTest {
     assertEquals(SqlStore.TABLES.stream().map(table -> "wp_rl_" + table).toList(), other.tables());
     assertEquals(
         List.of(),
-        other.tables().subList(0, 15).stream().filter(table -> !made.contains(table)).toList(),
-        "the store's 15 tables, listed for removing them");
+        other.tables().subList(0, 17).stream().filter(table -> !made.contains(table)).toList(),
+        "the store's 17 tables, listed for removing them");
 
     pair.plain().migrate();
     long plainTables =
@@ -148,7 +148,7 @@ class TablesTest {
             .filter(name -> name.startsWith(SqlStore.PREFIX))
             .filter(name -> SqlStore.TABLES.contains(name.substring(SqlStore.PREFIX.length())))
             .count();
-    assertEquals(15, plainTables);
+    assertEquals(17, plainTables);
     pair.plain().upsertSite(site("first"), 1);
     other.upsertSite(site("second"), 1);
     assertEquals(List.of("first"), ids(pair.plain().sites()));

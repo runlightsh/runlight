@@ -346,7 +346,7 @@ public sealed partial class SqlStore
         await TransactionAsync(
             async store =>
             {
-                foreach (string table in new[] { "rl_events", "rl_sessions", "rl_links", "rl_link_domains", "rl_shares", "rl_goals", "rl_funnels", "rl_reports", "rl_tokens", "rl_rollups", "rl_rollup_days", "rl_sites" })
+                foreach (string table in new[] { "rl_events", "rl_sessions", "rl_links", "rl_link_domains", "rl_shares", "rl_goals", "rl_funnels", "rl_reports", "rl_tokens", "rl_rollups", "rl_rollup_days", "rl_import_days", "rl_imports", "rl_sites" })
                 {
                     await store.Db.RunAsync("DELETE FROM " + table + " WHERE " + (table == "rl_sites" ? "id" : "site") + " = ?", A(id), cancellationToken).ConfigureAwait(false);
                 }
@@ -407,6 +407,21 @@ public sealed partial class SqlStore
         }
         // A day that lost any of its visits is built again later, from what is left.
         await ClearRollupsAsync(site, before: ts, cancellationToken: cancellationToken).ConfigureAwait(false);
+        // Imported days go as visits do, and an import left with none goes too.
+        foreach (var row in await Db.AllAsync("SELECT day, import_id FROM rl_import_days WHERE site = ? AND start_at < ?", A(site, ts), cancellationToken).ConfigureAwait(false))
+        {
+            string day = Sql.S(row.Get("day"));
+            await TransactionAsync(
+                async store =>
+                {
+                    foreach (string table in new[] { "rl_rollups", "rl_rollup_days", "rl_import_days" })
+                    {
+                        await store.Db.RunAsync("DELETE FROM " + table + " WHERE site = ? AND day = ?", A(site, day), cancellationToken).ConfigureAwait(false);
+                    }
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        await Db.RunAsync("DELETE FROM rl_imports WHERE site = ? AND id NOT IN (SELECT import_id FROM rl_import_days WHERE site = ?)", A(site, site), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Deletes a site's events from <paramref name="from"/> on whose visit no longer exists, a day at a time.</summary>
@@ -420,6 +435,155 @@ public sealed partial class SqlStore
                 A(site, at, at + piece),
                 cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    // Imported daily totals
+
+    public Task CreateImportAsync(JsObject row, CancellationToken cancellationToken = default) =>
+        Db.RunAsync(
+            "INSERT INTO rl_imports (id, site, source, state, created_at, kept_at) VALUES (?, ?, ?, ?, ?, ?)",
+            A(row.Get("id"), row.Get("site"), row.Get("source"), row.Get("state"), row.Get("createdAt"), row.Get("keptAt")),
+            cancellationToken);
+
+    /// <summary>A site's imports, newest first.</summary>
+    public async Task<List<JsObject>> ImportsAsync(string site, CancellationToken cancellationToken = default) =>
+        (await Db.AllAsync("SELECT * FROM rl_imports WHERE site = ? ORDER BY created_at DESC, id DESC", A(site), cancellationToken).ConfigureAwait(false)).Select(Sql.ImportRow).ToList();
+
+    public async Task<JsObject?> ImportByIdAsync(string site, string id, CancellationToken cancellationToken = default)
+    {
+        var row = await Db.FirstAsync("SELECT * FROM rl_imports WHERE site = ? AND id = ?", A(site, id), cancellationToken).ConfigureAwait(false);
+        return row == null ? null : Sql.ImportRow(row);
+    }
+
+    /// <summary>The days of a site marked built, from its visits or a kept import.</summary>
+    public async Task<HashSet<string>> BuiltDaysAsync(string site, CancellationToken cancellationToken = default) =>
+        new((await Db.AllAsync("SELECT day FROM rl_rollup_days WHERE site = ?", A(site), cancellationToken).ConfigureAwait(false)).Select(r => Sql.S(r.Get("day"))), StringComparer.Ordinal);
+
+    /// <summary>The days each import of a site holds, so a new one takes none of them.</summary>
+    public async Task<Dictionary<string, string>> ImportedDaysAsync(string site, CancellationToken cancellationToken = default)
+    {
+        var output = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var r in await Db.AllAsync("SELECT day, import_id FROM rl_import_days WHERE site = ?", A(site), cancellationToken).ConfigureAwait(false))
+        {
+            output[Sql.S(r.Get("day"))] = Sql.S(r.Get("import_id"));
+        }
+        return output;
+    }
+
+    private static readonly string[] ImportedKeys = ["visitors", "visits", "pageviews", "bounced", "duration", "engaged", "views", "scrollSum", "scrollN", "events"];
+
+    /// <summary>
+    /// Writes the days of an import, each whole: what the import had for a day before is replaced, so sending a
+    /// day again does no harm. The rows wait without a built mark until the import is kept. Each of
+    /// <paramref name="rows"/> is an ImportedRollup { day, dim, value, visitors, visits, pageviews, bounced,
+    /// duration, engaged, views, scrollSum, scrollN, events }.
+    /// </summary>
+    public Task PutImportDaysAsync(string site, string id, IReadOnlyList<(string Day, long Start, long End)> days, IReadOnlyList<JsObject> rows, CancellationToken cancellationToken = default) =>
+        TransactionAsync(
+            async store =>
+            {
+                var db = store.Db;
+                foreach (var d in days)
+                {
+                    await db.RunAsync("DELETE FROM rl_rollups WHERE site = ? AND day = ?", A(site, d.Day), cancellationToken).ConfigureAwait(false);
+                    await db.RunAsync("DELETE FROM rl_import_days WHERE site = ? AND day = ?", A(site, d.Day), cancellationToken).ConfigureAwait(false);
+                    await db.RunAsync("INSERT INTO rl_import_days (site, day, import_id, start_at, end_at) VALUES (?, ?, ?, ?, ?)", A(site, d.Day, id, d.Start, d.End), cancellationToken).ConfigureAwait(false);
+                }
+                const string cols = "(site, day, dim, value, visitors, visits, pageviews, bounced, duration, engaged, views, scroll_sum, scroll_n, events)";
+                int each = Sql.MaxParams / 14;
+                for (int i = 0; i < rows.Count; i += each)
+                {
+                    var piece = rows.Skip(i).Take(each).ToList();
+                    var parameters = new List<object?>();
+                    foreach (var r in piece)
+                    {
+                        parameters.Add(site);
+                        parameters.Add(r.Get("day"));
+                        parameters.Add(r.Get("dim"));
+                        parameters.Add(r.Get("value"));
+                        foreach (string k in ImportedKeys)
+                        {
+                            parameters.Add(r.Get(k));
+                        }
+                    }
+                    await db.RunAsync("INSERT INTO rl_rollups " + cols + " VALUES " + string.Join(", ", piece.Select(_ => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")), parameters, cancellationToken).ConfigureAwait(false);
+                }
+            },
+            cancellationToken);
+
+    /// <summary>Marks an import's days built, so every report reads them from now on.</summary>
+    public Task KeepImportAsync(string site, string id, long now, CancellationToken cancellationToken = default) =>
+        TransactionAsync(
+            async store =>
+            {
+                var db = store.Db;
+                await db.RunAsync("DELETE FROM rl_rollup_days WHERE site = ? AND day IN (SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?)", A(site, site, id), cancellationToken).ConfigureAwait(false);
+                await db.RunAsync("INSERT INTO rl_rollup_days (site, day, start_at, end_at) SELECT site, day, start_at, end_at FROM rl_import_days WHERE site = ? AND import_id = ?", A(site, id), cancellationToken).ConfigureAwait(false);
+                await db.RunAsync("UPDATE rl_imports SET state = 'kept', kept_at = ? WHERE site = ? AND id = ?", A(now, site, id), cancellationToken).ConfigureAwait(false);
+            },
+            cancellationToken);
+
+    /// <summary>Takes an import away, in review or kept: its rows, its built marks, its days, and itself.</summary>
+    public async Task DeleteImportAsync(string site, string id, CancellationToken cancellationToken = default)
+    {
+        var days = (await Db.AllAsync("SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?", A(site, id), cancellationToken).ConfigureAwait(false)).Select(r => Sql.S(r.Get("day"))).ToList();
+        // The days stop counting as built first, so a stop part way never leaves a day marked built without its rows.
+        await Db.RunAsync("DELETE FROM rl_rollup_days WHERE site = ? AND day IN (SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?)", A(site, site, id), cancellationToken).ConfigureAwait(false);
+        for (int i = 0; i < days.Count; i += 20)
+        {
+            var piece = days.Skip(i).Take(20).ToList();
+            await TransactionAsync(
+                async store =>
+                {
+                    foreach (string day in piece)
+                    {
+                        await store.Db.RunAsync("DELETE FROM rl_rollups WHERE site = ? AND day = ?", A(site, day), cancellationToken).ConfigureAwait(false);
+                        await store.Db.RunAsync("DELETE FROM rl_import_days WHERE site = ? AND day = ?", A(site, day), cancellationToken).ConfigureAwait(false);
+                    }
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        await Db.RunAsync("DELETE FROM rl_imports WHERE site = ? AND id = ?", A(site, id), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>An import's first and last day, how many days, and its visitors, visits, and pageviews, by month too.</summary>
+    /// <returns>{ from, to, days, visitors, visits, pageviews, months: [{ month, visitors, visits, pageviews }] }.</returns>
+    public async Task<JsObject> ImportTotalsAsync(string site, string id, CancellationToken cancellationToken = default)
+    {
+        var rows = await Db.AllAsync(
+            "SELECT d.day AS day, r.visitors AS visitors, r.visits AS visits, r.pageviews AS pageviews\n"
+                + "       FROM rl_import_days d LEFT JOIN rl_rollups r ON r.site = d.site AND r.day = d.day AND r.dim = '' AND r.value = ''\n"
+                + "       WHERE d.site = ? AND d.import_id = ? ORDER BY d.day",
+            A(site, id),
+            cancellationToken).ConfigureAwait(false);
+        string[] keys = ["visitors", "visits", "pageviews"];
+        var months = new List<JsObject>();
+        var total = new JsObject { ["visitors"] = 0d, ["visits"] = 0d, ["pageviews"] = 0d };
+        foreach (var row in rows)
+        {
+            string month = Sql.S(row.Get("day"))[..7];
+            var m = months.Count > 0 && months[^1].Str("month") == month ? months[^1] : null;
+            if (m == null)
+            {
+                m = new JsObject { ["month"] = month, ["visitors"] = 0d, ["visits"] = 0d, ["pageviews"] = 0d };
+                months.Add(m);
+            }
+            foreach (string k in keys)
+            {
+                m[k] = m.Num(k) + Sql.Num(row.Get(k));
+                total[k] = total.Num(k) + Sql.Num(row.Get(k));
+            }
+        }
+        return new JsObject
+        {
+            ["from"] = rows.Count > 0 ? Sql.S(rows[0].Get("day")) : "",
+            ["to"] = rows.Count > 0 ? Sql.S(rows[^1].Get("day")) : "",
+            ["days"] = (long)rows.Count,
+            ["visitors"] = total.Get("visitors"),
+            ["visits"] = total.Get("visits"),
+            ["pageviews"] = total.Get("pageviews"),
+            ["months"] = months.Cast<object?>().ToList(),
+        };
     }
 
     // Daily rollups
@@ -506,7 +670,8 @@ public sealed partial class SqlStore
     {
         var days = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var r in await Db.AllAsync("SELECT day FROM rl_rollup_days WHERE site = ?", A(site), cancellationToken).ConfigureAwait(false))
+        // An imported day, kept or in review, is never built from visits, which would replace its totals.
+        foreach (var r in await Db.AllAsync("SELECT day FROM rl_rollup_days WHERE site = ? UNION SELECT day FROM rl_import_days WHERE site = ?", A(site, site), cancellationToken).ConfigureAwait(false))
         {
             string day = Sql.S(r.Get("day"));
             if (seen.Add(day))
@@ -533,6 +698,9 @@ public sealed partial class SqlStore
             parameters.Add(to);
             parameters.Add(from);
         }
+        // Imported days have no visits to be built again from, so they stay; retention deletes them (DropBeforeAsync).
+        where += " AND day NOT IN (SELECT day FROM rl_import_days WHERE site = ?)";
+        parameters.Add(site);
         var days = (await Db.AllAsync("SELECT day FROM rl_rollup_days WHERE " + where, parameters, cancellationToken).ConfigureAwait(false)).Select(r => Sql.S(r.Get("day"))).ToList();
         // The days stop counting as built first, so if this stops part way, no day is left marked
         // built without its rows. Another process may build a day between the two deletes, so its

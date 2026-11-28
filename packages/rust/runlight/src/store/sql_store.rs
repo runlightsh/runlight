@@ -103,6 +103,17 @@ fn report_row(r: &Row) -> ReportRow {
     }
 }
 
+fn import_row(r: &Row) -> ImportRow {
+    ImportRow {
+        id: r.text("id"),
+        site: r.text("site"),
+        source: r.text("source"),
+        state: if r.text("state") == "kept" { "kept".into() } else { "review".into() },
+        created_at: r.int("created_at"),
+        kept_at: r.opt_int("kept_at"),
+    }
+}
+
 fn share_row(r: &Row) -> ShareRow {
     ShareRow { id: r.text("id"), site: r.text("site"), name: r.text_or("name", ""), created_at: r.int("created_at") }
 }
@@ -385,6 +396,8 @@ impl SqlStore {
                 "rl_tokens",
                 "rl_rollups",
                 "rl_rollup_days",
+                "rl_import_days",
+                "rl_imports",
                 "rl_sites",
             ] {
                 store
@@ -454,7 +467,27 @@ impl SqlStore {
             from = next(Some((f + piece).min(ts))).await?;
         }
         // A day that lost any of its visits is built again later, from what is left.
-        self.clear_rollups(site, Some(ts), None).await
+        self.clear_rollups(site, Some(ts), None).await?;
+        // Imported days go as visits do, and an import left with none goes too.
+        let old = self
+            .all("SELECT day, import_id FROM rl_import_days WHERE site = ? AND start_at < ?", params![site, ts])
+            .await?;
+        for day in old.iter().map(|r| r.text("day")) {
+            let s = site.to_string();
+            self.transaction(|store| async move {
+                for table in ["rl_rollups", "rl_rollup_days", "rl_import_days"] {
+                    store.run(&format!("DELETE FROM {table} WHERE site = ? AND day = ?"), params![&s, &day]).await?;
+                }
+                Ok(())
+            })
+            .await?;
+        }
+        self.run(
+            "DELETE FROM rl_imports WHERE site = ? AND id NOT IN (SELECT import_id FROM rl_import_days WHERE site = ?)",
+            params![site, site],
+        )
+        .await?;
+        Ok(())
     }
 
     /// Deletes a site's events from `from` on whose visit no longer exists, a day at a time.
@@ -474,6 +507,192 @@ impl SqlStore {
             at = self.oldest("rl_events", "ts", site, Some(a + piece)).await?;
         }
         Ok(())
+    }
+
+    // Imported daily totals
+
+    /// Records a new import.
+    pub async fn create_import(&self, row: &ImportRow) -> R<()> {
+        self.run(
+            "INSERT INTO rl_imports (id, site, source, state, created_at, kept_at) VALUES (?, ?, ?, ?, ?, ?)",
+            params![&row.id, &row.site, &row.source, &row.state, row.created_at, row.kept_at],
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// A site's imports, newest first.
+    pub async fn imports(&self, site: &str) -> R<Vec<ImportRow>> {
+        let rows = self
+            .all("SELECT * FROM rl_imports WHERE site = ? ORDER BY created_at DESC, id DESC", params![site])
+            .await?;
+        Ok(rows.iter().map(import_row).collect())
+    }
+
+    /// One of a site's imports.
+    pub async fn import_by_id(&self, site: &str, id: &str) -> R<Option<ImportRow>> {
+        Ok(self
+            .first("SELECT * FROM rl_imports WHERE site = ? AND id = ?", params![site, id])
+            .await?
+            .map(|r| import_row(&r)))
+    }
+
+    /// The days of a site marked built, from its visits or a kept import.
+    pub async fn built_days(&self, site: &str) -> R<HashSet<String>> {
+        Ok(self
+            .all("SELECT day FROM rl_rollup_days WHERE site = ?", params![site])
+            .await?
+            .iter()
+            .map(|r| r.text("day"))
+            .collect())
+    }
+
+    /// The days each import of a site holds, so a new one takes none of them.
+    pub async fn imported_days(&self, site: &str) -> R<HashMap<String, String>> {
+        Ok(self
+            .all("SELECT day, import_id FROM rl_import_days WHERE site = ?", params![site])
+            .await?
+            .iter()
+            .map(|r| (r.text("day"), r.text("import_id")))
+            .collect())
+    }
+
+    /// Writes the days of an import, each whole: what the import had for a day before is replaced, so sending a
+    /// day again does no harm. The rows wait without a built mark until the import is kept. `days` are
+    /// (day, start, end).
+    pub async fn put_import_days(
+        &self,
+        site: &str,
+        id: &str,
+        days: &[(String, i64, i64)],
+        rows: &[ImportedRollup],
+    ) -> R<()> {
+        let (site, id, days, rows) = (site.to_string(), id.to_string(), days.to_vec(), rows.to_vec());
+        self.transaction(|store| async move {
+            for (day, start, end) in &days {
+                store.run("DELETE FROM rl_rollups WHERE site = ? AND day = ?", params![&site, day]).await?;
+                store.run("DELETE FROM rl_import_days WHERE site = ? AND day = ?", params![&site, day]).await?;
+                store
+                    .run(
+                        "INSERT INTO rl_import_days (site, day, import_id, start_at, end_at) VALUES (?, ?, ?, ?, ?)",
+                        params![&site, day, &id, *start, *end],
+                    )
+                    .await?;
+            }
+            let cols = "(site, day, dim, value, visitors, visits, pageviews, bounced, duration, engaged, views, scroll_sum, scroll_n, events)";
+            for piece in rows.chunks(MAX_PARAMS / 14) {
+                let values = vec!["(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"; piece.len()].join(", ");
+                let p = piece
+                    .iter()
+                    .flat_map(|r| {
+                        params![
+                            &site,
+                            &r.day,
+                            &r.dim,
+                            &r.value,
+                            r.visitors,
+                            r.visits,
+                            r.pageviews,
+                            r.bounced,
+                            r.duration,
+                            r.engaged,
+                            r.views,
+                            r.scroll_sum,
+                            r.scroll_n,
+                            r.events
+                        ]
+                    })
+                    .collect();
+                store.run(&format!("INSERT INTO rl_rollups {cols} VALUES {values}"), p).await?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// Marks an import's days built, so every report reads them from now on.
+    pub async fn keep_import(&self, site: &str, id: &str, now: i64) -> R<()> {
+        let (site, id) = (site.to_string(), id.to_string());
+        self.transaction(|store| async move {
+            store
+                .run(
+                    "DELETE FROM rl_rollup_days WHERE site = ? AND day IN (SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?)",
+                    params![&site, &site, &id],
+                )
+                .await?;
+            store
+                .run(
+                    "INSERT INTO rl_rollup_days (site, day, start_at, end_at) SELECT site, day, start_at, end_at FROM rl_import_days WHERE site = ? AND import_id = ?",
+                    params![&site, &id],
+                )
+                .await?;
+            store
+                .run("UPDATE rl_imports SET state = 'kept', kept_at = ? WHERE site = ? AND id = ?", params![now, &site, &id])
+                .await?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Takes an import away, in review or kept: its rows, its built marks, its days, and itself.
+    pub async fn delete_import(&self, site: &str, id: &str) -> R<()> {
+        let days: Vec<String> = self
+            .all("SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?", params![site, id])
+            .await?
+            .iter()
+            .map(|r| r.text("day"))
+            .collect();
+        // The days stop counting as built first, so a stop part way never leaves a day marked built without its rows.
+        self.run(
+            "DELETE FROM rl_rollup_days WHERE site = ? AND day IN (SELECT day FROM rl_import_days WHERE site = ? AND import_id = ?)",
+            params![site, site, id],
+        )
+        .await?;
+        for piece in days.chunks(20) {
+            let (s, piece) = (site.to_string(), piece.to_vec());
+            self.transaction(|store| async move {
+                for day in &piece {
+                    store.run("DELETE FROM rl_rollups WHERE site = ? AND day = ?", params![&s, day]).await?;
+                    store.run("DELETE FROM rl_import_days WHERE site = ? AND day = ?", params![&s, day]).await?;
+                }
+                Ok(())
+            })
+            .await?;
+            pause().await;
+        }
+        self.run("DELETE FROM rl_imports WHERE site = ? AND id = ?", params![site, id]).await?;
+        Ok(())
+    }
+
+    /// An import's first and last day, how many days, and its visitors, visits, and pageviews, by month too.
+    pub async fn import_totals(&self, site: &str, id: &str) -> R<ImportTotals> {
+        let rows = self
+            .all(
+                "SELECT d.day AS day, r.visitors AS visitors, r.visits AS visits, r.pageviews AS pageviews
+       FROM rl_import_days d LEFT JOIN rl_rollups r ON r.site = d.site AND r.day = d.day AND r.dim = '' AND r.value = ''
+       WHERE d.site = ? AND d.import_id = ? ORDER BY d.day",
+                params![site, id],
+            )
+            .await?;
+        let mut out = ImportTotals::default();
+        for row in &rows {
+            let month = js::head16(&row.text("day"), 7);
+            if out.months.last().is_none_or(|m| m.month != month) {
+                out.months.push(ImportMonth { month, ..ImportMonth::default() });
+            }
+            let m = out.months.last_mut().expect("a month");
+            let (visitors, visits, pageviews) = (row.num("visitors"), row.num("visits"), row.num("pageviews"));
+            m.visitors += visitors;
+            m.visits += visits;
+            m.pageviews += pageviews;
+            out.visitors += visitors;
+            out.visits += visits;
+            out.pageviews += pageviews;
+        }
+        out.from = rows.first().map(|r| r.text("day")).unwrap_or_default();
+        out.to = rows.last().map(|r| r.text("day")).unwrap_or_default();
+        out.days = rows.len() as i64;
+        Ok(out)
     }
 
     // Daily rollups
@@ -574,8 +793,12 @@ impl SqlStore {
 
     /// The days of a site already built.
     pub async fn rollup_days(&self, site: &str) -> R<HashSet<String>> {
+        // An imported day, kept or in review, is never built from visits, which would replace its totals.
         Ok(self
-            .all("SELECT day FROM rl_rollup_days WHERE site = ?", params![site])
+            .all(
+                "SELECT day FROM rl_rollup_days WHERE site = ? UNION SELECT day FROM rl_import_days WHERE site = ?",
+                params![site, site],
+            )
             .await?
             .iter()
             .map(|r| r.text("day"))
@@ -595,6 +818,9 @@ impl SqlStore {
             p.push(Param::Int(to));
             p.push(Param::Int(from));
         }
+        // Imported days have no visits to be built again from, so they stay; retention deletes them (drop_before).
+        where_.push_str(" AND day NOT IN (SELECT day FROM rl_import_days WHERE site = ?)");
+        p.push(Param::from(site));
         let days: Vec<String> = self
             .all(&format!("SELECT day FROM rl_rollup_days WHERE {where_}"), p.clone())
             .await?
@@ -1611,7 +1837,36 @@ impl SqlStore {
                     params![&g.site, &before_name, &g.site, &g.name],
                 )
                 .await?;
+            let imported: HashSet<String> = store
+                .all("SELECT day FROM rl_import_days WHERE site = ?", params![&g.site])
+                .await?
+                .iter()
+                .map(|r| r.text("day"))
+                .collect();
             for day in both.iter().map(|r| r.text("day")) {
+                if imported.contains(&day) {
+                    // An imported day cannot be built again, so the old name's counts join the new name's.
+                    let old = store
+                        .first(
+                            "SELECT visitors, events FROM rl_rollups WHERE site = ? AND day = ? AND dim = 'event' AND value = ?",
+                            params![&g.site, &day, &before_name],
+                        )
+                        .await?;
+                    let (visitors, events) = old.map_or((0.0, 0.0), |r| (r.num("visitors"), r.num("events")));
+                    store
+                        .run(
+                            "UPDATE rl_rollups SET visitors = visitors + ?, events = events + ? WHERE site = ? AND day = ? AND dim = 'event' AND value = ?",
+                            params![visitors, events, &g.site, &day, &g.name],
+                        )
+                        .await?;
+                    store
+                        .run(
+                            "DELETE FROM rl_rollups WHERE site = ? AND day = ? AND dim = 'event' AND value = ?",
+                            params![&g.site, &day, &before_name],
+                        )
+                        .await?;
+                    continue;
+                }
                 store.run("DELETE FROM rl_rollup_days WHERE site = ? AND day = ?", params![&g.site, &day]).await?;
                 store.run("DELETE FROM rl_rollups WHERE site = ? AND day = ?", params![&g.site, &day]).await?;
             }

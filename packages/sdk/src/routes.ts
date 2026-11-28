@@ -22,6 +22,7 @@ import { installFetch, publicAddresses, publicFetch, resolvesPrivately } from ".
 import { BodyTooLong, readJsonCapped, readTextCapped } from "./body.js";
 import { ImportError, importStep } from "./importers/index.js";
 import { importCsvVisits, importUmamiVisits, umamiWebsites } from "./importers/visits.js";
+import { addImportRows, ImportRowsError, importSummary, startImport } from "./imports.js";
 import { LinkError } from "./links.js";
 import { lastPeriod } from "./reports.js";
 import { buckets, compareRange, isTimezone, localDate, localWeekdayHour, resolveRange, type CompareMode } from "./time.js";
@@ -1508,6 +1509,52 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
         return json(await importCsvVisits(runlight, site.id, body.rows, body.secret));
       } catch (error) {
         if (error instanceof ImportError) return refused(error, "import_failed");
+        throw error;
+      }
+    }
+
+    // Daily totals from another service: started, sent a few days at a time, reviewed, then kept or thrown
+    // away. A kept import can be taken back. The store must keep daily totals, which ClickHouse does not.
+    const importMatch = /^\/api\/imports(?:\/([a-f0-9]{24})(?:\/(rows|keep))?)?$/.exec(path);
+    if (importMatch) {
+      const [, id, action] = importMatch;
+      const allowed = !id ? ["GET", "POST"] : action ? ["POST"] : ["GET", "DELETE"];
+      if (!allowed.includes(request.method)) return coded("Method not allowed", "method_not_allowed", 405);
+      const access = await canRead(request);
+      if (access !== true) return denied(access);
+      await runlight.init();
+      const site = await querySite(url);
+      if (site instanceof Response) return site;
+      if (!runlight.store.keepsRollups) return coded("This store keeps no daily totals to import into", "imports_unsupported", 400);
+      try {
+        if (!id) {
+          if (request.method === "GET") {
+            const rows = await runlight.store.imports(site.id);
+            return json({ imports: await Promise.all(rows.map((row) => importSummary(runlight, row))) });
+          }
+          const body = await readJson(request);
+          if (body instanceof Response) return body;
+          return json({ import: await importSummary(runlight, await startImport(runlight, site.id, body.source)) }, 201);
+        }
+        const row = await runlight.store.importById(site.id, id);
+        if (!row) return coded("Unknown import", "unknown_import", 404);
+        if (action === "rows") {
+          const body = await readJson(request);
+          if (body instanceof Response) return body;
+          return json(await addImportRows(runlight, site.id, row, body.rows));
+        }
+        if (action === "keep") {
+          if (row.state === "review") await runlight.store.keepImport(site.id, row.id, runlight.now());
+          return json({ import: await importSummary(runlight, (await runlight.store.importById(site.id, id))!) });
+        }
+        if (request.method === "DELETE") {
+          await runlight.store.deleteImport(site.id, row.id);
+          return json({ ok: true });
+        }
+        const { months, ...totals } = await runlight.store.importTotals(site.id, row.id);
+        return json({ import: { id: row.id, source: row.source, state: row.state, createdAt: row.createdAt, keptAt: row.keptAt, ...totals }, months });
+      } catch (error) {
+        if (error instanceof ImportRowsError) return coded(error.message, error.code, error.code === "import_kept" ? 409 : 400, error.params);
         throw error;
       }
     }
