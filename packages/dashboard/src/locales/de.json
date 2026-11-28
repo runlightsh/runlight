@@ -1194,7 +1194,7 @@
   "data.signalsOn": "Besuche von Browsern, die nicht erfasst werden wollen, nicht zählen",
   "error.privacy_signals_bad": "Wähle an oder aus für Besucher, die nicht erfasst werden wollen.",
   "visits.whichTitle": "Besuche oder Tagessummen",
-  "visits.which": "Die API von Umami und eine CSV-Datei mit Seitenaufrufen liefern jeden Besuch mit Seite, Quelle, Ort und Gerät, und genau das speichert Runlight. Der Export von Plausible enthält stattdessen Tagessummen, die Runlight so übernimmt: Diagramme, Quellen, Seiten, Orte, Geräte und Ziele zeigen sie, während ein Filter oder die Live-Ansicht nur Besuche zählt. Fathom und Google Analytics lassen sich noch nicht importieren.",
+  "visits.which": "Die API von Umami und eine CSV-Datei mit Seitenaufrufen liefern jeden Besuch mit Seite, Quelle, Ort und Gerät, und genau das speichert Runlight. Der Export von Plausible enthält stattdessen Tagessummen, die Runlight so übernimmt: Diagramme, Quellen, Seiten, Orte, Geräte und die meisten Ziele zeigen sie, während ein Filter, die Live-Ansicht oder ein Ziel mit einem Seitenmuster wie /blog/* nur Besuche zählt. Fathom und Google Analytics lassen sich noch nicht importieren.",
   "visits.fromPlausible": "Plausible",
   "plausible.help": "Öffne in Plausible die Einstellungen der Website, dann Imports & Exports, und wähle Export data. Plausible schickt per E-Mail einen Link zu einer ZIP-Datei: Wähle sie hier aus oder die CSV-Dateien darin. Sie wird in diesem Browser gelesen, und nur die Tagessummen werden gesendet.",
   "plausible.choose": "Plausible-Export auswählen",

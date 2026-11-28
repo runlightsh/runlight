@@ -1194,7 +1194,7 @@
   "data.signalsOn": "Don't count visits from browsers that ask not to be tracked",
   "error.privacy_signals_bad": "Choose on or off for visitors who ask not to be tracked.",
   "visits.whichTitle": "Visits or daily totals",
-  "visits.which": "Umami's API and a CSV file of pageviews hand over every visit, with its page, source, place, and device, which is what Runlight keeps. Plausible's export holds daily totals instead, which Runlight keeps as they are: charts, sources, pages, places, devices, and goals show them, while a filter or the live view counts only visits. Fathom and Google Analytics cannot be imported yet.",
+  "visits.which": "Umami's API and a CSV file of pageviews hand over every visit, with its page, source, place, and device, which is what Runlight keeps. Plausible's export holds daily totals instead, which Runlight keeps as they are: charts, sources, pages, places, devices, and most goals show them, while a filter, the live view, or a goal on a page pattern such as /blog/* counts only visits. Fathom and Google Analytics cannot be imported yet.",
   "visits.fromPlausible": "Plausible",
   "plausible.help": "In Plausible, open the site's settings, then Imports & Exports, and choose Export data. Plausible emails a link to a ZIP file: choose it here, or the CSV files from inside it. It is read in this browser, and only the daily totals are sent.",
   "plausible.choose": "Choose Plausible export",

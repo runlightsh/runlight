@@ -1194,7 +1194,7 @@
   "data.signalsOn": "Não contar as visitas de navegadores que pedem para não ser rastreados",
   "error.privacy_signals_bad": "Escolhe ativado ou desativado para os visitantes que pedem para não ser rastreados.",
   "visits.whichTitle": "Visitas ou totais diários",
-  "visits.which": "A API do Umami e um ficheiro CSV de visualizações de página entregam cada visita, com a página, a fonte, a localização e o dispositivo, que é o que o Runlight guarda. A exportação do Plausible traz antes totais diários, que o Runlight guarda tal como estão: os gráficos, as fontes, as páginas, as localizações, os dispositivos e os objetivos mostram-nos, enquanto um filtro ou a vista em tempo real contam apenas visitas. Ainda não é possível importar do Fathom nem do Google Analytics.",
+  "visits.which": "A API do Umami e um ficheiro CSV de visualizações de página entregam cada visita, com a página, a fonte, a localização e o dispositivo, que é o que o Runlight guarda. A exportação do Plausible traz antes totais diários, que o Runlight guarda tal como estão: os gráficos, as fontes, as páginas, as localizações, os dispositivos e a maioria dos objetivos mostram-nos, enquanto um filtro, a vista em tempo real ou um objetivo com um padrão de página como /blog/* contam apenas visitas. Ainda não é possível importar do Fathom nem do Google Analytics.",
   "visits.fromPlausible": "Plausible",
   "plausible.help": "No Plausible, abre as definições do site, depois Imports & Exports, e escolhe Export data. O Plausible envia por email uma ligação para um ficheiro ZIP: escolhe-o aqui, ou os ficheiros CSV que estão lá dentro. É lido neste navegador, e só são enviados os totais diários.",
   "plausible.choose": "Escolher a exportação do Plausible",
