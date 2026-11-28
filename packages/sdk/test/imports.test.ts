@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { ROLLUP_STORES, cleanup, setup } from "./helpers.js";
+import { ROLLUP_STORES, STORES, cleanup, setup } from "./helpers.js";
 
 after(cleanup);
 
@@ -154,5 +154,20 @@ for (const kind of ROLLUP_STORES) {
       [third, "review", 1],
       [second, "kept", 1],
     ]);
+  });
+}
+
+if (STORES.includes("clickhouse")) {
+  test("clickhouse: imports are refused, since it keeps no daily totals to import into", async () => {
+    const t = setup("clickhouse", { site: { hostnames: ["example.com"], timezone: "UTC" } });
+    const { call } = api(t);
+    for (const [method, path, body] of [
+      ["GET", "/api/imports"],
+      ["POST", "/api/imports", { source: "plausible" }],
+      ["POST", "/api/imports/0123456789abcdef01234567/rows", { rows: [september[0]] }],
+    ] as const) {
+      const answer = await call(method, path, body);
+      assert.deepEqual([answer.status, answer.body.code], [400, "imports_unsupported"], `${method} ${path}`);
+    }
   });
 }
