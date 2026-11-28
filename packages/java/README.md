@@ -12,11 +12,11 @@ Add `sh.runlight:runlight` from Maven Central to your build, with the JDBC drive
 <dependency>
   <groupId>sh.runlight</groupId>
   <artifactId>runlight</artifactId>
-  <version>0.5.6</version>
+  <version>0.6.0</version>
 </dependency>
 ```
 
-In Gradle, that is `implementation("sh.runlight:runlight:0.5.6")`.
+In Gradle, that is `implementation("sh.runlight:runlight:0.6.0")`.
 
 Create one instance for your app.
 

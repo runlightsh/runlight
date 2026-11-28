@@ -1,6 +1,6 @@
 # Release Notes for Runlight
 
-## Unreleased
+## 0.6.0 - 2026-11-28
 
 ### Added
 - Import your visit history from Plausible. In the Runlight dashboard, under Settings, Import, Visits, choose the ZIP from Plausible's Export data. It is read in your browser, and nothing shows in your reports until you have reviewed it and kept it. A kept import can be rolled back with one click, and only days before your site's first visit in Runlight are taken, so nothing is counted twice.

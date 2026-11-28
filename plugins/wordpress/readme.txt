@@ -4,7 +4,7 @@ Tags: analytics, privacy, statistics, ai, cookieless
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 0.5.6
+Stable tag: 0.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -139,7 +139,7 @@ Sending to a Runlight you run elsewhere, the plugin talks to that Runlight alone
 
 == Changelog ==
 
-= Unreleased =
+= 0.6.0 =
 * Import your visit history from Plausible. On the Runlight page, under Settings, Import, Visits, choose the ZIP from Plausible's Export data. It is read in your browser, and nothing shows in your reports until you have reviewed it and kept it. A kept import can be rolled back with one click, and only days before your site's first visit in Runlight are taken, so nothing is counted twice.
 * A new setting under Settings, Data honours Global Privacy Control and Do Not Track, dropping every visit from a browser that sends either. It is off unless you turn it on, since Runlight keeps nothing that identifies anyone.
 * Campaigns has a button that builds a campaign link with its UTM source, medium, and campaign, ready to copy. The ones your site has seen are offered as you type, so each keeps one spelling.
