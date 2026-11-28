@@ -18,11 +18,17 @@ function table(lang: string): Record<string, string> {
 
 export const languages = (): string[] => ["en", ...Object.keys(LOCALES)];
 
+/**
+ * The tag a language's numbers, dates, and plurals are formatted with. Intl reads a bare "pt" as Brazil's
+ * Portuguese, and the dashboard's Portuguese is Portugal's.
+ */
+export const intlTag = (lang: string): string => (lang === "pt" ? "pt-PT" : lang);
+
 export function translator(lang: string) {
   const code = languages().includes(lang) ? lang : "en";
   const fill = (text: string, vars: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
   const t = (key: string, vars: Record<string, string | number> = {}) => fill(table(code)[key] ?? table("en")[key] ?? key, vars);
-  const rules = new Intl.PluralRules(code);
+  const rules = new Intl.PluralRules(intlTag(code));
   const tn = (key: string, n: number, vars: Record<string, string | number> = {}) => {
     const form = rules.select(n);
     const own = table(code)[`${key}_${form}`] ?? table(code)[`${key}_other`];
@@ -31,7 +37,7 @@ export function translator(lang: string) {
   // A message for a page: its own text escaped, then each {name} filled with HTML the caller made safe.
   const html = (key: string, vars: Record<string, string> = {}) =>
     t(key).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!).replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? vars[k]! : m));
-  return { t, tn, html, lang: code };
+  return { t, tn, html, lang: code, intl: intlTag(code) };
 }
 
 /** The first language a browser asks for that the dashboard speaks, else English. */

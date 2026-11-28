@@ -165,7 +165,7 @@ fn intl_edges() {
             "-0",
             "123\u{202f}456,8",
         ),
-        ("pt", "-\u{20ac}\u{a0}1.234.567,89", "KWD\u{a0}12.345,50", "-12%", "-0", "123.456,8"),
+        ("pt", "-1\u{a0}234\u{a0}567,89\u{a0}\u{20ac}", "12\u{a0}345,50\u{a0}KWD", "-12%", "-0", "123\u{a0}456,8"),
     ];
     for (lang, euros, dinars, pct, tiny, carry) in node {
         assert_eq!(intl::currency(lang, -1_234_567.891, "EUR", 2), euros, "{lang}");

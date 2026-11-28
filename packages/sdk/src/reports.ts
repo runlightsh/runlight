@@ -72,7 +72,7 @@ export async function buildReport(
   /** home is the install's address with its base path, where the email's logo is served. */
   links: { dashboard: string; unsubscribe: string; home: string },
 ): Promise<BuiltReport> {
-  const { t, tn, lang: code } = translator(lang);
+  const { t, tn, lang: code, intl } = translator(lang);
   const tz = site.timezone;
   const range = (from: string, to: string) => ({ site: site.id, from: startOf(from, tz), to: startOf(addDays(to, 1), tz), filters: [] });
   const query = range(period.fromDate, period.toDate);
@@ -89,17 +89,17 @@ export async function buildReport(
   const totals = await store.goalTotalsAll(query, goals);
   const goalRows = goals.map((g) => ({ goal: g, totals: totals.get(g.id)! }));
 
-  const number = new Intl.NumberFormat(code);
-  const percent = new Intl.NumberFormat(code, { style: "percent", maximumFractionDigits: 0 });
-  const decimal = new Intl.NumberFormat(code, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const number = new Intl.NumberFormat(intl);
+  const percent = new Intl.NumberFormat(intl, { style: "percent", maximumFractionDigits: 0 });
+  const decimal = new Intl.NumberFormat(intl, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const money = (n: number, currency: string) => {
     try {
-      return new Intl.NumberFormat(code, { style: "currency", currency, maximumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n);
+      return new Intl.NumberFormat(intl, { style: "currency", currency, maximumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n);
     } catch {
       return `${n} ${currency}`;
     }
   };
-  const day = (d: string, opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(code, { ...opts, timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
+  const day = (d: string, opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(intl, { ...opts, timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
   const monthName = (d: string) => day(d, { month: "long", year: "numeric" });
   // Each end formatted on its own, joined in the reader's language (never with a dash).
   const span = (from: string, to: string) => {
@@ -111,7 +111,7 @@ export async function buildReport(
   };
   const country = (code2: string) => {
     try {
-      return new Intl.DisplayNames(code, { type: "region" }).of(code2) ?? code2;
+      return new Intl.DisplayNames(intl, { type: "region" }).of(code2) ?? code2;
     } catch {
       return code2;
     }

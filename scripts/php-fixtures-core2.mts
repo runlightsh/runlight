@@ -6,6 +6,7 @@ import { emit } from "./fixture-out.mjs";
 import { runlight } from "../packages/sdk/src/index.js";
 import { sqlite } from "../packages/sdk/src/stores/sqlite.js";
 import { buildReport, lastPeriod } from "../packages/sdk/src/reports.js";
+import { intlTag } from "../packages/sdk/src/messages.js";
 import type { GoalRow } from "../packages/sdk/src/store.js";
 
 const dir = new URL("../packages/php/tests/fixtures/", import.meta.url);
@@ -25,26 +26,26 @@ const codes: string[] = ["", "gb", "T1", "A1", "XX", "ZZ", "EU", "UN", "QO", "00
 for (let a = 65; a <= 90; a++) for (let b = 65; b <= 90; b++) codes.push(String.fromCharCode(a, b));
 
 const intl = LANGS.map((code) => {
-  const day = (d: string, opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(code, { ...opts, timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
+  const day = (d: string, opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(intlTag(code), { ...opts, timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
   const region = (c: string) => {
     try {
-      return new Intl.DisplayNames(code, { type: "region" }).of(c) ?? c;
+      return new Intl.DisplayNames(intlTag(code), { type: "region" }).of(c) ?? c;
     } catch {
       return c;
     }
   };
   const currency = (n: number, c: string) => {
     try {
-      return new Intl.NumberFormat(code, { style: "currency", currency: c, maximumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n);
+      return new Intl.NumberFormat(intlTag(code), { style: "currency", currency: c, maximumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n);
     } catch {
       return `${n} ${c}`;
     }
   };
   return {
     lang: code,
-    number: numbers.map((n) => [n, new Intl.NumberFormat(code).format(n)]),
-    decimal: numbers.map((n) => [n, new Intl.NumberFormat(code, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n)]),
-    percent: ratios.map((n) => [n, new Intl.NumberFormat(code, { style: "percent", maximumFractionDigits: 0 }).format(n)]),
+    number: numbers.map((n) => [n, new Intl.NumberFormat(intlTag(code)).format(n)]),
+    decimal: numbers.map((n) => [n, new Intl.NumberFormat(intlTag(code), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n)]),
+    percent: ratios.map((n) => [n, new Intl.NumberFormat(intlTag(code), { style: "percent", maximumFractionDigits: 0 }).format(n)]),
     currency: money.map(([n, c]) => [n, c, currency(n, c)]),
     monthYear: days.filter((d) => d.endsWith("-01")).map((d) => [d, day(d, { month: "long", year: "numeric" })]),
     shortDay: days.map((d) => [d, day(d, { month: "short", day: "numeric" }), day(d, { month: "short", day: "numeric", year: "numeric" })]),

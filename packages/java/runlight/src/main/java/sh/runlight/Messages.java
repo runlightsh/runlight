@@ -144,8 +144,9 @@ public final class Messages {
    *
    * <ul>
    *   <li>en, de: one when i = 1 and v = 0
-   *   <li>es: one when n = 1; many when i is a non-zero multiple of a million and v = 0
-   *   <li>fr, pt: one when i is 0 or 1; many as in es
+   *   <li>es, pt (Portugal's): one when n = 1; many when i is a non-zero multiple of a million and
+   *       v = 0
+   *   <li>fr: one when i is 0 or 1; many as in es
    * </ul>
    */
   public static String plural(String lang, Number n) {
@@ -161,13 +162,13 @@ public final class Messages {
       case "en", "de" -> {
         return i.equals("1") && v == 0 ? "one" : "other";
       }
-      case "es" -> {
+      case "es", "pt" -> {
         if (i.equals("1") && v == 0) {
           return "one";
         }
         return million && v == 0 ? "many" : "other";
       }
-      case "fr", "pt" -> {
+      case "fr" -> {
         if (i.equals("0") || i.equals("1")) {
           return "one";
         }

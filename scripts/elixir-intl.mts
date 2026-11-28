@@ -6,6 +6,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { skipped } from "./node-data.mjs";
 import { languages } from "../packages/sdk/src/messages.ts";
 
+/** The tag Intl formats a language with: Intl reads a bare "pt" as Brazil's Portuguese, and the dashboard's is Portugal's. */
+const tag = (lang: string): string => (lang === "pt" ? "pt-PT" : lang);
 const out = new URL("../packages/elixir/priv/intl.json", import.meta.url);
 
 function affixes(text: string, number: string, what: string): { prefix: string; suffix: string } {
@@ -16,7 +18,7 @@ function affixes(text: string, number: string, what: string): { prefix: string; 
 
 /** A date's parts as a template, with the year and day as {y} and {d}. */
 function template(lang: string, date: Date, options: Intl.DateTimeFormatOptions): string {
-  return new Intl.DateTimeFormat(lang, { ...options, timeZone: "UTC" })
+  return new Intl.DateTimeFormat(tag(lang), { ...options, timeZone: "UTC" })
     .formatToParts(date)
     .map((p) => (p.type === "year" ? "{y}" : p.type === "day" ? "{d}" : p.value))
     .join("");
@@ -28,22 +30,22 @@ for (let n = 0; n < 1000; n++) regions.push(String(n).padStart(3, "0"));
 
 const data: Record<string, unknown> = { note: "Written by scripts/elixir-intl.mts from Node's Intl. Do not edit.", icu: process.versions.icu };
 for (const lang of languages()) {
-  const parts = new Intl.NumberFormat(lang).formatToParts(1234567.5);
+  const parts = new Intl.NumberFormat(tag(lang)).formatToParts(1234567.5);
   const group = parts.find((p) => p.type === "group")?.value ?? "";
   const decimal = parts.find((p) => p.type === "decimal")?.value ?? ".";
   // Whether four digits are grouped (CLDR's minimum grouping digits).
-  const groupsFour = new Intl.NumberFormat(lang).format(1234).length > 4;
-  const percent = affixes(new Intl.NumberFormat(lang, { style: "percent" }).format(0.5), "50", `${lang} percent`);
-  const number2 = new Intl.NumberFormat(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(1234567.5);
+  const groupsFour = new Intl.NumberFormat(tag(lang)).format(1234).length > 4;
+  const percent = affixes(new Intl.NumberFormat(tag(lang), { style: "percent" }).format(0.5), "50", `${lang} percent`);
+  const number2 = new Intl.NumberFormat(tag(lang), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(1234567.5);
   const currencies: Record<string, { prefix: string; suffix: string; digits: number }> = {};
   for (const code of Intl.supportedValuesOf("currency")) {
-    const format = new Intl.NumberFormat(lang, { style: "currency", currency: code, minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const digits = new Intl.NumberFormat(lang, { style: "currency", currency: code }).resolvedOptions().minimumFractionDigits ?? 2;
+    const format = new Intl.NumberFormat(tag(lang), { style: "currency", currency: code, minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const digits = new Intl.NumberFormat(tag(lang), { style: "currency", currency: code }).resolvedOptions().minimumFractionDigits ?? 2;
     currencies[code] = { ...affixes(format.format(1234567.5), number2, `${lang} ${code}`), digits };
   }
   // A code ICU has no symbol for is written as itself, in the same place: XYZ stands for any of them.
   const other = affixes(
-    new Intl.NumberFormat(lang, { style: "currency", currency: "XYZ", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(1234567.5),
+    new Intl.NumberFormat(tag(lang), { style: "currency", currency: "XYZ", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(1234567.5),
     number2,
     `${lang} XYZ`,
   );
@@ -51,7 +53,7 @@ for (const lang of languages()) {
     const date = new Date(Date.UTC(2026, m, 15));
     return [template(lang, date, { month: "long", year: "numeric" }), template(lang, date, { month: "short", day: "numeric" }), template(lang, date, { month: "short", day: "numeric", year: "numeric" })];
   });
-  const names = new Intl.DisplayNames(lang, { type: "region" });
+  const names = new Intl.DisplayNames(tag(lang), { type: "region" });
   const regionNames: Record<string, string> = {};
   for (const code of regions) {
     let name: string | undefined;

@@ -24,7 +24,7 @@ public final class Intl {
   private Intl() {}
 
   private static final Map<String, String> GROUP =
-      Map.of("en", ",", "de", ".", "es", ".", "fr", " ", "pt", ".");
+      Map.of("en", ",", "de", ".", "es", ".", "fr", " ", "pt", "\u00a0");
   private static final Map<String, String> DECIMAL =
       Map.of("en", ".", "de", ",", "es", ",", "fr", ",", "pt", ",");
   private static final Map<String, String> PERCENT =
@@ -126,7 +126,8 @@ public final class Intl {
 
   /**
    * { month: "long", year: "numeric" }, then { month: "short", day: "numeric" } without and with
-   * the year.
+   * the year. {n} is the month as two digits, which Portugal's Portuguese writes in place of its
+   * short name.
    */
   private static final Map<String, List<String>> DATE_PATTERNS =
       Map.of(
@@ -134,7 +135,7 @@ public final class Intl {
           "de", List.of("{M} {y}", "{d}. {m}", "{d}. {m} {y}"),
           "es", List.of("{M} de {y}", "{d} {m}", "{d} {m} {y}"),
           "fr", List.of("{M} {y}", "{d} {m}", "{d} {m} {y}"),
-          "pt", List.of("{M} de {y}", "{d} de {m}", "{d} de {m} de {y}"));
+          "pt", List.of("{M} de {y}", "{d}/{n}", "{d}/{n}/{y}"));
 
   private static final Pattern CODE = Pattern.compile("^[A-Za-z]{3}\\z");
   private static final Pattern REGION = Pattern.compile("^([A-Z]{2}|[0-9]{3})\\z");
@@ -183,8 +184,9 @@ public final class Intl {
     }
     Rounded r = rounded(n, minFraction, maxFraction);
     String whole = r.whole;
-    // Spanish groups only from five digits on (CLDR's minimum grouping digits of 2).
-    if (!(code.equals("es") && whole.length() < 5)) {
+    // Spanish and Portugal's Portuguese group only from five digits on (CLDR's minimum grouping
+    // digits of 2).
+    if (!((code.equals("es") || code.equals("pt")) && whole.length() < 5)) {
       whole = group(whole, GROUP.get(code));
     }
     return (r.negative ? "-" : "")
@@ -256,6 +258,7 @@ public final class Intl {
         .get(pattern)
         .replace("{M}", MONTHS.get(code).get(m - 1))
         .replace("{m}", SHORT_MONTHS.get(code).get(m - 1))
+        .replace("{n}", String.format("%02d", m))
         .replace("{d}", Integer.toString(d))
         .replace("{y}", Integer.toString(y));
   }

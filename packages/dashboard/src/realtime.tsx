@@ -2,7 +2,7 @@ import { Loading } from "./loading.js";
 import { useEffect, useState } from "preact/hooks";
 import { api, shared, type Realtime } from "./api.js";
 import { count, countryName, exact, flag } from "./format.js";
-import { currentLocale, rich, t, tn, type Key } from "./i18n.js";
+import { intlLocale, rich, t, tn, type Key } from "./i18n.js";
 import { Sheet } from "./links.js";
 import { label } from "./panel.js";
 import { Empty } from "./empty.js";
@@ -11,12 +11,12 @@ const REFRESH_MS = 10_000;
 
 function ago(ts: number): string {
   const seconds = Math.round((ts - Date.now()) / 1000);
-  const f = new Intl.RelativeTimeFormat(currentLocale(), { numeric: "auto", style: "short" });
+  const f = new Intl.RelativeTimeFormat(intlLocale(), { numeric: "auto", style: "short" });
   return Math.abs(seconds) < 60 ? f.format(Math.min(0, seconds), "second") : f.format(Math.round(seconds / 60), "minute");
 }
 
 function clock(ts: number): string {
-  return new Intl.DateTimeFormat(currentLocale(), { hour: "numeric", minute: "2-digit" }).format(ts);
+  return new Intl.DateTimeFormat(intlLocale(), { hour: "numeric", minute: "2-digit" }).format(ts);
 }
 
 /** Pageviews in each of the last 30 minutes, with the hovered minute named above. */
@@ -125,7 +125,7 @@ export function RealtimeModal({ site, initialData, onClose }: { site: string; in
           <>
             <p class="live-count">
               <span class={data.visitors > 0 ? "beat on" : "beat"} aria-hidden="true" />
-              {rich(new Intl.PluralRules(currentLocale()).select(data.visitors) === "one" ? "live.now_one" : "live.now_other", { n: <strong>{exact(data.visitors)}</strong> })}
+              {rich(new Intl.PluralRules(intlLocale()).select(data.visitors) === "one" ? "live.now_one" : "live.now_other", { n: <strong>{exact(data.visitors)}</strong> })}
               <span class="live-hint">{t("live.nowHint")}</span>
             </p>
             {data.visitors === 0 && data.recent.length === 0 && data.minutes.every((n) => n === 0) ? (

@@ -8,6 +8,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { skipped } from "./node-data.mjs";
 import { ENGLISH, LOCALES } from "../packages/sdk/src/generated/dashboard.ts";
 
+/** The tag Intl formats a language with: Intl reads a bare "pt" as Brazil's Portuguese, and the dashboard's is Portugal's. */
+const tag = (lang: string): string => (lang === "pt" ? "pt-PT" : lang);
 const file = new URL("../packages/rust/runlight/assets/intl.json", import.meta.url);
 const langs = Object.keys({ en: ENGLISH, ...LOCALES });
 const letters = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i));
@@ -20,7 +22,7 @@ for (const a of letters) for (const b of letters) for (const c of letters) curre
 
 /** A currency's amount as [before, after] the number, from how 1 is written with no decimals. */
 function sides(lang: string, code: string): [string, string] {
-  const text = new Intl.NumberFormat(lang, { style: "currency", currency: code, maximumFractionDigits: 0 }).format(1);
+  const text = new Intl.NumberFormat(tag(lang), { style: "currency", currency: code, maximumFractionDigits: 0 }).format(1);
   const at = text.indexOf("1");
   if (at < 0 || text.indexOf("1", at + 1) >= 0) throw new Error(`rust-intl: cannot split ${lang} ${code}: ${text}`);
   return [text.slice(0, at), text.slice(at + 1)];
@@ -33,7 +35,7 @@ const out: Record<string, unknown> = {
 const regions: Record<string, Record<string, string>> = {};
 const currencies: Record<string, unknown> = {};
 for (const lang of langs) {
-  const names = new Intl.DisplayNames(lang, { type: "region" });
+  const names = new Intl.DisplayNames(tag(lang), { type: "region" });
   const own: Record<string, string> = {};
   for (const code of regionCodes) {
     let name = code;
@@ -52,7 +54,7 @@ for (const lang of langs) {
   for (const code of currencyCodes) {
     const pair = sides(lang, code);
     if (pair[0] !== unknown[0]!.replace("{c}", code) || pair[1] !== unknown[1]!.replace("{c}", code)) symbols[code] = pair;
-    const places = new Intl.NumberFormat(lang, { style: "currency", currency: code }).resolvedOptions().minimumFractionDigits!;
+    const places = new Intl.NumberFormat(tag(lang), { style: "currency", currency: code }).resolvedOptions().minimumFractionDigits!;
     if (places !== 2) digits[code] = places;
   }
   currencies[lang] = { unknown, symbols, digits };

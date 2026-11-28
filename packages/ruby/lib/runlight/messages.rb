@@ -65,8 +65,8 @@ module Runlight
     # digits i and visible decimals v are read from that. Any other language answers "other".
     #
     # - en, de: one when i = 1 and v = 0
-    # - es: one when n = 1; many when i is a non-zero multiple of a million and v = 0
-    # - fr, pt: one when i is 0 or 1; many as in es
+    # - es, pt (Portugal's): one when n = 1; many when i is a non-zero multiple of a million and v = 0
+    # - fr: one when i is 0 or 1; many as in es
     def plural(lang, n)
       return "other" if n.is_a?(Float) && (n.nan? || n.infinite?)
 
@@ -76,11 +76,11 @@ module Runlight
       case lang
       when "en", "de"
         i == "1" && v.zero? ? "one" : "other"
-      when "es"
+      when "es", "pt"
         return "one" if i == "1" && v.zero?
 
         million && v.zero? ? "many" : "other"
-      when "fr", "pt"
+      when "fr"
         return "one" if %w[0 1].include?(i)
 
         million && v.zero? ? "many" : "other"

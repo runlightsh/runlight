@@ -9,7 +9,7 @@ import { ignoreHolds } from "./ignore.js";
 import { EmailReports, EmailService } from "./email.js";
 import { Funnels } from "./funnels.js";
 import { Goals } from "./goals.js";
-import { LANGUAGES, currentLocale, errorText, rich, t, type Key } from "./i18n.js";
+import { LANGUAGES, currentLocale, errorText, intlLocale, rich, t, type Key } from "./i18n.js";
 import { Icon } from "./icons.js";
 import { Chevron, useFlyout } from "./picker.js";
 import { ImportLinks } from "./importer.js";
@@ -91,7 +91,7 @@ function timezones(): string[] {
 
 function ago(ms: number): string {
   const seconds = Math.round((ms - Date.now()) / 1000);
-  const f = new Intl.RelativeTimeFormat(currentLocale(), { numeric: "auto" });
+  const f = new Intl.RelativeTimeFormat(intlLocale(), { numeric: "auto" });
   const abs = Math.abs(seconds);
   if (abs < 60) return f.format(seconds, "second");
   if (abs < 3600) return f.format(Math.round(seconds / 60), "minute");
@@ -367,7 +367,7 @@ function Data({ site, onSaved }: { site: Site; onSaved: (site: Site) => void }) 
   const cutoff = months === null || (kept !== null && months >= kept) ? null : (() => {
     const d = new Date();
     d.setMonth(d.getMonth() - months);
-    return d.toLocaleDateString(currentLocale(), { day: "numeric", month: "long", year: "numeric" });
+    return d.toLocaleDateString(intlLocale(), { day: "numeric", month: "long", year: "numeric" });
   })();
 
   const save = (e: Event) => {

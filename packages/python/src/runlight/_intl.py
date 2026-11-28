@@ -19,7 +19,7 @@ from typing import Any
 
 from . import _js
 
-_GROUP = {"en": ",", "de": ".", "es": ".", "fr": " ", "pt": "."}
+_GROUP = {"en": ",", "de": ".", "es": ".", "fr": " ", "pt": "\u00a0"}
 _DECIMAL = {"en": ".", "de": ",", "es": ",", "fr": ",", "pt": ","}
 _PERCENT = {"en": "{}%", "de": "{} %", "es": "{} %", "fr": "{} %", "pt": "{}%"}
 
@@ -42,13 +42,14 @@ _SHORT_MONTHS = {
     "fr": ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."],
     "pt": ["jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."],
 }
-# { month: "long", year: "numeric" }, then { month: "short", day: "numeric" } without and with the year.
+# { month: "long", year: "numeric" }, then { month: "short", day: "numeric" } without and with the year. {n} is the
+# month as two digits, which Portugal's Portuguese writes in place of its short name.
 _DATE_PATTERNS = {
     "en": ["{M} {y}", "{m} {d}", "{m} {d}, {y}"],
     "de": ["{M} {y}", "{d}. {m}", "{d}. {m} {y}"],
     "es": ["{M} de {y}", "{d} {m}", "{d} {m} {y}"],
     "fr": ["{M} {y}", "{d} {m}", "{d} {m} {y}"],
-    "pt": ["{M} de {y}", "{d} de {m}", "{d} de {m} de {y}"],
+    "pt": ["{M} de {y}", "{d}/{n}", "{d}/{n}/{y}"],
 }
 
 _THREES = re.compile(r"\B(?=(\d{3})+\Z)", re.ASCII)
@@ -72,8 +73,8 @@ def number(lang: str, n: int | float, min_fraction: int = 0, max_fraction: int =
     if isinstance(n, float) and math.isinf(n):
         return ("-" if n < 0 else "") + "∞"
     negative, whole, fraction = _rounded(n, min_fraction, max_fraction)
-    # Spanish groups only from five digits on (CLDR's minimum grouping digits of 2).
-    if not (lang == "es" and len(whole) < 5):
+    # Spanish and Portugal's Portuguese group only from five digits on (CLDR's minimum grouping digits of 2).
+    if not (lang in ("es", "pt") and len(whole) < 5):
         whole = _THREES.sub(_GROUP[lang], whole)
     return ("-" if negative else "") + whole + (_DECIMAL[lang] + fraction if fraction else "")
 
@@ -127,6 +128,7 @@ def _date(lang: str, date: str, pattern: int) -> str:
         _DATE_PATTERNS[lang][pattern]
         .replace("{M}", _MONTHS[lang][m - 1])
         .replace("{m}", _SHORT_MONTHS[lang][m - 1])
+        .replace("{n}", f"{m:02d}")
         .replace("{d}", str(d))
         .replace("{y}", str(y))
     )

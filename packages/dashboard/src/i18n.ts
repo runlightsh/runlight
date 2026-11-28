@@ -31,6 +31,14 @@ export function currentLocale(): string {
 }
 
 /**
+ * The tag numbers, dates, and plurals are formatted with. Intl reads a bare "pt" as Brazil's Portuguese, and the
+ * dashboard's Portuguese is Portugal's.
+ */
+export function intlLocale(): string {
+  return locale === "pt" ? "pt-PT" : locale;
+}
+
+/**
  * The language the dashboard's host is in, when it says: a CMS page that frames or links to the dashboard adds
  * ?lang= to the address, and a CMS that runs Runlight also names its own in data-lang, for an address without.
  */
@@ -92,7 +100,7 @@ export async function setLocale(code: string, remember = false): Promise<void> {
     messages = { ...en, ...((await response.json()) as Partial<Messages>) };
   }
   locale = code;
-  plurals = new Intl.PluralRules(code);
+  plurals = new Intl.PluralRules(intlLocale());
   document.documentElement.lang = code;
   if (remember) {
     try {

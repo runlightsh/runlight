@@ -8,7 +8,7 @@ import { emit } from "./fixture-out.mjs";
 import * as crypto from "../packages/sdk/src/accounts/crypto.ts";
 import { base32, otpauthUri, totp } from "../packages/sdk/src/accounts/auth.ts";
 import * as pages from "../packages/sdk/src/accounts/pages.ts";
-import { languages, translator } from "../packages/sdk/src/messages.ts";
+import { intlTag, languages, translator } from "../packages/sdk/src/messages.ts";
 import { journeys } from "../packages/sdk/src/journeys.ts";
 import { TOOLS, callTool, mcpResponse } from "../packages/sdk/src/mcp.ts";
 import { AssistantError, acknowledgement, chat, listModels } from "../packages/sdk/src/assistant.ts";
@@ -212,7 +212,7 @@ numbers.push(-1, -0, -2, -1000000, -1.5, "NaN", "Infinity", "-Infinity");
 const asNumber = (n: number | string) => (typeof n === "string" ? Number(n) : n);
 const plural: Record<string, string[]> = {};
 for (const lang of ["en", "de", "es", "fr", "pt"]) {
-  const rules = new Intl.PluralRules(lang);
+  const rules = new Intl.PluralRules(intlTag(lang));
   plural[lang] = numbers.map((n) => rules.select(asNumber(n)));
 }
 const englishKeys = Object.keys(JSON.parse((await import("../packages/sdk/src/generated/dashboard.ts")).ENGLISH) as Record<string, string>);

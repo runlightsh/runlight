@@ -1,9 +1,9 @@
-import { currentLocale } from "./i18n.js";
+import { intlLocale } from "./i18n.js";
 
 const cache = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat | Intl.DisplayNames | null>();
 
 function cached<T extends Intl.NumberFormat | Intl.DateTimeFormat | Intl.DisplayNames | null>(key: string, make: () => T): T {
-  const full = `${currentLocale()}|${key}`;
+  const full = `${intlLocale()}|${key}`;
   if (!cache.has(full)) {
     try {
       cache.set(full, make());
@@ -14,8 +14,8 @@ function cached<T extends Intl.NumberFormat | Intl.DateTimeFormat | Intl.Display
   return cache.get(full) as T;
 }
 
-const numbers = (key: string, options: Intl.NumberFormatOptions) => cached(key, () => new Intl.NumberFormat(currentLocale(), options));
-const dates = (key: string, options: Intl.DateTimeFormatOptions) => cached(key, () => new Intl.DateTimeFormat(currentLocale(), options));
+const numbers = (key: string, options: Intl.NumberFormatOptions) => cached(key, () => new Intl.NumberFormat(intlLocale(), options));
+const dates = (key: string, options: Intl.DateTimeFormatOptions) => cached(key, () => new Intl.DateTimeFormat(intlLocale(), options));
 
 /**
  * A path as people write it: recorded paths are percent-encoded, as browsers send them, so /café is
@@ -65,7 +65,7 @@ export function change(now: number, before: number | undefined): number | null {
 
 export function countryName(code: string): string {
   try {
-    return cached("regions", () => new Intl.DisplayNames([currentLocale()], { type: "region" }))?.of(code) ?? code;
+    return cached("regions", () => new Intl.DisplayNames([intlLocale()], { type: "region" }))?.of(code) ?? code;
   } catch {
     return code;
   }

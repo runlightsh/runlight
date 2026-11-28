@@ -16,7 +16,7 @@ namespace Runlight;
  */
 final class Intl
 {
-    private const GROUP = ['en' => ',', 'de' => '.', 'es' => '.', 'fr' => "\u{202F}", 'pt' => '.'];
+    private const GROUP = ['en' => ',', 'de' => '.', 'es' => '.', 'fr' => "\u{202F}", 'pt' => "\u{A0}"];
     private const DECIMAL = ['en' => '.', 'de' => ',', 'es' => ',', 'fr' => ',', 'pt' => ','];
     private const PERCENT = ['en' => '%s%%', 'de' => "%s\u{A0}%%", 'es' => "%s\u{A0}%%", 'fr' => "%s\u{A0}%%", 'pt' => '%s%%'];
 
@@ -34,18 +34,27 @@ final class Intl
         'fr' => ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'],
         'pt' => ['jan.', 'fev.', 'mar.', 'abr.', 'mai.', 'jun.', 'jul.', 'ago.', 'set.', 'out.', 'nov.', 'dez.'],
     ];
-    /** { month: "long", year: "numeric" }, then { month: "short", day: "numeric" } without and with the year. */
+    /**
+     * { month: "long", year: "numeric" }, then { month: "short", day: "numeric" } without and with the year. {n} is
+     * the month as two digits, which Portugal's Portuguese writes in place of its short name.
+     */
     private const DATE_PATTERNS = [
         'en' => ['{M} {y}', '{m} {d}', '{m} {d}, {y}'],
         'de' => ['{M} {y}', '{d}. {m}', '{d}. {m} {y}'],
         'es' => ['{M} de {y}', '{d} {m}', '{d} {m} {y}'],
         'fr' => ['{M} {y}', '{d} {m}', '{d} {m} {y}'],
-        'pt' => ['{M} de {y}', '{d} de {m}', '{d} de {m} de {y}'],
+        'pt' => ['{M} de {y}', '{d}/{n}', '{d}/{n}/{y}'],
     ];
 
     private static function lang(string $lang): string
     {
         return isset(self::GROUP[$lang]) ? $lang : 'en';
+    }
+
+    /** The ICU locale a language is formatted in: a bare "pt" is Brazil's Portuguese, and the dashboard's is Portugal's. */
+    private static function locale(string $lang): string
+    {
+        return $lang === 'pt' ? 'pt_PT' : $lang;
     }
 
     /** new Intl.NumberFormat(lang, { minimumFractionDigits, maximumFractionDigits }).format(n); the defaults are 0 and 3. */
@@ -59,8 +68,8 @@ final class Intl
             return ($n < 0 ? '-' : '') . '∞';
         }
         [$negative, $whole, $fraction] = self::rounded($n, $minFraction, $maxFraction);
-        // Spanish groups only from five digits on (CLDR's minimum grouping digits of 2).
-        if (!($lang === 'es' && strlen($whole) < 5)) {
+        // Spanish and Portugal's Portuguese group only from five digits on (CLDR's minimum grouping digits of 2).
+        if (!(($lang === 'es' || $lang === 'pt') && strlen($whole) < 5)) {
             $whole = (string) preg_replace('/\B(?=(\d{3})+$)/', self::GROUP[$lang], $whole);
         }
         return ($negative ? '-' : '') . $whole . ($fraction !== '' ? self::DECIMAL[$lang] . $fraction : '');
@@ -85,19 +94,23 @@ final class Intl
         }
         $code = strtoupper($currency);
         if (class_exists(\NumberFormatter::class)) {
-            $format = new \NumberFormatter($lang, \NumberFormatter::CURRENCY);
+            $format = new \NumberFormatter(self::locale($lang), \NumberFormatter::CURRENCY);
             $format->setAttribute(\NumberFormatter::MAX_FRACTION_DIGITS, $maxFraction);
             if ($maxFraction < 2) {
                 $format->setAttribute(\NumberFormatter::MIN_FRACTION_DIGITS, $maxFraction);
             }
             $text = $format->formatCurrency((float) $n, $code);
             if (is_string($text)) {
-                // ICU's currency format groups four digits in Spanish, where Node's leaves them alone.
-                return $lang === 'es' ? (string) preg_replace('/(?<![\d.])(\d)\.(\d{3})(?![\d.])/', '$1$2', $text) : $text;
+                // ICU's currency format can group four digits in Spanish and Portugal's Portuguese, where Node's leaves them alone.
+                return match ($lang) {
+                    'es' => (string) preg_replace('/(?<![\d.])(\d)\.(\d{3})(?![\d.])/', '$1$2', $text),
+                    'pt' => (string) preg_replace('/(?<!\d)(?<!\d[\x{A0}\x{202F}])(\d)[\x{A0}\x{202F}](\d{3})(?!\d|[\x{A0}\x{202F}]\d)/u', '$1$2', $text),
+                    default => $text,
+                };
             }
         }
         $amount = self::number($lang, $n, min(2, $maxFraction), $maxFraction);
-        return $lang === 'en' || $lang === 'pt' ? "$code\u{A0}$amount" : "$amount\u{A0}$code";
+        return $lang === 'en' ? "$code\u{A0}$amount" : "$amount\u{A0}$code";
     }
 
     /** A date, YYYY-MM-DD, as { month: "long", year: "numeric" } writes it. */
@@ -119,6 +132,7 @@ final class Intl
         return strtr(self::DATE_PATTERNS[$lang][$pattern], [
             '{M}' => self::MONTHS[$lang][$m - 1],
             '{m}' => self::SHORT_MONTHS[$lang][$m - 1],
+            '{n}' => sprintf('%02d', $m),
             '{d}' => (string) $d,
             '{y}' => (string) $y,
         ]);
@@ -133,7 +147,7 @@ final class Intl
         if (!preg_match('/^([A-Z]{2}|\d{3})$/D', $code) || !class_exists(\Locale::class)) {
             return $code;
         }
-        $name = \Locale::getDisplayRegion("-$code", self::lang($lang));
+        $name = \Locale::getDisplayRegion("-$code", self::locale(self::lang($lang)));
         return is_string($name) && $name !== '' ? $name : $code;
     }
 

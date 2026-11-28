@@ -18,7 +18,7 @@ namespace Runlight;
 /// </remarks>
 public static class Intl
 {
-    private static readonly Dictionary<string, string> Group = new(StringComparer.Ordinal) { ["en"] = ",", ["de"] = ".", ["es"] = ".", ["fr"] = ((char)0x202F).ToString(), ["pt"] = "." };
+    private static readonly Dictionary<string, string> Group = new(StringComparer.Ordinal) { ["en"] = ",", ["de"] = ".", ["es"] = ".", ["fr"] = ((char)0x202F).ToString(), ["pt"] = ((char)0xA0).ToString() };
     private static readonly Dictionary<string, string> DecimalMark = new(StringComparer.Ordinal) { ["en"] = ".", ["de"] = ",", ["es"] = ",", ["fr"] = ",", ["pt"] = "," };
     private static readonly string Nbsp = ((char)0xA0).ToString();
 
@@ -40,14 +40,17 @@ public static class Intl
         ["pt"] = ["jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."],
     };
 
-    /// <summary>{ month: "long", year: "numeric" }, then { month: "short", day: "numeric" } without and with the year.</summary>
+    /// <summary>
+    /// { month: "long", year: "numeric" }, then { month: "short", day: "numeric" } without and with the year. {n} is
+    /// the month as two digits, which Portugal's Portuguese writes in place of its short name.
+    /// </summary>
     private static readonly Dictionary<string, string[]> DatePatterns = new(StringComparer.Ordinal)
     {
         ["en"] = ["{M} {y}", "{m} {d}", "{m} {d}, {y}"],
         ["de"] = ["{M} {y}", "{d}. {m}", "{d}. {m} {y}"],
         ["es"] = ["{M} de {y}", "{d} {m}", "{d} {m} {y}"],
         ["fr"] = ["{M} {y}", "{d} {m}", "{d} {m} {y}"],
-        ["pt"] = ["{M} de {y}", "{d} de {m}", "{d} de {m} de {y}"],
+        ["pt"] = ["{M} de {y}", "{d}/{n}", "{d}/{n}/{y}"],
     };
 
     private static readonly Regex Grouping = new("\\B(?=([0-9]{3})+\\z)", RegexOptions.CultureInvariant);
@@ -73,8 +76,8 @@ public static class Intl
             return (n < 0 ? "-" : "") + "∞";
         }
         var (negative, whole, fraction) = Rounded(n, minFraction, maxFraction);
-        // Spanish groups only from five digits on (CLDR's minimum grouping digits of 2).
-        if (!(lang == "es" && whole.Length < 5))
+        // Spanish and Portugal's Portuguese group only from five digits on (CLDR's minimum grouping digits of 2).
+        if (!(lang is "es" or "pt" && whole.Length < 5))
         {
             whole = Grouping.Replace(whole, Group[lang]);
         }
@@ -113,10 +116,6 @@ public static class Intl
             bool spaced = !IsSymbol(symbol, symbol.Length - 1);
             return sign + symbol + (spaced ? Nbsp : "") + amount;
         }
-        if (lang == "pt")
-        {
-            return sign + symbol + Nbsp + amount;
-        }
         return sign + amount + Nbsp + symbol;
     }
 
@@ -152,6 +151,7 @@ public static class Intl
         return DatePatterns[lang][pattern]
             .Replace("{M}", Months[lang][m - 1], StringComparison.Ordinal)
             .Replace("{m}", ShortMonths[lang][m - 1], StringComparison.Ordinal)
+            .Replace("{n}", m.ToString("00", CultureInfo.InvariantCulture), StringComparison.Ordinal)
             .Replace("{d}", d.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
             .Replace("{y}", y.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
     }

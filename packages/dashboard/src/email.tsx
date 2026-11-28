@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { api, type MailState, type Report, type Site } from "./api.js";
-import { LANGUAGES, currentLocale, t, type Key } from "./i18n.js";
+import { LANGUAGES, currentLocale, intlLocale, t, type Key } from "./i18n.js";
 import { Secret } from "./secret.js";
 import { Callout } from "./callout.js";
 import { Icon } from "./icons.js";
@@ -228,7 +228,7 @@ function MailService({ site, admin }: { site: Site; admin: boolean }) {
 
 function ago(ms: number | null): string {
   if (!ms) return t("reports.never");
-  return new Intl.DateTimeFormat(currentLocale(), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(ms);
+  return new Intl.DateTimeFormat(intlLocale(), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(ms);
 }
 
 /** Settings, Email service: how reports and invites are sent, set up once for every site. */

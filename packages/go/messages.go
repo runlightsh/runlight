@@ -98,14 +98,14 @@ func PluralForm(lang string, n float64) string {
 		if i == 1 && v == 0 {
 			return "one"
 		}
-	case "es":
+	case "es", "pt":
 		if i == 1 && v == 0 {
 			return "one"
 		}
 		if million {
 			return "many"
 		}
-	case "fr", "pt":
+	case "fr":
 		if i == 0 || i == 1 {
 			return "one"
 		}

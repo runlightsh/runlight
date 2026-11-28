@@ -126,8 +126,8 @@ impl Translator {
 /// "other".
 ///
 /// - en, de: one when i = 1 and v = 0
-/// - es: one when n = 1; many when i is a non-zero multiple of a million and v = 0
-/// - fr, pt: one when i is 0 or 1; many as in es
+/// - es, pt (Portugal's): one when n = 1; many when i is a non-zero multiple of a million and v = 0
+/// - fr: one when i is 0 or 1; many as in es
 pub fn plural(lang: &str, n: f64) -> &'static str {
     if !n.is_finite() {
         return "other";
@@ -143,7 +143,7 @@ pub fn plural(lang: &str, n: f64) -> &'static str {
                 "other"
             }
         }
-        "es" => {
+        "es" | "pt" => {
             if i == "1" && v == 0 {
                 "one"
             } else if million && v == 0 {
@@ -152,7 +152,7 @@ pub fn plural(lang: &str, n: f64) -> &'static str {
                 "other"
             }
         }
-        "fr" | "pt" => {
+        "fr" => {
             if i == "0" || i == "1" {
                 "one"
             } else if million && v == 0 {

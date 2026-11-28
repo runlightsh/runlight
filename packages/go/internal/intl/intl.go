@@ -38,7 +38,7 @@ func load() {
 }
 
 var (
-	group   = map[string]string{"en": ",", "de": ".", "es": ".", "fr": " ", "pt": "."}
+	group   = map[string]string{"en": ",", "de": ".", "es": ".", "fr": " ", "pt": "\u00a0"}
 	decimal = map[string]string{"en": ".", "de": ",", "es": ",", "fr": ",", "pt": ","}
 	percent = map[string][2]string{"en": {"", "%"}, "de": {"", " %"}, "es": {"", " %"}, "fr": {"", " %"}, "pt": {"", "%"}}
 	months  = map[string][]string{
@@ -56,12 +56,13 @@ var (
 		"pt": {"jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."},
 	}
 	// datePatterns are { month: "long", year: "numeric" }, then { month: "short", day: "numeric" } without and with the year.
+	// {n} is the month as two digits, which Portugal's Portuguese writes in place of its short name.
 	datePatterns = map[string][3]string{
 		"en": {"{M} {y}", "{m} {d}", "{m} {d}, {y}"},
 		"de": {"{M} {y}", "{d}. {m}", "{d}. {m} {y}"},
 		"es": {"{M} de {y}", "{d} {m}", "{d} {m} {y}"},
 		"fr": {"{M} {y}", "{d} {m}", "{d} {m} {y}"},
-		"pt": {"{M} de {y}", "{d} de {m}", "{d} de {m} de {y}"},
+		"pt": {"{M} de {y}", "{d}/{n}", "{d}/{n}/{y}"},
 	}
 )
 
@@ -85,8 +86,8 @@ func Number(lang string, n float64, minFraction, maxFraction int) string {
 		return "∞"
 	}
 	negative, whole, fraction := rounded(n, minFraction, maxFraction)
-	// Spanish groups only from five digits on (CLDR's minimum grouping digits of 2).
-	if !(lang == "es" && len(whole) < 5) {
+	// Spanish and Portugal's Portuguese group only from five digits on (CLDR's minimum grouping digits of 2).
+	if !((lang == "es" || lang == "pt") && len(whole) < 5) {
 		var b strings.Builder
 		for i, c := range whole {
 			if i > 0 && (len(whole)-i)%3 == 0 {
@@ -125,7 +126,7 @@ func Currency(lang string, n float64, currency string, maxFraction int, fallback
 	code := strings.ToUpper(currency)
 	loaded.Do(load)
 	before, after, digits := "", " "+code, 2
-	if lang == "en" || lang == "pt" {
+	if lang == "en" {
 		before, after = code+" ", ""
 	}
 	if f, ok := table.Currencies[lang][code]; ok && len(f) == 3 {
@@ -155,7 +156,7 @@ func formatDate(lang, date string, pattern int) string {
 	y, _ := strconv.Atoi(parts[0])
 	m, _ := strconv.Atoi(parts[1])
 	d, _ := strconv.Atoi(parts[2])
-	return strings.NewReplacer("{M}", months[lang][m-1], "{m}", shortMonths[lang][m-1], "{d}", strconv.Itoa(d), "{y}", strconv.Itoa(y)).Replace(datePatterns[lang][pattern])
+	return strings.NewReplacer("{M}", months[lang][m-1], "{m}", shortMonths[lang][m-1], "{n}", strconv.Itoa(m/10)+strconv.Itoa(m%10), "{d}", strconv.Itoa(d), "{y}", strconv.Itoa(y)).Replace(datePatterns[lang][pattern])
 }
 
 var regionCode = regexp.MustCompile(`^([A-Z]{2}|\d{3})$`)

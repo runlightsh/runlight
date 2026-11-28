@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { api, type ImportSummary, type Site } from "./api.js";
 import { count } from "./format.js";
 import { Icon } from "./icons.js";
-import { currentLocale, t } from "./i18n.js";
+import { intlLocale, t } from "./i18n.js";
 import { dayBatches, readPlausible, type PlausibleExport } from "./plausible.js";
 import { unzipText } from "./unzip.js";
 
-const month = (key: string) => new Date(`${key}-01T12:00:00Z`).toLocaleDateString(currentLocale(), { month: "short", year: "numeric", timeZone: "UTC" });
-const day = (key: string) => new Date(`${key}T12:00:00Z`).toLocaleDateString(currentLocale(), { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+const month = (key: string) => new Date(`${key}-01T12:00:00Z`).toLocaleDateString(intlLocale(), { month: "short", year: "numeric", timeZone: "UTC" });
+const day = (key: string) => new Date(`${key}T12:00:00Z`).toLocaleDateString(intlLocale(), { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
 /**
  * Settings, Import, Visits, from Plausible: its export's daily totals, uploaded for review, then kept or

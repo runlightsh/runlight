@@ -4802,889 +4802,889 @@
   }
  },
  "pt": {
-  "group": ".",
+  "group": " ",
   "decimal": ",",
-  "groupsFour": true,
+  "groupsFour": false,
   "percent": {
    "prefix": "",
    "suffix": "%"
   },
   "currencies": {
    "AED": {
-    "prefix": "AED ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " AED",
     "digits": 2
    },
    "AFN": {
-    "prefix": "AFN ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " AFN",
     "digits": 0
    },
    "ALL": {
-    "prefix": "ALL ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " ALL",
     "digits": 0
    },
    "AMD": {
-    "prefix": "AMD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " AMD",
     "digits": 2
    },
    "ANG": {
-    "prefix": "ANG ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " ANG",
     "digits": 2
    },
    "AOA": {
-    "prefix": "AOA ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " AOA",
     "digits": 2
    },
    "ARS": {
-    "prefix": "ARS ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " ARS",
     "digits": 2
    },
    "AUD": {
-    "prefix": "AU$ ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " AU$",
     "digits": 2
    },
    "AWG": {
-    "prefix": "AWG ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " AWG",
     "digits": 2
    },
    "AZN": {
-    "prefix": "AZN ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " AZN",
     "digits": 2
    },
    "BAM": {
-    "prefix": "BAM ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " BAM",
     "digits": 2
    },
    "BBD": {
-    "prefix": "BBD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " BBD",
     "digits": 2
    },
    "BDT": {
-    "prefix": "BDT ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " BDT",
     "digits": 2
    },
    "BGN": {
-    "prefix": "BGN ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " BGN",
     "digits": 2
    },
    "BHD": {
-    "prefix": "BHD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " BHD",
     "digits": 3
    },
    "BIF": {
-    "prefix": "BIF ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " BIF",
     "digits": 0
    },
    "BMD": {
-    "prefix": "BMD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " BMD",
     "digits": 2
    },
    "BND": {
-    "prefix": "BND ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " BND",
     "digits": 2
    },
    "BOB": {
-    "prefix": "BOB ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " BOB",
     "digits": 2
    },
    "BRL": {
-    "prefix": "R$ ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " R$",
     "digits": 2
    },
    "BSD": {
-    "prefix": "BSD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " BSD",
     "digits": 2
    },
    "BTN": {
-    "prefix": "BTN ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " BTN",
     "digits": 2
    },
    "BWP": {
-    "prefix": "BWP ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " BWP",
     "digits": 2
    },
    "BYN": {
-    "prefix": "BYN ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " BYN",
     "digits": 2
    },
    "BZD": {
-    "prefix": "BZD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " BZD",
     "digits": 2
    },
    "CAD": {
-    "prefix": "CA$ ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " CA$",
     "digits": 2
    },
    "CDF": {
-    "prefix": "CDF ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " CDF",
     "digits": 2
    },
    "CHF": {
-    "prefix": "CHF ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " CHF",
     "digits": 2
    },
    "CLP": {
-    "prefix": "CLP ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " CLP",
     "digits": 0
    },
    "CNY": {
-    "prefix": "CN¥ ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " CN¥",
     "digits": 2
    },
    "COP": {
-    "prefix": "COP ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " COP",
     "digits": 0
    },
    "CRC": {
-    "prefix": "CRC ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " CRC",
     "digits": 2
    },
    "CUC": {
-    "prefix": "CUC ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " CUC",
     "digits": 2
    },
    "CUP": {
-    "prefix": "CUP ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " CUP",
     "digits": 2
    },
    "CVE": {
-    "prefix": "CVE ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " CVE",
     "digits": 2
    },
    "CZK": {
-    "prefix": "CZK ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " CZK",
     "digits": 2
    },
    "DJF": {
-    "prefix": "DJF ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " DJF",
     "digits": 0
    },
    "DKK": {
-    "prefix": "DKK ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " DKK",
     "digits": 2
    },
    "DOP": {
-    "prefix": "DOP ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " DOP",
     "digits": 2
    },
    "DZD": {
-    "prefix": "DZD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " DZD",
     "digits": 2
    },
    "EGP": {
-    "prefix": "EGP ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " EGP",
     "digits": 2
    },
    "ERN": {
-    "prefix": "ERN ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " ERN",
     "digits": 2
    },
    "ETB": {
-    "prefix": "ETB ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " ETB",
     "digits": 2
    },
    "EUR": {
-    "prefix": "€ ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " €",
     "digits": 2
    },
    "FJD": {
-    "prefix": "FJD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " FJD",
     "digits": 2
    },
    "FKP": {
-    "prefix": "FKP ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " FKP",
     "digits": 2
    },
    "GBP": {
-    "prefix": "£ ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " £",
     "digits": 2
    },
    "GEL": {
-    "prefix": "GEL ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " GEL",
     "digits": 2
    },
    "GHS": {
-    "prefix": "GHS ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " GHS",
     "digits": 2
    },
    "GIP": {
-    "prefix": "GIP ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " GIP",
     "digits": 2
    },
    "GMD": {
-    "prefix": "GMD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " GMD",
     "digits": 2
    },
    "GNF": {
-    "prefix": "GNF ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " GNF",
     "digits": 0
    },
    "GTQ": {
-    "prefix": "GTQ ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " GTQ",
     "digits": 2
    },
    "GYD": {
-    "prefix": "GYD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " GYD",
     "digits": 2
    },
    "HKD": {
-    "prefix": "HK$ ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " HK$",
     "digits": 2
    },
    "HNL": {
-    "prefix": "HNL ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " HNL",
     "digits": 2
    },
    "HRK": {
-    "prefix": "HRK ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " HRK",
     "digits": 2
    },
    "HTG": {
-    "prefix": "HTG ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " HTG",
     "digits": 2
    },
    "HUF": {
-    "prefix": "HUF ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " HUF",
     "digits": 0
    },
    "IDR": {
-    "prefix": "IDR ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " IDR",
     "digits": 0
    },
    "ILS": {
-    "prefix": "₪ ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " ₪",
     "digits": 2
    },
    "INR": {
-    "prefix": "₹ ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " ₹",
     "digits": 2
    },
    "IQD": {
-    "prefix": "IQD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " IQD",
     "digits": 0
    },
    "IRR": {
-    "prefix": "IRR ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " IRR",
     "digits": 0
    },
    "ISK": {
-    "prefix": "ISK ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " ISK",
     "digits": 0
    },
    "JMD": {
-    "prefix": "JMD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " JMD",
     "digits": 2
    },
    "JOD": {
-    "prefix": "JOD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " JOD",
     "digits": 3
    },
    "JPY": {
-    "prefix": "JP¥ ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " JP¥",
     "digits": 0
    },
    "KES": {
-    "prefix": "KES ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " KES",
     "digits": 2
    },
    "KGS": {
-    "prefix": "KGS ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " KGS",
     "digits": 2
    },
    "KHR": {
-    "prefix": "KHR ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " KHR",
     "digits": 2
    },
    "KMF": {
-    "prefix": "KMF ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " KMF",
     "digits": 0
    },
    "KPW": {
-    "prefix": "KPW ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " KPW",
     "digits": 0
    },
    "KRW": {
-    "prefix": "₩ ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " ₩",
     "digits": 0
    },
    "KWD": {
-    "prefix": "KWD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " KWD",
     "digits": 3
    },
    "KYD": {
-    "prefix": "KYD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " KYD",
     "digits": 2
    },
    "KZT": {
-    "prefix": "KZT ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " KZT",
     "digits": 2
    },
    "LAK": {
-    "prefix": "LAK ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " LAK",
     "digits": 0
    },
    "LBP": {
-    "prefix": "LBP ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " LBP",
     "digits": 0
    },
    "LKR": {
-    "prefix": "LKR ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " LKR",
     "digits": 2
    },
    "LRD": {
-    "prefix": "LRD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " LRD",
     "digits": 2
    },
    "LSL": {
-    "prefix": "LSL ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " LSL",
     "digits": 2
    },
    "LYD": {
-    "prefix": "LYD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " LYD",
     "digits": 3
    },
    "MAD": {
-    "prefix": "MAD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " MAD",
     "digits": 2
    },
    "MDL": {
-    "prefix": "MDL ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " MDL",
     "digits": 2
    },
    "MGA": {
-    "prefix": "MGA ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " MGA",
     "digits": 0
    },
    "MKD": {
-    "prefix": "MKD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " MKD",
     "digits": 2
    },
    "MMK": {
-    "prefix": "MMK ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " MMK",
     "digits": 0
    },
    "MNT": {
-    "prefix": "MNT ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " MNT",
     "digits": 2
    },
    "MOP": {
-    "prefix": "MOP ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " MOP",
     "digits": 2
    },
    "MRU": {
-    "prefix": "MRU ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " MRU",
     "digits": 2
    },
    "MUR": {
-    "prefix": "MUR ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " MUR",
     "digits": 2
    },
    "MVR": {
-    "prefix": "MVR ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " MVR",
     "digits": 2
    },
    "MWK": {
-    "prefix": "MWK ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " MWK",
     "digits": 2
    },
    "MXN": {
-    "prefix": "MX$ ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " MX$",
     "digits": 2
    },
    "MYR": {
-    "prefix": "MYR ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " MYR",
     "digits": 2
    },
    "MZN": {
-    "prefix": "MZN ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " MZN",
     "digits": 2
    },
    "NAD": {
-    "prefix": "NAD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " NAD",
     "digits": 2
    },
    "NGN": {
-    "prefix": "NGN ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " NGN",
     "digits": 2
    },
    "NIO": {
-    "prefix": "NIO ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " NIO",
     "digits": 2
    },
    "NOK": {
-    "prefix": "NOK ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " NOK",
     "digits": 2
    },
    "NPR": {
-    "prefix": "NPR ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " NPR",
     "digits": 2
    },
    "NZD": {
-    "prefix": "NZ$ ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " NZ$",
     "digits": 2
    },
    "OMR": {
-    "prefix": "OMR ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " OMR",
     "digits": 3
    },
    "PAB": {
-    "prefix": "PAB ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " PAB",
     "digits": 2
    },
    "PEN": {
-    "prefix": "PEN ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " PEN",
     "digits": 2
    },
    "PGK": {
-    "prefix": "PGK ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " PGK",
     "digits": 2
    },
    "PHP": {
-    "prefix": "PHP ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " PHP",
     "digits": 2
    },
    "PKR": {
-    "prefix": "PKR ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " PKR",
     "digits": 0
    },
    "PLN": {
-    "prefix": "PLN ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " PLN",
     "digits": 2
    },
    "PYG": {
-    "prefix": "PYG ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " PYG",
     "digits": 0
    },
    "QAR": {
-    "prefix": "QAR ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " QAR",
     "digits": 2
    },
    "RON": {
-    "prefix": "RON ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " RON",
     "digits": 2
    },
    "RSD": {
-    "prefix": "RSD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " RSD",
     "digits": 2
    },
    "RUB": {
-    "prefix": "RUB ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " RUB",
     "digits": 2
    },
    "RWF": {
-    "prefix": "RWF ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " RWF",
     "digits": 0
    },
    "SAR": {
-    "prefix": "SAR ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " SAR",
     "digits": 2
    },
    "SBD": {
-    "prefix": "SBD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " SBD",
     "digits": 2
    },
    "SCR": {
-    "prefix": "SCR ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " SCR",
     "digits": 2
    },
    "SDG": {
-    "prefix": "SDG ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " SDG",
     "digits": 2
    },
    "SEK": {
-    "prefix": "SEK ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " SEK",
     "digits": 2
    },
    "SGD": {
-    "prefix": "SGD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " SGD",
     "digits": 2
    },
    "SHP": {
-    "prefix": "SHP ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " SHP",
     "digits": 2
    },
    "SLE": {
-    "prefix": "SLE ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " SLE",
     "digits": 2
    },
    "SLL": {
-    "prefix": "SLL ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " SLL",
     "digits": 0
    },
    "SOS": {
-    "prefix": "SOS ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " SOS",
     "digits": 0
    },
    "SRD": {
-    "prefix": "SRD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " SRD",
     "digits": 2
    },
    "SSP": {
-    "prefix": "SSP ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " SSP",
     "digits": 2
    },
    "STN": {
-    "prefix": "STN ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " STN",
     "digits": 2
    },
    "SVC": {
-    "prefix": "SVC ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " SVC",
     "digits": 2
    },
    "SYP": {
-    "prefix": "SYP ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " SYP",
     "digits": 0
    },
    "SZL": {
-    "prefix": "SZL ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " SZL",
     "digits": 2
    },
    "THB": {
-    "prefix": "฿ ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " ฿",
     "digits": 2
    },
    "TJS": {
-    "prefix": "TJS ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " TJS",
     "digits": 2
    },
    "TMT": {
-    "prefix": "TMT ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " TMT",
     "digits": 2
    },
    "TND": {
-    "prefix": "TND ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " TND",
     "digits": 3
    },
    "TOP": {
-    "prefix": "TOP ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " TOP",
     "digits": 2
    },
    "TRY": {
-    "prefix": "TRY ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " TRY",
     "digits": 2
    },
    "TTD": {
-    "prefix": "TTD ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " TTD",
     "digits": 2
    },
    "TWD": {
-    "prefix": "NT$ ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " NT$",
     "digits": 2
    },
    "TZS": {
-    "prefix": "TZS ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " TZS",
     "digits": 2
    },
    "UAH": {
-    "prefix": "UAH ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " UAH",
     "digits": 2
    },
    "UGX": {
-    "prefix": "UGX ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " UGX",
     "digits": 0
    },
    "USD": {
-    "prefix": "US$ ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " US$",
     "digits": 2
    },
    "UYU": {
-    "prefix": "UYU ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " UYU",
     "digits": 2
    },
    "UZS": {
-    "prefix": "UZS ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " UZS",
     "digits": 2
    },
    "VES": {
-    "prefix": "VES ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " VES",
     "digits": 2
    },
    "VND": {
-    "prefix": "₫ ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " ₫",
     "digits": 0
    },
    "VUV": {
-    "prefix": "VUV ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " VUV",
     "digits": 0
    },
    "WST": {
-    "prefix": "WST ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " WST",
     "digits": 2
    },
    "XAF": {
-    "prefix": "FCFA ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " FCFA",
     "digits": 0
    },
    "XCD": {
-    "prefix": "EC$ ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " EC$",
     "digits": 2
    },
    "XCG": {
-    "prefix": "Cg. ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " Cg.",
     "digits": 2
    },
    "XDR": {
-    "prefix": "XDR ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " XDR",
     "digits": 2
    },
    "XOF": {
-    "prefix": "F CFA ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " F CFA",
     "digits": 0
    },
    "XPF": {
-    "prefix": "CFPF ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " CFPF",
     "digits": 0
    },
    "XSU": {
-    "prefix": "XSU ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " XSU",
     "digits": 2
    },
    "YER": {
-    "prefix": "YER ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " YER",
     "digits": 0
    },
    "ZAR": {
-    "prefix": "ZAR ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " ZAR",
     "digits": 2
    },
    "ZMW": {
-    "prefix": "ZMW ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " ZMW",
     "digits": 2
    },
    "ZWG": {
-    "prefix": "ZWG ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " ZWG",
     "digits": 2
    },
    "ZWL": {
-    "prefix": "ZWL ",
-    "suffix": "",
+    "prefix": "",
+    "suffix": " ZWL",
     "digits": 2
    }
   },
   "other": {
-   "prefix": "{c} ",
-   "suffix": ""
+   "prefix": "",
+   "suffix": " {c}"
   },
   "months": [
    [
     "janeiro de {y}",
-    "{d} de jan.",
-    "{d} de jan. de {y}"
+    "{d}/01",
+    "{d}/01/{y}"
    ],
    [
     "fevereiro de {y}",
-    "{d} de fev.",
-    "{d} de fev. de {y}"
+    "{d}/02",
+    "{d}/02/{y}"
    ],
    [
     "março de {y}",
-    "{d} de mar.",
-    "{d} de mar. de {y}"
+    "{d}/03",
+    "{d}/03/{y}"
    ],
    [
     "abril de {y}",
-    "{d} de abr.",
-    "{d} de abr. de {y}"
+    "{d}/04",
+    "{d}/04/{y}"
    ],
    [
     "maio de {y}",
-    "{d} de mai.",
-    "{d} de mai. de {y}"
+    "{d}/05",
+    "{d}/05/{y}"
    ],
    [
     "junho de {y}",
-    "{d} de jun.",
-    "{d} de jun. de {y}"
+    "{d}/06",
+    "{d}/06/{y}"
    ],
    [
     "julho de {y}",
-    "{d} de jul.",
-    "{d} de jul. de {y}"
+    "{d}/07",
+    "{d}/07/{y}"
    ],
    [
     "agosto de {y}",
-    "{d} de ago.",
-    "{d} de ago. de {y}"
+    "{d}/08",
+    "{d}/08/{y}"
    ],
    [
     "setembro de {y}",
-    "{d} de set.",
-    "{d} de set. de {y}"
+    "{d}/09",
+    "{d}/09/{y}"
    ],
    [
     "outubro de {y}",
-    "{d} de out.",
-    "{d} de out. de {y}"
+    "{d}/10",
+    "{d}/10/{y}"
    ],
    [
     "novembro de {y}",
-    "{d} de nov.",
-    "{d} de nov. de {y}"
+    "{d}/11",
+    "{d}/11/{y}"
    ],
    [
     "dezembro de {y}",
-    "{d} de dez.",
-    "{d} de dez. de {y}"
+    "{d}/12",
+    "{d}/12/{y}"
    ]
   ],
   "regions": {
@@ -5693,9 +5693,9 @@
    "145": "Ásia Ocidental",
    "150": "Europa",
    "151": "Europa Oriental",
-   "154": "Europa Setentrional",
+   "154": "Europa do Norte",
    "155": "Europa Ocidental",
-   "202": "África Subsaariana",
+   "202": "África subsariana",
    "419": "América Latina",
    "AC": "Ilha de Ascensão",
    "AD": "Andorra",
@@ -5704,8 +5704,8 @@
    "AG": "Antígua e Barbuda",
    "AI": "Anguila",
    "AL": "Albânia",
-   "AM": "Armênia",
-   "AN": "Curaçao",
+   "AM": "Arménia",
+   "AN": "Curaçau",
    "AO": "Angola",
    "AQ": "Antártida",
    "AR": "Argentina",
@@ -5713,24 +5713,24 @@
    "AT": "Áustria",
    "AU": "Austrália",
    "AW": "Aruba",
-   "AX": "Ilhas Aland",
+   "AX": "Alanda",
    "AZ": "Azerbaijão",
    "BA": "Bósnia e Herzegovina",
    "BB": "Barbados",
-   "BD": "Bangladesh",
+   "BD": "Bangladeche",
    "BE": "Bélgica",
    "BF": "Burquina Faso",
    "BG": "Bulgária",
-   "BH": "Barein",
+   "BH": "Barém",
    "BI": "Burundi",
-   "BJ": "Benin",
+   "BJ": "Benim",
    "BL": "São Bartolomeu",
    "BM": "Bermudas",
    "BN": "Brunei",
    "BO": "Bolívia",
    "BQ": "Países Baixos Caribenhos",
    "BR": "Brasil",
-   "BS": "Bahamas",
+   "BS": "Baamas",
    "BT": "Butão",
    "BU": "Mianmar (Birmânia)",
    "BV": "Ilha Bouvet",
@@ -5738,12 +5738,12 @@
    "BY": "Bielorrússia",
    "BZ": "Belize",
    "CA": "Canadá",
-   "CC": "Ilhas Cocos (Keeling)",
-   "CD": "Congo - Kinshasa",
+   "CC": "Ilhas dos Cocos (Keeling)",
+   "CD": "Congo-Kinshasa",
    "CF": "República Centro-Africana",
-   "CG": "República do Congo",
+   "CG": "Congo-Brazzaville",
    "CH": "Suíça",
-   "CI": "Costa do Marfim",
+   "CI": "Côte d’Ivoire (Costa do Marfim)",
    "CK": "Ilhas Cook",
    "CL": "Chile",
    "CM": "Camarões",
@@ -5755,32 +5755,32 @@
    "CS": "Sérvia",
    "CU": "Cuba",
    "CV": "Cabo Verde",
-   "CW": "Curaçao",
-   "CX": "Ilha Christmas",
+   "CW": "Curaçau",
+   "CX": "Ilha do Natal",
    "CY": "Chipre",
-   "CZ": "Tchéquia",
+   "CZ": "Chéquia",
    "DD": "Alemanha",
    "DE": "Alemanha",
    "DG": "Diego Garcia",
-   "DJ": "Djibuti",
+   "DJ": "Jibuti",
    "DK": "Dinamarca",
-   "DM": "Dominica",
+   "DM": "Domínica",
    "DO": "República Dominicana",
-   "DY": "Benin",
+   "DY": "Benim",
    "DZ": "Argélia",
-   "EA": "Ceuta e Melilla",
+   "EA": "Ceuta e Melilha",
    "EC": "Equador",
-   "EE": "Estônia",
+   "EE": "Estónia",
    "EG": "Egito",
-   "EH": "Saara Ocidental",
+   "EH": "Sara Ocidental",
    "ER": "Eritreia",
    "ES": "Espanha",
    "ET": "Etiópia",
    "EU": "União Europeia",
-   "EZ": "zona do euro",
+   "EZ": "Zona Euro",
    "FI": "Finlândia",
    "FJ": "Fiji",
-   "FK": "Ilhas Malvinas",
+   "FK": "Ilhas Falkland",
    "FM": "Micronésia",
    "FO": "Ilhas Faroé",
    "FR": "França",
@@ -5790,10 +5790,10 @@
    "GD": "Granada",
    "GE": "Geórgia",
    "GF": "Guiana Francesa",
-   "GG": "Guernsey",
+   "GG": "Guernesey",
    "GH": "Gana",
    "GI": "Gibraltar",
-   "GL": "Groenlândia",
+   "GL": "Gronelândia",
    "GM": "Gâmbia",
    "GN": "Guiné",
    "GP": "Guadalupe",
@@ -5801,7 +5801,7 @@
    "GR": "Grécia",
    "GS": "Ilhas Geórgia do Sul e Sandwich do Sul",
    "GT": "Guatemala",
-   "GU": "Guam",
+   "GU": "Guame",
    "GW": "Guiné-Bissau",
    "GY": "Guiana",
    "HK": "Hong Kong, RAE da China",
@@ -5819,43 +5819,43 @@
    "IN": "Índia",
    "IO": "Território Britânico do Oceano Índico",
    "IQ": "Iraque",
-   "IR": "Irã",
+   "IR": "Irão",
    "IS": "Islândia",
    "IT": "Itália",
    "JE": "Jersey",
    "JM": "Jamaica",
    "JO": "Jordânia",
    "JP": "Japão",
-   "KE": "Quênia",
+   "KE": "Quénia",
    "KG": "Quirguistão",
    "KH": "Camboja",
-   "KI": "Quiribati",
+   "KI": "Quiribáti",
    "KM": "Comores",
-   "KN": "São Cristóvão e Névis",
+   "KN": "São Cristóvão e Neves",
    "KP": "Coreia do Norte",
    "KR": "Coreia do Sul",
-   "KW": "Kuwait",
-   "KY": "Ilhas Cayman",
+   "KW": "Koweit",
+   "KY": "Ilhas Caimão",
    "KZ": "Cazaquistão",
    "LA": "Laos",
    "LB": "Líbano",
    "LC": "Santa Lúcia",
-   "LI": "Liechtenstein",
-   "LK": "Sri Lanka",
+   "LI": "Listenstaine",
+   "LK": "Sri Lanca",
    "LR": "Libéria",
    "LS": "Lesoto",
    "LT": "Lituânia",
    "LU": "Luxemburgo",
-   "LV": "Letônia",
+   "LV": "Letónia",
    "LY": "Líbia",
    "MA": "Marrocos",
-   "MC": "Mônaco",
+   "MC": "Mónaco",
    "MD": "Moldávia",
    "ME": "Montenegro",
-   "MF": "São Martinho",
-   "MG": "Madagascar",
+   "MF": "São Martinho (Saint-Martin)",
+   "MG": "Madagáscar",
    "MH": "Ilhas Marshall",
-   "MK": "Macedônia do Norte",
+   "MK": "Macedónia do Norte",
    "ML": "Mali",
    "MM": "Mianmar (Birmânia)",
    "MN": "Mongólia",
@@ -5863,16 +5863,16 @@
    "MP": "Ilhas Marianas do Norte",
    "MQ": "Martinica",
    "MR": "Mauritânia",
-   "MS": "Montserrat",
+   "MS": "Monserrate",
    "MT": "Malta",
-   "MU": "Maurício",
+   "MU": "Maurícia",
    "MV": "Maldivas",
-   "MW": "Malaui",
+   "MW": "Maláui",
    "MX": "México",
    "MY": "Malásia",
    "MZ": "Moçambique",
    "NA": "Namíbia",
-   "NC": "Nova Caledônia",
+   "NC": "Nova Caledónia",
    "NE": "Níger",
    "NF": "Ilha Norfolk",
    "NG": "Nigéria",
@@ -5882,7 +5882,7 @@
    "NO": "Noruega",
    "NP": "Nepal",
    "NR": "Nauru",
-   "NU": "Niue",
+   "NU": "Niuê",
    "NZ": "Nova Zelândia",
    "OM": "Omã",
    "PA": "Panamá",
@@ -5891,19 +5891,19 @@
    "PG": "Papua-Nova Guiné",
    "PH": "Filipinas",
    "PK": "Paquistão",
-   "PL": "Polônia",
+   "PL": "Polónia",
    "PM": "São Pedro e Miquelão",
    "PN": "Ilhas Pitcairn",
    "PR": "Porto Rico",
-   "PS": "Territórios palestinos",
+   "PS": "Territórios palestinianos",
    "PT": "Portugal",
    "PW": "Palau",
    "PY": "Paraguai",
    "QA": "Catar",
-   "QO": "Oceania Remota",
+   "QO": "Oceânia Insular",
    "RE": "Reunião",
-   "RH": "Zimbábue",
-   "RO": "Romênia",
+   "RH": "Zimbabué",
+   "RO": "Roménia",
    "RS": "Sérvia",
    "RU": "Rússia",
    "RW": "Ruanda",
@@ -5914,87 +5914,87 @@
    "SE": "Suécia",
    "SG": "Singapura",
    "SH": "Santa Helena",
-   "SI": "Eslovênia",
+   "SI": "Eslovénia",
    "SJ": "Svalbard e Jan Mayen",
    "SK": "Eslováquia",
    "SL": "Serra Leoa",
-   "SM": "San Marino",
+   "SM": "São Marinho",
    "SN": "Senegal",
    "SO": "Somália",
    "SR": "Suriname",
    "SS": "Sudão do Sul",
    "ST": "São Tomé e Príncipe",
    "SU": "Rússia",
-   "SV": "El Salvador",
-   "SX": "Sint Maarten",
+   "SV": "Salvador",
+   "SX": "São Martinho (Sint Maarten)",
    "SY": "Síria",
    "SZ": "Essuatíni",
    "TA": "Tristão da Cunha",
    "TC": "Ilhas Turcas e Caicos",
    "TD": "Chade",
-   "TF": "Territórios Franceses do Sul",
+   "TF": "Territórios Austrais Franceses",
    "TG": "Togo",
    "TH": "Tailândia",
-   "TJ": "Tadjiquistão",
-   "TK": "Tokelau",
+   "TJ": "Tajiquistão",
+   "TK": "Toquelau",
    "TL": "Timor-Leste",
-   "TM": "Turcomenistão",
+   "TM": "Turquemenistão",
    "TN": "Tunísia",
    "TO": "Tonga",
    "TP": "Timor-Leste",
    "TR": "Turquia",
-   "TT": "Trinidad e Tobago",
+   "TT": "Trindade e Tobago",
    "TV": "Tuvalu",
    "TW": "Taiwan",
    "TZ": "Tanzânia",
    "UA": "Ucrânia",
    "UG": "Uganda",
    "UK": "Reino Unido",
-   "UM": "Ilhas Menores Distantes dos EUA",
+   "UM": "Ilhas Menores Afastadas dos EUA",
    "UN": "Nações Unidas",
    "US": "Estados Unidos",
    "UY": "Uruguai",
-   "UZ": "Uzbequistão",
+   "UZ": "Usbequistão",
    "VA": "Cidade do Vaticano",
    "VC": "São Vicente e Granadinas",
-   "VD": "Vietnã",
+   "VD": "Vietname",
    "VE": "Venezuela",
    "VG": "Ilhas Virgens Britânicas",
-   "VI": "Ilhas Virgens Americanas",
-   "VN": "Vietnã",
+   "VI": "Ilhas Virgens dos EUA",
+   "VN": "Vietname",
    "VU": "Vanuatu",
    "WF": "Wallis e Futuna",
    "WS": "Samoa",
-   "XA": "Pseudossotaques",
+   "XA": "Pseudoacentos",
    "XB": "Pseudobidirecional",
    "XK": "Kosovo",
-   "YD": "Iêmen",
-   "YE": "Iêmen",
-   "YT": "Mayotte",
+   "YD": "Iémen",
+   "YE": "Iémen",
+   "YT": "Maiote",
    "YU": "Sérvia",
    "ZA": "África do Sul",
    "ZM": "Zâmbia",
-   "ZR": "Congo - Kinshasa",
-   "ZW": "Zimbábue",
+   "ZR": "Congo-Kinshasa",
+   "ZW": "Zimbabué",
    "ZZ": "Região desconhecida",
    "001": "Mundo",
    "002": "África",
    "003": "América do Norte",
    "005": "América do Sul",
-   "009": "Oceania",
+   "009": "Oceânia",
    "011": "África Ocidental",
    "013": "América Central",
    "014": "África Oriental",
-   "015": "África Setentrional",
+   "015": "Norte de África",
    "017": "África Central",
-   "018": "África Meridional",
+   "018": "África Austral",
    "019": "Américas",
    "021": "América Setentrional",
-   "029": "Caribe",
+   "029": "Caraíbas",
    "030": "Ásia Oriental",
-   "034": "Ásia Meridional",
+   "034": "Ásia do Sul",
    "035": "Sudeste Asiático",
-   "039": "Europa Meridional",
+   "039": "Europa do Sul",
    "053": "Australásia",
    "054": "Melanésia",
    "057": "Região da Micronésia",

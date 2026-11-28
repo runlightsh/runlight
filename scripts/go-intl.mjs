@@ -7,6 +7,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { skipped } from "./node-data.mjs";
 
+/** The tag Intl formats a language with: Intl reads a bare "pt" as Brazil's Portuguese, and the dashboard's is Portugal's. */
+const tag = (lang) => (lang === "pt" ? "pt-PT" : lang);
 const languages = ["en", "de", "es", "fr", "pt"];
 const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const codes = [];
@@ -16,7 +18,7 @@ for (let n = 0; n < 1000; n++) codes.push(String(n).padStart(3, "0"));
 const regions = {};
 const currencies = {};
 for (const lang of languages) {
-  const names = new Intl.DisplayNames(lang, { type: "region" });
+  const names = new Intl.DisplayNames(tag(lang), { type: "region" });
   regions[lang] = {};
   for (const code of codes) {
     let name;
@@ -29,7 +31,7 @@ for (const lang of languages) {
   }
   currencies[lang] = {};
   for (const code of Intl.supportedValuesOf("currency")) {
-    const format = new Intl.NumberFormat(lang, { style: "currency", currency: code });
+    const format = new Intl.NumberFormat(tag(lang), { style: "currency", currency: code });
     const parts = format.formatToParts(1234.5);
     const number = new Set(["integer", "group", "decimal", "fraction"]);
     let before = "";

@@ -10,7 +10,7 @@ module Runlight
   # Numbers round as ICU does, half away from zero on the number's shortest decimal form, so 2.05 to one
   # place is 2.1, though the double just under it is what is stored.
   module Intl
-    GROUP = { "en" => ",", "de" => ".", "es" => ".", "fr" => " ", "pt" => "." }.freeze
+    GROUP = { "en" => ",", "de" => ".", "es" => ".", "fr" => " ", "pt" => "\u00a0" }.freeze
     DECIMAL = { "en" => ".", "de" => ",", "es" => ",", "fr" => ",", "pt" => "," }.freeze
     PERCENT = { "en" => "%s%%", "de" => "%s %%", "es" => "%s %%", "fr" => "%s %%", "pt" => "%s%%" }.freeze
 
@@ -28,13 +28,14 @@ module Runlight
       "fr" => %w[janv. févr. mars avr. mai juin juil. août sept. oct. nov. déc.],
       "pt" => %w[jan. fev. mar. abr. mai. jun. jul. ago. set. out. nov. dez.],
     }.freeze
-    # { month: "long", year: "numeric" }, then { month: "short", day: "numeric" } without and with the year.
+    # { month: "long", year: "numeric" }, then { month: "short", day: "numeric" } without and with the year. {n} is the
+    # month as two digits, which Portugal's Portuguese writes in place of its short name.
     DATE_PATTERNS = {
       "en" => ["{M} {y}", "{m} {d}", "{m} {d}, {y}"],
       "de" => ["{M} {y}", "{d}. {m}", "{d}. {m} {y}"],
       "es" => ["{M} de {y}", "{d} {m}", "{d} {m} {y}"],
       "fr" => ["{M} {y}", "{d} {m}", "{d} {m} {y}"],
-      "pt" => ["{M} de {y}", "{d} de {m}", "{d} de {m} de {y}"],
+      "pt" => ["{M} de {y}", "{d}/{n}", "{d}/{n}/{y}"],
     }.freeze
     private_constant :GROUP, :DECIMAL, :PERCENT, :MONTHS, :SHORT_MONTHS, :DATE_PATTERNS
 
@@ -51,8 +52,8 @@ module Runlight
       return "#{n.negative? ? "-" : ""}∞" if n.is_a?(Float) && n.infinite?
 
       negative, whole, fraction = rounded(n, min_fraction, max_fraction)
-      # Spanish groups only from five digits on (CLDR's minimum grouping digits of 2).
-      whole = whole.gsub(/\B(?=(\d{3})+\z)/, GROUP[lang]) unless lang == "es" && whole.length < 5
+      # Spanish and Portugal's Portuguese group only from five digits on (CLDR's minimum grouping digits of 2).
+      whole = whole.gsub(/\B(?=(\d{3})+\z)/, GROUP[lang]) unless %w[es pt].include?(lang) && whole.length < 5
       "#{negative ? "-" : ""}#{whole}#{fraction.empty? ? "" : DECIMAL[lang] + fraction}"
     end
 
@@ -93,8 +94,8 @@ module Runlight
     def date(lang, date, pattern)
       lang = lang(lang)
       y, m, d = date.split("-").map(&:to_i)
-      values = { "{M}" => MONTHS[lang][m - 1], "{m}" => SHORT_MONTHS[lang][m - 1], "{d}" => d.to_s, "{y}" => y.to_s }
-      DATE_PATTERNS[lang][pattern].gsub(/\{[Mmdy]\}/, values)
+      values = { "{M}" => MONTHS[lang][m - 1], "{m}" => SHORT_MONTHS[lang][m - 1], "{n}" => format("%02d", m), "{d}" => d.to_s, "{y}" => y.to_s }
+      DATE_PATTERNS[lang][pattern].gsub(/\{[Mmndy]\}/, values)
     end
 
     # new Intl.DisplayNames(lang, { type: "region" }).of(code), or the code where that throws. Only an upper case

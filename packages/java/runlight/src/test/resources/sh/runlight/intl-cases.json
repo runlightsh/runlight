@@ -10667,7 +10667,7 @@
    "lang": "pt",
    "kind": "percent",
    "n": "12",
-   "out": "1.200%"
+   "out": "1200%"
   },
   {
    "lang": "pt",
@@ -10685,7 +10685,7 @@
    "lang": "pt",
    "kind": "percent",
    "n": "999",
-   "out": "99.900%"
+   "out": "99 900%"
   },
   {
    "lang": "pt",
@@ -10697,109 +10697,109 @@
    "lang": "pt",
    "kind": "number",
    "n": "1000",
-   "out": "1.000"
+   "out": "1000"
   },
   {
    "lang": "pt",
    "kind": "percent",
    "n": "1000",
-   "out": "100.000%"
+   "out": "100 000%"
   },
   {
    "lang": "pt",
    "kind": "decimal",
    "n": "1000",
-   "out": "1.000,0"
+   "out": "1000,0"
   },
   {
    "lang": "pt",
    "kind": "number",
    "n": "1234",
-   "out": "1.234"
+   "out": "1234"
   },
   {
    "lang": "pt",
    "kind": "percent",
    "n": "1234",
-   "out": "123.400%"
+   "out": "123 400%"
   },
   {
    "lang": "pt",
    "kind": "decimal",
    "n": "1234",
-   "out": "1.234,0"
+   "out": "1234,0"
   },
   {
    "lang": "pt",
    "kind": "number",
    "n": "12345",
-   "out": "12.345"
+   "out": "12 345"
   },
   {
    "lang": "pt",
    "kind": "percent",
    "n": "12345",
-   "out": "1.234.500%"
+   "out": "1 234 500%"
   },
   {
    "lang": "pt",
    "kind": "decimal",
    "n": "12345",
-   "out": "12.345,0"
+   "out": "12 345,0"
   },
   {
    "lang": "pt",
    "kind": "number",
    "n": "123456",
-   "out": "123.456"
+   "out": "123 456"
   },
   {
    "lang": "pt",
    "kind": "percent",
    "n": "123456",
-   "out": "12.345.600%"
+   "out": "12 345 600%"
   },
   {
    "lang": "pt",
    "kind": "decimal",
    "n": "123456",
-   "out": "123.456,0"
+   "out": "123 456,0"
   },
   {
    "lang": "pt",
    "kind": "number",
    "n": "1234567",
-   "out": "1.234.567"
+   "out": "1 234 567"
   },
   {
    "lang": "pt",
    "kind": "percent",
    "n": "1234567",
-   "out": "123.456.700%"
+   "out": "123 456 700%"
   },
   {
    "lang": "pt",
    "kind": "decimal",
    "n": "1234567",
-   "out": "1.234.567,0"
+   "out": "1 234 567,0"
   },
   {
    "lang": "pt",
    "kind": "number",
    "n": "-1234567",
-   "out": "-1.234.567"
+   "out": "-1 234 567"
   },
   {
    "lang": "pt",
    "kind": "percent",
    "n": "-1234567",
-   "out": "-123.456.700%"
+   "out": "-123 456 700%"
   },
   {
    "lang": "pt",
    "kind": "decimal",
    "n": "-1234567",
-   "out": "-1.234.567,0"
+   "out": "-1 234 567,0"
   },
   {
    "lang": "pt",
@@ -10967,19 +10967,19 @@
    "lang": "pt",
    "kind": "number",
    "n": "1e+21",
-   "out": "1.000.000.000.000.000.000.000"
+   "out": "1 000 000 000 000 000 000 000"
   },
   {
    "lang": "pt",
    "kind": "percent",
    "n": "1e+21",
-   "out": "100.000.000.000.000.000.000.000%"
+   "out": "100 000 000 000 000 000 000 000%"
   },
   {
    "lang": "pt",
    "kind": "decimal",
    "n": "1e+21",
-   "out": "1.000.000.000.000.000.000.000,0"
+   "out": "1 000 000 000 000 000 000 000,0"
   },
   {
    "lang": "pt",
@@ -11009,7 +11009,7 @@
    "lang": "pt",
    "kind": "percent",
    "n": "123.456789",
-   "out": "12.346%"
+   "out": "12 346%"
   },
   {
    "lang": "pt",
@@ -11021,37 +11021,37 @@
    "lang": "pt",
    "kind": "number",
    "n": "9999.95",
-   "out": "9.999,95"
+   "out": "9999,95"
   },
   {
    "lang": "pt",
    "kind": "percent",
    "n": "9999.95",
-   "out": "999.995%"
+   "out": "999 995%"
   },
   {
    "lang": "pt",
    "kind": "decimal",
    "n": "9999.95",
-   "out": "10.000,0"
+   "out": "10 000,0"
   },
   {
    "lang": "pt",
    "kind": "number",
    "n": "99999.95",
-   "out": "99.999,95"
+   "out": "99 999,95"
   },
   {
    "lang": "pt",
    "kind": "percent",
    "n": "99999.95",
-   "out": "9.999.995%"
+   "out": "9 999 995%"
   },
   {
    "lang": "pt",
    "kind": "decimal",
    "n": "99999.95",
-   "out": "100.000,0"
+   "out": "100 000,0"
   },
   {
    "lang": "pt",
@@ -11279,7 +11279,7 @@
    "lang": "pt",
    "kind": "percent",
    "n": "12.345",
-   "out": "1.235%"
+   "out": "1235%"
   },
   {
    "lang": "pt",
@@ -11381,1210 +11381,1210 @@
    "lang": "pt",
    "kind": "number",
    "n": "9007199254740992",
-   "out": "9.007.199.254.740.992"
+   "out": "9 007 199 254 740 992"
   },
   {
    "lang": "pt",
    "kind": "percent",
    "n": "9007199254740992",
-   "out": "900.719.925.474.099.200%"
+   "out": "900 719 925 474 099 200%"
   },
   {
    "lang": "pt",
    "kind": "decimal",
    "n": "9007199254740992",
-   "out": "9.007.199.254.740.992,0"
+   "out": "9 007 199 254 740 992,0"
   },
   {
    "lang": "pt",
    "kind": "number",
    "n": "10000000000000000",
-   "out": "10.000.000.000.000.000"
+   "out": "10 000 000 000 000 000"
   },
   {
    "lang": "pt",
    "kind": "percent",
    "n": "10000000000000000",
-   "out": "1.000.000.000.000.000.000%"
+   "out": "1 000 000 000 000 000 000%"
   },
   {
    "lang": "pt",
    "kind": "decimal",
    "n": "10000000000000000",
-   "out": "10.000.000.000.000.000,0"
+   "out": "10 000 000 000 000 000,0"
   },
   {
    "lang": "pt",
    "kind": "number",
    "n": "123456789.987",
-   "out": "123.456.789,987"
+   "out": "123 456 789,987"
   },
   {
    "lang": "pt",
    "kind": "percent",
    "n": "123456789.987",
-   "out": "12.345.678.999%"
+   "out": "12 345 678 999%"
   },
   {
    "lang": "pt",
    "kind": "decimal",
    "n": "123456789.987",
-   "out": "123.456.790,0"
+   "out": "123 456 790,0"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0",
    "currency": "USD",
-   "out": "US$ 0"
+   "out": "0 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1",
    "currency": "USD",
-   "out": "US$ 1"
+   "out": "1 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234.5",
    "currency": "USD",
-   "out": "US$ 1.234,50"
+   "out": "1234,50 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "12345",
    "currency": "USD",
-   "out": "US$ 12.345"
+   "out": "12 345 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-3",
    "currency": "USD",
-   "out": "-US$ 3"
+   "out": "-3 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.5",
    "currency": "USD",
-   "out": "US$ 0,50"
+   "out": "0,50 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.125",
    "currency": "USD",
-   "out": "US$ 0,13"
+   "out": "0,13 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234567.891",
    "currency": "USD",
-   "out": "US$ 1.234.567,89"
+   "out": "1 234 567,89 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "19.99",
    "currency": "USD",
-   "out": "US$ 19,99"
+   "out": "19,99 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1.005",
    "currency": "USD",
-   "out": "US$ 1,01"
+   "out": "1,01 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-0.5",
    "currency": "USD",
-   "out": "-US$ 0,50"
+   "out": "-0,50 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0",
    "currency": "EUR",
-   "out": "€ 0"
+   "out": "0 €"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1",
    "currency": "EUR",
-   "out": "€ 1"
+   "out": "1 €"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234.5",
    "currency": "EUR",
-   "out": "€ 1.234,50"
+   "out": "1234,50 €"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "12345",
    "currency": "EUR",
-   "out": "€ 12.345"
+   "out": "12 345 €"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-3",
    "currency": "EUR",
-   "out": "-€ 3"
+   "out": "-3 €"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.5",
    "currency": "EUR",
-   "out": "€ 0,50"
+   "out": "0,50 €"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.125",
    "currency": "EUR",
-   "out": "€ 0,13"
+   "out": "0,13 €"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234567.891",
    "currency": "EUR",
-   "out": "€ 1.234.567,89"
+   "out": "1 234 567,89 €"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "19.99",
    "currency": "EUR",
-   "out": "€ 19,99"
+   "out": "19,99 €"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1.005",
    "currency": "EUR",
-   "out": "€ 1,01"
+   "out": "1,01 €"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-0.5",
    "currency": "EUR",
-   "out": "-€ 0,50"
+   "out": "-0,50 €"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0",
    "currency": "GBP",
-   "out": "£ 0"
+   "out": "0 £"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1",
    "currency": "GBP",
-   "out": "£ 1"
+   "out": "1 £"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234.5",
    "currency": "GBP",
-   "out": "£ 1.234,50"
+   "out": "1234,50 £"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "12345",
    "currency": "GBP",
-   "out": "£ 12.345"
+   "out": "12 345 £"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-3",
    "currency": "GBP",
-   "out": "-£ 3"
+   "out": "-3 £"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.5",
    "currency": "GBP",
-   "out": "£ 0,50"
+   "out": "0,50 £"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.125",
    "currency": "GBP",
-   "out": "£ 0,13"
+   "out": "0,13 £"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234567.891",
    "currency": "GBP",
-   "out": "£ 1.234.567,89"
+   "out": "1 234 567,89 £"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "19.99",
    "currency": "GBP",
-   "out": "£ 19,99"
+   "out": "19,99 £"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1.005",
    "currency": "GBP",
-   "out": "£ 1,01"
+   "out": "1,01 £"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-0.5",
    "currency": "GBP",
-   "out": "-£ 0,50"
+   "out": "-0,50 £"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0",
    "currency": "JPY",
-   "out": "JP¥ 0"
+   "out": "0 JP¥"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1",
    "currency": "JPY",
-   "out": "JP¥ 1"
+   "out": "1 JP¥"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234.5",
    "currency": "JPY",
-   "out": "JP¥ 1.234,5"
+   "out": "1234,5 JP¥"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "12345",
    "currency": "JPY",
-   "out": "JP¥ 12.345"
+   "out": "12 345 JP¥"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-3",
    "currency": "JPY",
-   "out": "-JP¥ 3"
+   "out": "-3 JP¥"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.5",
    "currency": "JPY",
-   "out": "JP¥ 0,5"
+   "out": "0,5 JP¥"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.125",
    "currency": "JPY",
-   "out": "JP¥ 0,13"
+   "out": "0,13 JP¥"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234567.891",
    "currency": "JPY",
-   "out": "JP¥ 1.234.567,89"
+   "out": "1 234 567,89 JP¥"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "19.99",
    "currency": "JPY",
-   "out": "JP¥ 19,99"
+   "out": "19,99 JP¥"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1.005",
    "currency": "JPY",
-   "out": "JP¥ 1,01"
+   "out": "1,01 JP¥"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-0.5",
    "currency": "JPY",
-   "out": "-JP¥ 0,5"
+   "out": "-0,5 JP¥"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0",
    "currency": "CHF",
-   "out": "CHF 0"
+   "out": "0 CHF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1",
    "currency": "CHF",
-   "out": "CHF 1"
+   "out": "1 CHF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234.5",
    "currency": "CHF",
-   "out": "CHF 1.234,50"
+   "out": "1234,50 CHF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "12345",
    "currency": "CHF",
-   "out": "CHF 12.345"
+   "out": "12 345 CHF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-3",
    "currency": "CHF",
-   "out": "-CHF 3"
+   "out": "-3 CHF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.5",
    "currency": "CHF",
-   "out": "CHF 0,50"
+   "out": "0,50 CHF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.125",
    "currency": "CHF",
-   "out": "CHF 0,13"
+   "out": "0,13 CHF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234567.891",
    "currency": "CHF",
-   "out": "CHF 1.234.567,89"
+   "out": "1 234 567,89 CHF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "19.99",
    "currency": "CHF",
-   "out": "CHF 19,99"
+   "out": "19,99 CHF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1.005",
    "currency": "CHF",
-   "out": "CHF 1,01"
+   "out": "1,01 CHF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-0.5",
    "currency": "CHF",
-   "out": "-CHF 0,50"
+   "out": "-0,50 CHF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0",
    "currency": "BRL",
-   "out": "R$ 0"
+   "out": "0 R$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1",
    "currency": "BRL",
-   "out": "R$ 1"
+   "out": "1 R$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234.5",
    "currency": "BRL",
-   "out": "R$ 1.234,50"
+   "out": "1234,50 R$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "12345",
    "currency": "BRL",
-   "out": "R$ 12.345"
+   "out": "12 345 R$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-3",
    "currency": "BRL",
-   "out": "-R$ 3"
+   "out": "-3 R$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.5",
    "currency": "BRL",
-   "out": "R$ 0,50"
+   "out": "0,50 R$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.125",
    "currency": "BRL",
-   "out": "R$ 0,13"
+   "out": "0,13 R$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234567.891",
    "currency": "BRL",
-   "out": "R$ 1.234.567,89"
+   "out": "1 234 567,89 R$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "19.99",
    "currency": "BRL",
-   "out": "R$ 19,99"
+   "out": "19,99 R$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1.005",
    "currency": "BRL",
-   "out": "R$ 1,01"
+   "out": "1,01 R$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-0.5",
    "currency": "BRL",
-   "out": "-R$ 0,50"
+   "out": "-0,50 R$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0",
    "currency": "KWD",
-   "out": "KWD 0"
+   "out": "0 KWD"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1",
    "currency": "KWD",
-   "out": "KWD 1"
+   "out": "1 KWD"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234.5",
    "currency": "KWD",
-   "out": "KWD 1.234,50"
+   "out": "1234,50 KWD"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "12345",
    "currency": "KWD",
-   "out": "KWD 12.345"
+   "out": "12 345 KWD"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-3",
    "currency": "KWD",
-   "out": "-KWD 3"
+   "out": "-3 KWD"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.5",
    "currency": "KWD",
-   "out": "KWD 0,50"
+   "out": "0,50 KWD"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.125",
    "currency": "KWD",
-   "out": "KWD 0,13"
+   "out": "0,13 KWD"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234567.891",
    "currency": "KWD",
-   "out": "KWD 1.234.567,89"
+   "out": "1 234 567,89 KWD"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "19.99",
    "currency": "KWD",
-   "out": "KWD 19,99"
+   "out": "19,99 KWD"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1.005",
    "currency": "KWD",
-   "out": "KWD 1,01"
+   "out": "1,01 KWD"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-0.5",
    "currency": "KWD",
-   "out": "-KWD 0,50"
+   "out": "-0,50 KWD"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0",
    "currency": "CLF",
-   "out": "CLF 0"
+   "out": "0 CLF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1",
    "currency": "CLF",
-   "out": "CLF 1"
+   "out": "1 CLF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234.5",
    "currency": "CLF",
-   "out": "CLF 1.234,50"
+   "out": "1234,50 CLF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "12345",
    "currency": "CLF",
-   "out": "CLF 12.345"
+   "out": "12 345 CLF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-3",
    "currency": "CLF",
-   "out": "-CLF 3"
+   "out": "-3 CLF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.5",
    "currency": "CLF",
-   "out": "CLF 0,50"
+   "out": "0,50 CLF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.125",
    "currency": "CLF",
-   "out": "CLF 0,13"
+   "out": "0,13 CLF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234567.891",
    "currency": "CLF",
-   "out": "CLF 1.234.567,89"
+   "out": "1 234 567,89 CLF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "19.99",
    "currency": "CLF",
-   "out": "CLF 19,99"
+   "out": "19,99 CLF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1.005",
    "currency": "CLF",
-   "out": "CLF 1,01"
+   "out": "1,01 CLF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-0.5",
    "currency": "CLF",
-   "out": "-CLF 0,50"
+   "out": "-0,50 CLF"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0",
    "currency": "XYZ",
-   "out": "XYZ 0"
+   "out": "0 XYZ"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1",
    "currency": "XYZ",
-   "out": "XYZ 1"
+   "out": "1 XYZ"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234.5",
    "currency": "XYZ",
-   "out": "XYZ 1.234,50"
+   "out": "1234,50 XYZ"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "12345",
    "currency": "XYZ",
-   "out": "XYZ 12.345"
+   "out": "12 345 XYZ"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-3",
    "currency": "XYZ",
-   "out": "-XYZ 3"
+   "out": "-3 XYZ"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.5",
    "currency": "XYZ",
-   "out": "XYZ 0,50"
+   "out": "0,50 XYZ"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.125",
    "currency": "XYZ",
-   "out": "XYZ 0,13"
+   "out": "0,13 XYZ"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234567.891",
    "currency": "XYZ",
-   "out": "XYZ 1.234.567,89"
+   "out": "1 234 567,89 XYZ"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "19.99",
    "currency": "XYZ",
-   "out": "XYZ 19,99"
+   "out": "19,99 XYZ"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1.005",
    "currency": "XYZ",
-   "out": "XYZ 1,01"
+   "out": "1,01 XYZ"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-0.5",
    "currency": "XYZ",
-   "out": "-XYZ 0,50"
+   "out": "-0,50 XYZ"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0",
    "currency": "usd",
-   "out": "US$ 0"
+   "out": "0 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1",
    "currency": "usd",
-   "out": "US$ 1"
+   "out": "1 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234.5",
    "currency": "usd",
-   "out": "US$ 1.234,50"
+   "out": "1234,50 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "12345",
    "currency": "usd",
-   "out": "US$ 12.345"
+   "out": "12 345 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-3",
    "currency": "usd",
-   "out": "-US$ 3"
+   "out": "-3 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.5",
    "currency": "usd",
-   "out": "US$ 0,50"
+   "out": "0,50 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.125",
    "currency": "usd",
-   "out": "US$ 0,13"
+   "out": "0,13 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234567.891",
    "currency": "usd",
-   "out": "US$ 1.234.567,89"
+   "out": "1 234 567,89 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "19.99",
    "currency": "usd",
-   "out": "US$ 19,99"
+   "out": "19,99 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1.005",
    "currency": "usd",
-   "out": "US$ 1,01"
+   "out": "1,01 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-0.5",
    "currency": "usd",
-   "out": "-US$ 0,50"
+   "out": "-0,50 US$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0",
    "currency": "DEM",
-   "out": "DEM 0"
+   "out": "0 DEM"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1",
    "currency": "DEM",
-   "out": "DEM 1"
+   "out": "1 DEM"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234.5",
    "currency": "DEM",
-   "out": "DEM 1.234,50"
+   "out": "1234,50 DEM"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "12345",
    "currency": "DEM",
-   "out": "DEM 12.345"
+   "out": "12 345 DEM"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-3",
    "currency": "DEM",
-   "out": "-DEM 3"
+   "out": "-3 DEM"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.5",
    "currency": "DEM",
-   "out": "DEM 0,50"
+   "out": "0,50 DEM"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.125",
    "currency": "DEM",
-   "out": "DEM 0,13"
+   "out": "0,13 DEM"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234567.891",
    "currency": "DEM",
-   "out": "DEM 1.234.567,89"
+   "out": "1 234 567,89 DEM"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "19.99",
    "currency": "DEM",
-   "out": "DEM 19,99"
+   "out": "19,99 DEM"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1.005",
    "currency": "DEM",
-   "out": "DEM 1,01"
+   "out": "1,01 DEM"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-0.5",
    "currency": "DEM",
-   "out": "-DEM 0,50"
+   "out": "-0,50 DEM"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0",
    "currency": "INR",
-   "out": "₹ 0"
+   "out": "0 ₹"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1",
    "currency": "INR",
-   "out": "₹ 1"
+   "out": "1 ₹"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234.5",
    "currency": "INR",
-   "out": "₹ 1.234,50"
+   "out": "1234,50 ₹"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "12345",
    "currency": "INR",
-   "out": "₹ 12.345"
+   "out": "12 345 ₹"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-3",
    "currency": "INR",
-   "out": "-₹ 3"
+   "out": "-3 ₹"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.5",
    "currency": "INR",
-   "out": "₹ 0,50"
+   "out": "0,50 ₹"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.125",
    "currency": "INR",
-   "out": "₹ 0,13"
+   "out": "0,13 ₹"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234567.891",
    "currency": "INR",
-   "out": "₹ 1.234.567,89"
+   "out": "1 234 567,89 ₹"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "19.99",
    "currency": "INR",
-   "out": "₹ 19,99"
+   "out": "19,99 ₹"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1.005",
    "currency": "INR",
-   "out": "₹ 1,01"
+   "out": "1,01 ₹"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-0.5",
    "currency": "INR",
-   "out": "-₹ 0,50"
+   "out": "-0,50 ₹"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0",
    "currency": "CAD",
-   "out": "CA$ 0"
+   "out": "0 CA$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1",
    "currency": "CAD",
-   "out": "CA$ 1"
+   "out": "1 CA$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234.5",
    "currency": "CAD",
-   "out": "CA$ 1.234,50"
+   "out": "1234,50 CA$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "12345",
    "currency": "CAD",
-   "out": "CA$ 12.345"
+   "out": "12 345 CA$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-3",
    "currency": "CAD",
-   "out": "-CA$ 3"
+   "out": "-3 CA$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.5",
    "currency": "CAD",
-   "out": "CA$ 0,50"
+   "out": "0,50 CA$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.125",
    "currency": "CAD",
-   "out": "CA$ 0,13"
+   "out": "0,13 CA$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234567.891",
    "currency": "CAD",
-   "out": "CA$ 1.234.567,89"
+   "out": "1 234 567,89 CA$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "19.99",
    "currency": "CAD",
-   "out": "CA$ 19,99"
+   "out": "19,99 CA$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1.005",
    "currency": "CAD",
-   "out": "CA$ 1,01"
+   "out": "1,01 CA$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-0.5",
    "currency": "CAD",
-   "out": "-CA$ 0,50"
+   "out": "-0,50 CA$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0",
    "currency": "AUD",
-   "out": "AU$ 0"
+   "out": "0 AU$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1",
    "currency": "AUD",
-   "out": "AU$ 1"
+   "out": "1 AU$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234.5",
    "currency": "AUD",
-   "out": "AU$ 1.234,50"
+   "out": "1234,50 AU$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "12345",
    "currency": "AUD",
-   "out": "AU$ 12.345"
+   "out": "12 345 AU$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-3",
    "currency": "AUD",
-   "out": "-AU$ 3"
+   "out": "-3 AU$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.5",
    "currency": "AUD",
-   "out": "AU$ 0,50"
+   "out": "0,50 AU$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.125",
    "currency": "AUD",
-   "out": "AU$ 0,13"
+   "out": "0,13 AU$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234567.891",
    "currency": "AUD",
-   "out": "AU$ 1.234.567,89"
+   "out": "1 234 567,89 AU$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "19.99",
    "currency": "AUD",
-   "out": "AU$ 19,99"
+   "out": "19,99 AU$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1.005",
    "currency": "AUD",
-   "out": "AU$ 1,01"
+   "out": "1,01 AU$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-0.5",
    "currency": "AUD",
-   "out": "-AU$ 0,50"
+   "out": "-0,50 AU$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0",
    "currency": "MXN",
-   "out": "MX$ 0"
+   "out": "0 MX$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1",
    "currency": "MXN",
-   "out": "MX$ 1"
+   "out": "1 MX$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234.5",
    "currency": "MXN",
-   "out": "MX$ 1.234,50"
+   "out": "1234,50 MX$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "12345",
    "currency": "MXN",
-   "out": "MX$ 12.345"
+   "out": "12 345 MX$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-3",
    "currency": "MXN",
-   "out": "-MX$ 3"
+   "out": "-3 MX$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.5",
    "currency": "MXN",
-   "out": "MX$ 0,50"
+   "out": "0,50 MX$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "0.125",
    "currency": "MXN",
-   "out": "MX$ 0,13"
+   "out": "0,13 MX$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1234567.891",
    "currency": "MXN",
-   "out": "MX$ 1.234.567,89"
+   "out": "1 234 567,89 MX$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "19.99",
    "currency": "MXN",
-   "out": "MX$ 19,99"
+   "out": "19,99 MX$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "1.005",
    "currency": "MXN",
-   "out": "MX$ 1,01"
+   "out": "1,01 MX$"
   },
   {
    "lang": "pt",
    "kind": "currency",
    "n": "-0.5",
    "currency": "MXN",
-   "out": "-MX$ 0,50"
+   "out": "-0,50 MX$"
   },
   {
    "lang": "pt",
@@ -12827,13 +12827,13 @@
    "lang": "pt",
    "kind": "shortDay",
    "date": "2026-01-05",
-   "out": "5 de jan."
+   "out": "5/01"
   },
   {
    "lang": "pt",
    "kind": "shortDayYear",
    "date": "2026-01-05",
-   "out": "5 de jan. de 2026"
+   "out": "5/01/2026"
   },
   {
    "lang": "pt",
@@ -12845,13 +12845,13 @@
    "lang": "pt",
    "kind": "shortDay",
    "date": "2026-02-28",
-   "out": "28 de fev."
+   "out": "28/02"
   },
   {
    "lang": "pt",
    "kind": "shortDayYear",
    "date": "2026-02-28",
-   "out": "28 de fev. de 2026"
+   "out": "28/02/2026"
   },
   {
    "lang": "pt",
@@ -12863,13 +12863,13 @@
    "lang": "pt",
    "kind": "shortDay",
    "date": "2026-03-01",
-   "out": "1 de mar."
+   "out": "1/03"
   },
   {
    "lang": "pt",
    "kind": "shortDayYear",
    "date": "2026-03-01",
-   "out": "1 de mar. de 2026"
+   "out": "1/03/2026"
   },
   {
    "lang": "pt",
@@ -12881,13 +12881,13 @@
    "lang": "pt",
    "kind": "shortDay",
    "date": "2026-04-30",
-   "out": "30 de abr."
+   "out": "30/04"
   },
   {
    "lang": "pt",
    "kind": "shortDayYear",
    "date": "2026-04-30",
-   "out": "30 de abr. de 2026"
+   "out": "30/04/2026"
   },
   {
    "lang": "pt",
@@ -12899,13 +12899,13 @@
    "lang": "pt",
    "kind": "shortDay",
    "date": "2026-05-31",
-   "out": "31 de mai."
+   "out": "31/05"
   },
   {
    "lang": "pt",
    "kind": "shortDayYear",
    "date": "2026-05-31",
-   "out": "31 de mai. de 2026"
+   "out": "31/05/2026"
   },
   {
    "lang": "pt",
@@ -12917,13 +12917,13 @@
    "lang": "pt",
    "kind": "shortDay",
    "date": "2026-06-15",
-   "out": "15 de jun."
+   "out": "15/06"
   },
   {
    "lang": "pt",
    "kind": "shortDayYear",
    "date": "2026-06-15",
-   "out": "15 de jun. de 2026"
+   "out": "15/06/2026"
   },
   {
    "lang": "pt",
@@ -12935,13 +12935,13 @@
    "lang": "pt",
    "kind": "shortDay",
    "date": "2026-07-04",
-   "out": "4 de jul."
+   "out": "4/07"
   },
   {
    "lang": "pt",
    "kind": "shortDayYear",
    "date": "2026-07-04",
-   "out": "4 de jul. de 2026"
+   "out": "4/07/2026"
   },
   {
    "lang": "pt",
@@ -12953,13 +12953,13 @@
    "lang": "pt",
    "kind": "shortDay",
    "date": "2026-08-09",
-   "out": "9 de ago."
+   "out": "9/08"
   },
   {
    "lang": "pt",
    "kind": "shortDayYear",
    "date": "2026-08-09",
-   "out": "9 de ago. de 2026"
+   "out": "9/08/2026"
   },
   {
    "lang": "pt",
@@ -12971,13 +12971,13 @@
    "lang": "pt",
    "kind": "shortDay",
    "date": "2026-09-30",
-   "out": "30 de set."
+   "out": "30/09"
   },
   {
    "lang": "pt",
    "kind": "shortDayYear",
    "date": "2026-09-30",
-   "out": "30 de set. de 2026"
+   "out": "30/09/2026"
   },
   {
    "lang": "pt",
@@ -12989,13 +12989,13 @@
    "lang": "pt",
    "kind": "shortDay",
    "date": "2026-10-10",
-   "out": "10 de out."
+   "out": "10/10"
   },
   {
    "lang": "pt",
    "kind": "shortDayYear",
    "date": "2026-10-10",
-   "out": "10 de out. de 2026"
+   "out": "10/10/2026"
   },
   {
    "lang": "pt",
@@ -13007,13 +13007,13 @@
    "lang": "pt",
    "kind": "shortDay",
    "date": "2026-11-11",
-   "out": "11 de nov."
+   "out": "11/11"
   },
   {
    "lang": "pt",
    "kind": "shortDayYear",
    "date": "2026-11-11",
-   "out": "11 de nov. de 2026"
+   "out": "11/11/2026"
   },
   {
    "lang": "pt",
@@ -13025,13 +13025,13 @@
    "lang": "pt",
    "kind": "shortDay",
    "date": "2026-12-25",
-   "out": "25 de dez."
+   "out": "25/12"
   },
   {
    "lang": "pt",
    "kind": "shortDayYear",
    "date": "2026-12-25",
-   "out": "25 de dez. de 2026"
+   "out": "25/12/2026"
   },
   {
    "lang": "pt",
@@ -13043,13 +13043,13 @@
    "lang": "pt",
    "kind": "shortDay",
    "date": "1999-04-01",
-   "out": "1 de abr."
+   "out": "1/04"
   },
   {
    "lang": "pt",
    "kind": "shortDayYear",
    "date": "1999-04-01",
-   "out": "1 de abr. de 1999"
+   "out": "1/04/1999"
   },
   {
    "lang": "pt",
@@ -13151,7 +13151,7 @@
    "lang": "pt",
    "kind": "region",
    "code": "CW",
-   "out": "Curaçao"
+   "out": "Curaçau"
   },
   {
    "lang": "pt",
@@ -13163,13 +13163,13 @@
    "lang": "pt",
    "kind": "region",
    "code": "MK",
-   "out": "Macedônia do Norte"
+   "out": "Macedónia do Norte"
   },
   {
    "lang": "pt",
    "kind": "region",
    "code": "CI",
-   "out": "Costa do Marfim"
+   "out": "Côte d’Ivoire (Costa do Marfim)"
   },
   {
    "lang": "pt",
@@ -13181,7 +13181,7 @@
    "lang": "pt",
    "kind": "region",
    "code": "CZ",
-   "out": "Tchéquia"
+   "out": "Chéquia"
   },
   {
    "lang": "pt",
@@ -13193,7 +13193,7 @@
    "lang": "pt",
    "kind": "region",
    "code": "PS",
-   "out": "Territórios palestinos"
+   "out": "Territórios palestinianos"
   },
   {
    "lang": "pt",
@@ -13229,7 +13229,7 @@
    "lang": "pt",
    "kind": "region",
    "code": "QO",
-   "out": "Oceania Remota"
+   "out": "Oceânia Insular"
   }
  ]
 }

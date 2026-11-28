@@ -109,14 +109,14 @@ defmodule Runlight.Messages do
       l when l in ["en", "de"] ->
         if i == "1" and v == 0, do: "one", else: "other"
 
-      "es" ->
+      l when l in ["es", "pt"] ->
         cond do
           i == "1" and v == 0 -> "one"
           million and v == 0 -> "many"
           true -> "other"
         end
 
-      l when l in ["fr", "pt"] ->
+      "fr" ->
         cond do
           i in ["0", "1"] -> "one"
           million and v == 0 -> "many"

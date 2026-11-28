@@ -79,8 +79,8 @@ def plural(lang: str, n: int | float) -> str:
     and visible decimals v are read from that. Any other language answers "other".
 
     - en, de: one when i = 1 and v = 0
-    - es: one when n = 1; many when i is a non-zero multiple of a million and v = 0
-    - fr, pt: one when i is 0 or 1; many as in es
+    - es, pt (Portugal's): one when n = 1; many when i is a non-zero multiple of a million and v = 0
+    - fr: one when i is 0 or 1; many as in es
     """
     if not _js.is_finite(n):
         return "other"
@@ -89,11 +89,11 @@ def plural(lang: str, n: int | float) -> str:
     million = i != "0" and len(i) >= 7 and i.endswith("000000")
     if lang in ("en", "de"):
         return "one" if i == "1" and v == 0 else "other"
-    if lang == "es":
+    if lang in ("es", "pt"):
         if i == "1" and v == 0:
             return "one"
         return "many" if million and v == 0 else "other"
-    if lang in ("fr", "pt"):
+    if lang == "fr":
         if i in ("0", "1"):
             return "one"
         return "many" if million and v == 0 else "other"

@@ -19,8 +19,9 @@ const LANGS: [&str; 5] = ["en", "de", "es", "fr", "pt"];
 
 fn group(lang: &str) -> &'static str {
     match lang {
-        "de" | "es" | "pt" => ".",
+        "de" | "es" => ".",
         "fr" => "\u{202F}",
+        "pt" => "\u{A0}",
         _ => ",",
     }
 }
@@ -110,13 +111,14 @@ const SHORT_MONTHS: [[&str; 12]; 5] = [
     ["jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."],
 ];
 
-/// `{ month: "long", year: "numeric" }`, then `{ month: "short", day: "numeric" }` without and with the year.
+/// `{ month: "long", year: "numeric" }`, then `{ month: "short", day: "numeric" }` without and with the year. `{n}` is
+/// the month as two digits, which Portugal's Portuguese writes in place of its short name.
 const DATE_PATTERNS: [[&str; 3]; 5] = [
     ["{M} {y}", "{m} {d}", "{m} {d}, {y}"],
     ["{M} {y}", "{d}. {m}", "{d}. {m} {y}"],
     ["{M} de {y}", "{d} {m}", "{d} {m} {y}"],
     ["{M} {y}", "{d} {m}", "{d} {m} {y}"],
-    ["{M} de {y}", "{d} de {m}", "{d} de {m} de {y}"],
+    ["{M} de {y}", "{d}/{n}", "{d}/{n}/{y}"],
 ];
 
 /// The language's place in the tables, English for one not known.
@@ -248,6 +250,7 @@ fn date_text(lang: &str, date: &str, pattern: usize) -> String {
     DATE_PATTERNS[at][pattern]
         .replace("{M}", MONTHS[at][month])
         .replace("{m}", SHORT_MONTHS[at][month])
+        .replace("{n}", &format!("{:02}", month + 1))
         .replace("{d}", &d.to_string())
         .replace("{y}", &y.to_string())
 }
@@ -305,8 +308,8 @@ fn written(lang: &str, negative: bool, digits: &str, point: i64, min: usize, max
     while fraction.len() < min {
         fraction.push('0');
     }
-    // Spanish groups only from five digits on (CLDR's minimum grouping digits of 2).
-    let grouped = if lang == "es" && whole.len() < 5 {
+    // Spanish and Portugal's Portuguese group only from five digits on (CLDR's minimum grouping digits of 2).
+    let grouped = if (lang == "es" || lang == "pt") && whole.len() < 5 {
         whole.to_string()
     } else {
         let mut out = String::new();
