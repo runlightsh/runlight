@@ -437,4 +437,81 @@ class MailTest < Minitest::Test
     ).text)
     assert_equal %w[resend webhook], answer["services"].map { |s| s["id"] }
   end
+
+  def test_tests_asked_for_at_once_send_one_samples_wait_a_minute_per_site_and_a_site_sends_at_most_20_in_an_hour
+    now = Time.utc(2026, 10, 7, 12).to_i * 1000
+    sent = []
+    fail_with = ""
+    rl = Runlight::Core.new(
+      store: Runlight::Stores.sqlite(":memory:"),
+      sites: [{ id: "blog", hostnames: ["blog.example.com"] }, { id: "shop", hostnames: ["shop.example.com"] }],
+      now: -> { now },
+      mail: {
+        from: "site@example.com",
+        via: "WordPress",
+        send: lambda do |m|
+          # Slow, as a real service is, so requests sent together are all waiting at once.
+          sleep 0.02
+          raise fail_with unless fail_with == ""
+
+          sent << m
+        end,
+      }
+    )
+    token = "t" * 32
+    routes = rl.routes({ "token" => token, "origin" => "https://stats.example.com" })
+    call = lambda do |method, path, body = nil|
+      answer = routes.handle(Runlight::Http::Request.new("https://stats.example.com/runlight#{path}", method: method,
+                                                         headers: { "authorization" => "Bearer #{token}", "content-type" => "application/json" },
+                                                         body: body.nil? ? "" : Runlight::Json.encode(body)))
+      [answer.status, Runlight::Json.decode(answer.text)]
+    end
+    test_mail = -> { call.call("POST", "/api/mail/test", { "to" => "jon@example.com" }) }
+
+    # Five tests at once: the minute is taken before the first goes out, so one is sent.
+    tests = Array.new(5) { Thread.new { test_mail.call } }.map(&:value)
+    assert_equal [200, 429, 429, 429, 429], tests.map(&:first).sort
+    assert_equal 1, sent.length
+    # A test that failed gives its minute back, so it can be tried again once the setting is fixed.
+    now += 60_000
+    fail_with = "SMTP connect() failed"
+    assert_equal 400, test_mail.call[0]
+    fail_with = ""
+    assert_equal 200, test_mail.call[0]
+    assert_equal 2, sent.length
+
+    # Samples wait a minute for the whole site, so another report, or one deleted and added again, starts no new count.
+    report = ->(site, email) { call.call("POST", "/api/reports?site=#{site}", { "email" => email, "frequency" => "weekly" })[1]["report"]["id"] }
+    first = report.call("blog", "a@example.com")
+    second = report.call("blog", "b@example.com")
+    assert_equal 200, call.call("POST", "/api/reports/#{first}/send?site=blog")[0]
+    soon = call.call("POST", "/api/reports/#{second}/send?site=blog")
+    assert_equal [429, "sample_soon"], [soon[0], soon[1]["code"]]
+    assert_equal 200, call.call("DELETE", "/api/reports/#{first}?site=blog")[0]
+    added = report.call("blog", "a@example.com")
+    assert_equal 429, call.call("POST", "/api/reports/#{added}/send?site=blog")[0]
+    shop = report.call("shop", "c@example.com")
+    assert_equal 200, call.call("POST", "/api/reports/#{shop}/send?site=shop")[0], "another site has its own minute"
+
+    # A minute apart, a site's samples still stop at 20 an hour, and the install's tests at 20 too.
+    (1...20).each do |i|
+      now += 60_000
+      assert_equal 200, call.call("POST", "/api/reports/#{i.odd? ? second : added}/send?site=blog")[0], "sample #{i + 1}"
+    end
+    now += 60_000
+    hourly = call.call("POST", "/api/reports/#{second}/send?site=blog")
+    assert_equal [429, { "error" => "20 test emails and samples went out in the last hour. Try again later.", "code" => "mail_hourly", "params" => { "count" => "20" } }], hourly
+    assert_equal 200, call.call("POST", "/api/reports/#{shop}/send?site=shop")[0], "another site is not held up"
+    (2...20).each do |i|
+      now += 60_000
+      assert_equal 200, test_mail.call[0], "test #{i + 1}"
+    end
+    now += 60_000
+    assert_equal "mail_hourly", test_mail.call[1]["code"]
+    # An hour after the first ones, they can go again.
+    now += 60 * 60_000
+    assert_equal 200, call.call("POST", "/api/reports/#{second}/send?site=blog")[0]
+    assert_equal 200, test_mail.call[0]
+  end
+
 end

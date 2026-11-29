@@ -264,6 +264,30 @@ final class CountingTest extends StoreTestCase
     }
 
     #[DataProvider('kinds')]
+    public function testAnAmountSentWithAnEventCountsOnlyFrom0UpToABillionWhateverAVisitorSends(string $kind): void
+    {
+        $store = $this->store($kind);
+        $t = self::NOW - self::HOUR;
+        // Any visitor can send any amount, a negative one or a huge one too, as text, as the tracker keeps every
+        // property, or as a JSON number, as another writer could.
+        $amounts = [10, '2.50', 999999999, -3, '-5', '-0.5', 1e9, '1000000000', '1000000000.00', 1e12, '12345678901', '1e3', '+4', ' 6', '4', -7, 2e9, 0.5, '.5', '5.'];
+        foreach ($amounts as $i => $amount) {
+            Seed::visit($store, "s$i", "v$i", $t, [], [['pageview', '/', $t, "p$i"], ['event', 'Purchase', $t + 1, ['revenue' => $amount]]]);
+        }
+        $purchase = Goals::goalFrom(['name' => 'Purchase', 'kind' => 'event', 'match' => 'Purchase', 'valueMode' => 'prop', 'valueProp' => 'revenue', 'currency' => 'usd'], 'default', [], self::NOW);
+        $store->saveGoal($purchase);
+        // 10 + 2.50 + 999999999 + 4 + 0.5: negatives, a billion or more, and anything not plain digits add nothing.
+        $sum = 1000000016.0;
+        $all = $store->goalTotalsAll(self::today(), $store->goals('default'));
+        $this->assertSame(count($amounts), $all[$purchase['id']]['conversions'], 'every purchase still counts as a conversion');
+        $this->assertEqualsWithDelta($sum, $all[$purchase['id']]['revenue'], 1e-6);
+        $this->assertEqualsWithDelta($sum, $store->goalTotals(self::today(), $purchase)['revenue'], 1e-6);
+        $this->assertEqualsWithDelta($sum, array_sum(array_column($store->goalBreakdown(self::today(), $purchase, 'path'), 'revenue')), 1e-6, 'the breakdown sums the same way');
+        $series = $store->goalSeries(['site' => 'default', 'filters' => []], $purchase, [['start' => self::NOW - 12 * self::HOUR, 'end' => self::NOW], ['start' => self::NOW, 'end' => self::NOW + 12 * self::HOUR]]);
+        $this->assertEqualsWithDelta($sum, array_sum(array_column($series, 'revenue')), 1e-6, 'and so does the chart');
+    }
+
+    #[DataProvider('kinds')]
     public function testRenamingAClickGoalRenamesItsPastClicks(string $kind): void
     {
         $store = $this->store($kind);

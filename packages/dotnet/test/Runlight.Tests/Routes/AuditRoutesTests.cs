@@ -167,4 +167,54 @@ public sealed class AuditRoutesTests : RoutesTestCase
         Assert.Equal(403, moved.Status);
         Assert.Equal("site_domains", ((JsObject)global::Runlight.Json.Parse(moved.Text())!).Str("code"));
     }
+
+    [Fact]
+    public async Task An_account_kept_to_one_site_adds_no_link_domain_under_another_sites_name()
+    {
+        var rl = new Runlight(new RunlightOptions { Store = await Databases.FreshAsync("sqlite"), Secret = new string('k', 64), Sites = [Site("alpha", hostnames: ["alpha.runlight-test.com"]), Site("beta", hostnames: ["beta.runlight-test.com"])] });
+        var routes = rl.Routes(new RoutesOptions { Token = "app-token", Accounts = true, Origin = "https://dash.runlight-test.com" });
+        Task<Response> Handler(Request r) => routes.HandleAsync(r);
+        static Request Form(string path, params (string Name, string Value)[] fields)
+        {
+            var parameters = new SearchParams();
+            foreach (var (name, value) in fields)
+            {
+                parameters.Append(name, value);
+            }
+            return new Request("https://dash.runlight-test.com" + path, "POST", H(("content-type", "application/x-www-form-urlencoded")), parameters.ToString());
+        }
+        static string CookieOf(Response response) => (response.Headers.Get("set-cookie") ?? "").Split(';')[0];
+        Task<Response> Json(string cookie, string path, object body) =>
+            Handler(new Request("https://dash.runlight-test.com/runlight" + path, "POST", H(("cookie", cookie), ("content-type", "application/json")), global::Runlight.Json.Stringify(body)));
+
+        string owner = CookieOf(await Handler(Form("/runlight/setup", ("code", "app-token"), ("email", "owner@example.com"), ("password", "a long password"), ("again", "a long password"))));
+        var sent = (JsObject)global::Runlight.Json.Parse((await Json(owner, "/api/people", new JsObject { ["email"] = "member@example.com", ["role"] = "member", ["site"] = "alpha" })).Text())!;
+        var link = new Url(sent.Str("link")!);
+        string member = CookieOf(await Handler(Form("/runlight/invite", ("code", link.SearchParams.Get("code") ?? ""), ("password", "another long password"), ("again", "another long password"))));
+        var refused = await Json(member, "/api/link-domains", new JsObject { ["domain"] = "t.beta.runlight-test.com" });
+        Assert.Equal(403, refused.Status);
+        Assert.Equal("domain_other_site", ((JsObject)global::Runlight.Json.Parse(refused.Text())!).Str("code"));
+        Assert.Equal(201, (await Json(member, "/api/link-domains", new JsObject { ["domain"] = "t.alpha.runlight-test.com" })).Status);
+    }
+
+    [Theory]
+    [MemberData(nameof(Databases.KindData), MemberType = typeof(Databases))]
+    public async Task Two_setups_sent_at_once_with_the_code_make_one_owner(string kind)
+    {
+        var rl = new Runlight(new RunlightOptions { Store = await Databases.FreshAsync(kind), Secret = new string('k', 64), Site = Site(hostnames: ["example.com"]) });
+        var routes = rl.Routes(new RoutesOptions { Token = "app-token", Accounts = true });
+        Task<Response> Setup(string email)
+        {
+            var parameters = new SearchParams();
+            foreach (var (name, value) in new[] { ("code", "app-token"), ("email", email), ("password", "a long password"), ("again", "a long password") })
+            {
+                parameters.Append(name, value);
+            }
+            return Task.Run(() => routes.HandleAsync(new Request("https://example.com/runlight/setup", "POST", H(("content-type", "application/x-www-form-urlencoded")), parameters.ToString())));
+        }
+        var answers = await Task.WhenAll(Setup("first@example.com"), Setup("second@example.com"), Setup("third@example.com"));
+        Assert.Equal(["/runlight/", "/runlight/login", "/runlight/login"], answers.Select(a => a.Headers.Get("location") ?? "").Order(StringComparer.Ordinal));
+        var users = await new global::Runlight.Accounts.Accounts(rl.Store, new string('k', 64)).ListAsync();
+        Assert.Equal(["owner"], users.Select(u => u.Str("role")));
+    }
 }

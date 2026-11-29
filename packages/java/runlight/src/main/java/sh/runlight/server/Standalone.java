@@ -276,7 +276,7 @@ public final class Standalone {
 
     // Accounts, shared with apps that turn them on. The first one is made with the one-time code,
     // or with the token when there is no code, and emails link to the public address, or else the
-    // first name the owner or an admin signed in from.
+    // first name the owner or an admin of every site signed in from.
     String code = options.setupCode;
     Map<String, Object> web = new LinkedHashMap<>();
     web.put("runlight", rl);
@@ -354,8 +354,13 @@ public final class Standalone {
       }
     }
     Object access = web.access(request);
+    // An admin kept to one site has full access to it, but must not choose the address every
+    // email links to.
     if (Boolean.TRUE.equals(access)) {
-      learnHost(request);
+      Map<String, Object> user = web.signedIn(request);
+      if (user == null || user.get("site") == null) {
+        learnHost(request);
+      }
     }
     return access;
   }
@@ -409,9 +414,10 @@ public final class Standalone {
   }
 
   /**
-   * Only the owner and admins teach the server its names, since anyone else could fill the list
-   * with made-up ones, and only real domain names. Names that are already link domains are left
-   * out.
+   * Only the owner and admins teach the server its names, and only one who can see every site,
+   * since anyone else could fill the list with made-up ones, and without RUNLIGHT_URL the first
+   * name is where invitations and sign-in links point. Only real domain names. Names that are
+   * already link domains are left out.
    */
   private void learnHost(Request request) {
     hostsLock.lock();

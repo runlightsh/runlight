@@ -432,8 +432,11 @@ class Accounts:
             used = self.store.setting(key)
             if expires <= _js.number(0 if used is None else used):
                 return None
-            self.store.set_setting(key, _js.string(expires))
-            return user
+            # One write that holds only if nobody used a link since it was read, so of two processes opening it at
+            # once, or two Accounts on one store, which do not wait for each other's turns, one gets in.
+            mark = _js.string(expires)
+            won = self.store.add_setting(key, mark) if used is None else self.store.swap_setting(key, used, mark)
+            return user if won else None
 
         return self._turn(use)
 
@@ -545,6 +548,13 @@ class Accounts:
             self.store.set_setting(f"login-link-used:{id}", None)
 
         self._turn(change)
+
+    def set_up(self, email: str, password: str, now: int) -> dict[str, Any] | None:
+        """Makes the first account, the owner, from the setup page, or None when there is one already. It takes a
+        turn, so two setups sent at once with the code make one owner, and the other finds the account made."""
+        # The tables first: making them takes the same lock as a turn.
+        self._init()
+        return self._turn(lambda: self.set_password(email, password, now) if self.count() == 0 else None)
 
     def set_password(self, email: str, password: str, now: int, role: str | None = None, site: str | None = None) -> dict[str, Any]:
         """Makes an account, or sets a new password on an existing one. A new account is the owner when it is the

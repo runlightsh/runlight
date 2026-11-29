@@ -604,3 +604,67 @@ async fn deleting_a_site_removes_the_accounts_and_invitations_kept_to_it_and_no_
     assert_eq!(gone.status, 200, "{}", gone.json_body().unwrap().to_json());
     assert_eq!(emails().await, ["bob@example.com", "jon@example.com"]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_setups_sent_at_once_with_the_code_make_one_owner() {
+    let app = app(false, None).await;
+    let setup = |email: &'static str| {
+        let routes = app.routes.clone();
+        tokio::spawn(async move {
+            let fields = [
+                ("code", "app-token"),
+                ("email", email),
+                ("password", "a long password"),
+                ("again", "a long password"),
+            ];
+            routes.handle(form("/setup", &fields)).await.headers.get("location").unwrap_or_default()
+        })
+    };
+    let runs = [setup("first@example.com"), setup("second@example.com"), setup("third@example.com")];
+    let mut places = Vec::new();
+    for run in runs {
+        places.push(run.await.unwrap());
+    }
+    places.sort();
+    assert_eq!(
+        places,
+        ["/runlight/", "/runlight/login", "/runlight/login"],
+        "one signs in, the others are sent to sign in"
+    );
+    let accounts = runlight::accounts::Accounts::new(app.rl.store().clone(), "k".repeat(64));
+    let roles: Vec<_> = accounts.list().await.unwrap().into_iter().map(|u| u.role).collect();
+    assert_eq!(roles, [runlight::accounts::Role::Owner]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_kept_to_one_site_adds_no_link_domain_under_another_sites_name() {
+    let mut options = RunlightOptions::new(runlight_sqlx::connect(":memory:").await.unwrap());
+    let site = |id: &str| SiteOptions {
+        id: Some(id.into()),
+        name: Some(id.into()),
+        hostnames: Some(vec![format!("{id}.runlight-test.com")]),
+        ..SiteOptions::default()
+    };
+    options.sites = Some(vec![site("alpha"), site("beta")]);
+    options.secret = Some("k".repeat(64));
+    let rl = Runlight::new(options).unwrap();
+    let routes = rl
+        .routes(RoutesOptions {
+            token: TokenOption::Given("app-token".into()),
+            accounts: true,
+            origin: Some("https://dash.runlight-test.com".into()),
+            ..RoutesOptions::default()
+        })
+        .unwrap();
+    let app = App { rl, routes, now: Arc::new(AtomicI64::new(NOW)), hook: Arc::default() };
+    let owner = app.owner().await;
+    let member = app.invited_to(&owner, "member@example.com", "member", "alpha").await;
+    let add = async |domain: &str| {
+        let body = runlight::obj! { "domain" => domain };
+        app.routes.handle(json(&member, "POST", "/api/link-domains?site=alpha", &body)).await
+    };
+    let refused = add("t.beta.runlight-test.com").await;
+    assert_eq!(refused.status, 403);
+    assert_eq!(refused.json_body().unwrap().at("code").as_str(), Some("domain_other_site"));
+    assert_eq!(add("t.alpha.runlight-test.com").await.status, 201);
+}

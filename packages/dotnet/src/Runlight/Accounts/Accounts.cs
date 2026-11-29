@@ -68,6 +68,9 @@ public sealed class Accounts
     /// <summary>One change to who has an account at a time, in this process.</summary>
     private readonly SemaphoreSlim _turn = new(1, 1);
 
+    /// <summary>The tables made once in this process, however many callers ask at once.</summary>
+    private readonly SemaphoreSlim _init = new(1, 1);
+
     public Accounts(SqlStore store, string secret)
     {
         _store = store;
@@ -109,6 +112,24 @@ public sealed class Accounts
         {
             return;
         }
+        // Callers at once in this process wait for the first, since SQLite has no lock to wait on.
+        await _init.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!_ready)
+            {
+                await MakeTablesAsync(cancellationToken).ConfigureAwait(false);
+                _ready = true;
+            }
+        }
+        finally
+        {
+            _init.Release();
+        }
+    }
+
+    private async Task MakeTablesAsync(CancellationToken cancellationToken)
+    {
         // Several processes starting at once create the tables one at a time.
         await Db.ExclusiveAsync(
             async db =>
@@ -156,7 +177,6 @@ public sealed class Accounts
                 return true;
             },
             cancellationToken).ConfigureAwait(false);
-        _ready = true;
     }
 
     private static List<object?> RecoveryList(object? stored) =>
@@ -339,8 +359,12 @@ public sealed class Accounts
                 {
                     return null;
                 }
-                await _store.SetSettingAsync(key, Js.String(expires), cancellationToken).ConfigureAwait(false);
-                return user;
+                // One write that holds only if nobody used a link since it was read, so of two processes opening it at once,
+                // or two Accounts on one store, which do not wait for each other's turns, one gets in.
+                bool won = used == null
+                    ? await _store.AddSettingAsync(key, Js.String(expires), cancellationToken).ConfigureAwait(false)
+                    : await _store.SwapSettingAsync(key, used, Js.String(expires), cancellationToken).ConfigureAwait(false);
+                return won ? user : null;
             },
             cancellationToken).ConfigureAwait(false);
     }
@@ -496,6 +520,21 @@ public sealed class Accounts
                 await _store.SetSettingAsync("login-link-used:" + id, null, cancellationToken).ConfigureAwait(false);
                 return true;
             },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Makes the first account, the owner, from the setup page, or null when there is one already. It takes a turn,
+    /// so two setups sent at once with the code make one owner, and the other finds the account made.
+    /// </summary>
+    public async Task<JsObject?> SetUpAsync(string email, string password, long now, CancellationToken cancellationToken = default)
+    {
+        // The tables first: making them takes the same lock as a turn.
+        await InitAsync(cancellationToken).ConfigureAwait(false);
+        return await TurnAsync<JsObject?>(
+            async () => await CountAsync(cancellationToken).ConfigureAwait(false) == 0
+                ? await SetPasswordAsync(email, password, now, null, cancellationToken).ConfigureAwait(false)
+                : null,
             cancellationToken).ConfigureAwait(false);
     }
 

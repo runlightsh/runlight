@@ -5,6 +5,7 @@ import java.security.MessageDigest;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -360,8 +361,21 @@ public final class Routes {
   /** Requests from a member: full access apart from the install-wide controls. */
   private final Map<Request, Boolean> members = Collections.synchronizedMap(new WeakHashMap<>());
 
-  /** When a sample report last went out, per report, or per site for a hub. */
+  /** When each site's last sample went out, and the last test email through each mail service. */
   private final Map<String, Long> sampleSent = new ConcurrentHashMap<>();
+
+  /**
+   * The most test emails and samples a site sends in an hour, and test emails the install sends.
+   */
+  private static final int MAIL_PER_HOUR = 20;
+
+  private static final long HOUR_MS = 3_600_000;
+
+  /**
+   * When each site's test emails and samples of the last hour went out, and the install's test
+   * emails, which belong to no site. Read and changed only while holding sampleSent.
+   */
+  private final Map<String, List<Long>> mailSent = new HashMap<>();
 
   /** Questions to the assistant in the last hour, and being answered now, per person. */
   private static final class Asked {
@@ -392,6 +406,7 @@ public final class Routes {
     // Null leaves the routes open on purpose; an unset RUNLIGHT_TOKEN is no token (""), never open.
     String envToken = Env.get("RUNLIGHT_TOKEN");
     this.token = options.tokenSet ? options.token : envToken != null ? envToken : "";
+    Runlight.warnIfShort("token", this.token);
     this.cronSecret = options.cronSecret != null ? options.cronSecret : Env.get("CRON_SECRET");
     this.observeKey =
         options.observeKey != null ? options.observeKey : Env.get("RUNLIGHT_OBSERVE_KEY");
@@ -1199,6 +1214,40 @@ public final class Routes {
     return managed.containsKey(request) || siteOnly(request);
   }
 
+  /**
+   * Takes one of the mails a site may send in an hour, and says when it was taken, or null when
+   * they are used up. A member can add a site's reports and send each a sample, so the minute
+   * between samples alone would still let them send without end. Called holding sampleSent.
+   */
+  private Long takeMail(String key) {
+    long now = rl.now();
+    List<Long> sent = mailSent.computeIfAbsent(key, k -> new ArrayList<>());
+    sent.removeIf(at -> now - at >= HOUR_MS);
+    if (sent.size() >= MAIL_PER_HOUR) {
+      return null;
+    }
+    sent.add(now);
+    return now;
+  }
+
+  /** Gives back a mail taken with {@link #takeMail}, for one that did not go out. */
+  private void releaseMail(String key, long at) {
+    synchronized (sampleSent) {
+      List<Long> sent = mailSent.get(key);
+      if (sent != null) {
+        sent.remove(Long.valueOf(at));
+      }
+    }
+  }
+
+  private Response mailHourly() {
+    return coded(
+        MAIL_PER_HOUR + " test emails and samples went out in the last hour. Try again later.",
+        "mail_hourly",
+        429,
+        Json.object("count", Integer.toString(MAIL_PER_HOUR)));
+  }
+
   private Object canRead(Request request) {
     if (managed.containsKey(request)) {
       return true;
@@ -1544,6 +1593,35 @@ public final class Routes {
           "domain_in_use",
           400,
           Json.object("domain", domain));
+    }
+    // A name under another site's, such as t.a.com for a.com or www.a.com, would serve redirects
+    // on that site's name, so only someone who can reach every site adds one: a member of one site
+    // on a shared install, or a hub, cannot. Their own site's names are theirs to use, as
+    // go.example.com is for example.com.
+    if (restricted(request)) {
+      for (Map<String, Object> s : sites()) {
+        if (site.equals(s.get("id"))) {
+          continue;
+        }
+        List<Object> names = new ArrayList<>(Js.list(s.get("hostnames")));
+        Map<String, Object> remote = rl.remote((String) s.get("id"));
+        if (remote != null && remote.get("hostnames") instanceof List<?> l) {
+          names.addAll(l);
+        }
+        for (Object name : names) {
+          String under = hostName(Js.string(name));
+          if (domain.endsWith("." + under)) {
+            return coded(
+                domain
+                    + " is under "
+                    + under
+                    + ", which belongs to another site. Only someone with access to that site can add it.",
+                "domain_other_site",
+                403,
+                Json.object("domain", domain, "host", under));
+          }
+        }
+      }
     }
     for (Map<String, Object> d : store().linkDomains()) {
       if (domain.equals(d.get("domain"))) {
@@ -2282,9 +2360,24 @@ public final class Routes {
                 + Js.string(orEmpty(settings, "source"))
                 + ":"
                 + Js.string(orEmpty(settings, "service"));
-        if (rl.now() - sampleSent.getOrDefault(tested, 0L) < 60_000) {
-          return coded(
-              "A test went out a moment ago. Wait a minute and try again.", "test_soon", 429);
+        Long before;
+        long at;
+        Long hour;
+        synchronized (sampleSent) {
+          before = sampleSent.get(tested);
+          at = rl.now();
+          if (at - (before == null ? 0L : before) < 60_000) {
+            return coded(
+                "A test went out a moment ago. Wait a minute and try again.", "test_soon", 429);
+          }
+          // Tests belong to no site, so the install's own hour counts them.
+          hour = takeMail("test");
+          if (hour == null) {
+            return mailHourly();
+          }
+          // The minute is taken before the test goes out, so of tests asked for at once only one
+          // is sent.
+          sampleSent.put(tested, at);
         }
         Messages.Translator t = Messages.translator(text(body, "lang", "en"));
         Map<String, Object> service = service(settings.get("service"));
@@ -2293,22 +2386,36 @@ public final class Routes {
                 ? Js.string(orEmpty(settings, "via"))
                 : service == null ? "" : (String) service.get("name");
         String said = t.t("email.test.body", Json.object("service", name));
-        rl.sendMail(
-            Json.object(
-                "to",
-                to,
-                "subject",
-                t.t("email.test.subject"),
-                "text",
-                said,
-                "html",
-                Version.emailLogo((origin != null ? origin : url.origin()) + base)
-                    + "<p style=\"font-family:sans-serif;font-size:15px\">"
-                    + escapeHtml(said)
-                    + "</p>"));
-        // Counted once it went out, so a test that failed can be tried again as soon as the
-        // setting is fixed.
-        sampleSent.put(tested, rl.now());
+        try {
+          rl.sendMail(
+              Json.object(
+                  "to",
+                  to,
+                  "subject",
+                  t.t("email.test.subject"),
+                  "text",
+                  said,
+                  "html",
+                  Version.emailLogo((origin != null ? origin : url.origin()) + base)
+                      + "<p style=\"font-family:sans-serif;font-size:15px\">"
+                      + escapeHtml(said)
+                      + "</p>"));
+        } catch (RuntimeException error) {
+          // Given back when it failed, so a test can be tried again as soon as the setting is
+          // fixed.
+          synchronized (sampleSent) {
+            Long marked = sampleSent.get(tested);
+            if (marked != null && marked == at) {
+              if (before == null) {
+                sampleSent.remove(tested);
+              } else {
+                sampleSent.put(tested, before);
+              }
+            }
+          }
+          releaseMail("test", hour);
+          throw error;
+        }
         return json(Json.object("ok", true));
       }
 
@@ -2391,11 +2498,11 @@ public final class Routes {
       }
       boolean send = match.group(2) != null;
       if (send && method.equals("POST")) {
-        // A sample at most once a minute per report, so the send button cannot be used to flood an
-        // inbox. A hub sends one every ten minutes for the whole site, so adding reports again
-        // does not start a new count.
+        // A sample at most once a minute per site, so the send button cannot be used to flood an
+        // inbox, and adding reports again, or deleting one and adding it back, does not start a
+        // new count. A hub sends one every ten minutes for the whole site.
         boolean viaHub = managed.containsKey(request);
-        String key = viaHub ? "site:" + siteId : (String) report.get("id");
+        String key = viaHub ? "site:" + siteId : "sample:" + siteId;
         long wait = viaHub ? 600_000 : 60_000;
         synchronized (sampleSent) {
           long last = sampleSent.getOrDefault(key, 0L);
@@ -2409,6 +2516,9 @@ public final class Routes {
                     "A sample went out a moment ago. Wait a minute and try again.",
                     "sample_soon",
                     429);
+          }
+          if (takeMail("site:" + siteId) == null) {
+            return mailHourly();
           }
           sampleSent.put(key, rl.now());
         }

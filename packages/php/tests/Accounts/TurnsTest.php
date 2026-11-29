@@ -6,6 +6,7 @@ namespace Runlight\Tests\Accounts;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Runlight\Accounts\Accounts;
 use Runlight\Store\SqlStore;
 use Runlight\Store\Stores;
 use Runlight\Tests\Store\Databases;
@@ -90,5 +91,38 @@ final class TurnsTest extends TestCase
         $store->migrate();
         $this->assertSame(5, array_sum(array_map('intval', $this->race('throttle', $args))));
         $store->close();
+    }
+
+    #[DataProvider('kinds')]
+    public function testSetupsSentAtOnceWithTheCodeMakeOneOwnerAndTheOthersAreSentToSignIn(string $kind): void
+    {
+        [$store, $args] = $this->shared($kind);
+        $store->migrate();
+        $where = $this->race('setup', $args);
+        sort($where);
+        $this->assertSame(['/runlight/', '/runlight/login', '/runlight/login', '/runlight/login'], $where);
+        $users = (new Accounts($store, str_repeat('k', 64)))->list();
+        $this->assertSame(['owner'], array_column($users, 'role'));
+        $store->close();
+    }
+
+    #[DataProvider('kinds')]
+    public function testASignInLinkOpenedFromSeveralProcessesAtOnceLetsOneIn(string $kind): void
+    {
+        [$store, $args] = $this->shared($kind);
+        $store->migrate();
+        $accounts = new Accounts($store, 'a server secret long enough');
+        $owner = $accounts->setPassword('owner@example.com', 'a long password', 1_791_288_000_000);
+        $this->assertSame(['in', 'out', 'out', 'out'], $this->sorted($this->race('link', [...$args, '1000'])), 'the first link, with nothing used before it');
+        $this->assertSame(['in', 'out', 'out', 'out'], $this->sorted($this->race('link', [...$args, '2000'])), 'a later link, once one was used');
+        $this->assertNull($accounts->fromLink($accounts->linkFor($owner, 1_791_288_000_000 + 1000), 1_791_288_000_000), 'and the earlier one stays used');
+        $store->close();
+    }
+
+    /** @param list<string> $list */
+    private function sorted(array $list): array
+    {
+        sort($list);
+        return $list;
     }
 }

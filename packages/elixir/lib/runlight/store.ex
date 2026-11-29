@@ -1952,7 +1952,6 @@ defmodule Runlight.Store do
     end
   end
 
-  # A numeric event property for one row, as SQL (0 when it is not a number). Property names are checked first.
   # Text Postgres will not read as jsonb: an escaped NUL, or half of a surrogate pair, each after an even number
   # of backslashes. JSON.stringify writes both for a string that holds them, and they are valid JSON.
   @pg_unreadable_props ~S"(?<!\\)(\\\\)*(\\u0000|\\u[dD][89abAB][0-9a-fA-F]{2}(?!\\u[dD][c-fC-F][0-9a-fA-F]{2}))|(?<!\\)(?<!\\u[dD][89abAB][0-9a-fA-F]{2})(\\\\)*\\u[dD][c-fC-F][0-9a-fA-F]{2}"
@@ -1963,34 +1962,46 @@ defmodule Runlight.Store do
   defp readable_props("postgres"), do: "(CASE WHEN e.props !~ '#{@pg_unreadable_props}' THEN e.props END)::jsonb"
   defp readable_props("mysql"), do: "(CASE WHEN JSON_VALID(e.props) THEN e.props END)"
 
+  # A goal's amount stays under this, a fixed one as it is saved and one sent with an event as it is summed. Written
+  # as 1e9 in a statement, which holds no long number.
+  @max_amount "1e9"
+
+  # A goal's amount from an event property for one row, as SQL: a number from 0 up to, but not including, a
+  # billion, and 0 for anything else. Any visitor can send any amount, so a negative one, or one past what a fixed
+  # amount may be, is left out of the sum at read time, which covers what was stored before too.
   defp prop_value(store, prop) do
     case dialect(store) do
       "postgres" ->
-        {"(CASE WHEN (#{readable_props("postgres")} ->> ?) ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (#{readable_props("postgres")} ->> ?)::numeric ELSE 0 END)",
-         [prop, prop]}
+        # Digits with one optional decimal point: no sign, so nothing below 0. The cast waits for the pattern,
+        # since Postgres may read the two sides of an AND in either order.
+        value = "(#{readable_props("postgres")} ->> ?)"
+
+        {"(CASE WHEN #{value} ~ '^[0-9]+(\\.[0-9]+)?$' THEN (CASE WHEN #{value}::numeric < #{@max_amount} THEN #{value}::numeric ELSE 0 END) ELSE 0 END)",
+         [prop, prop, prop]}
 
       "mysql" ->
+        # As SQLite: a JSON number in range, or text of digits with one optional decimal point.
         path = ~s($."#{prop}")
         value = "JSON_EXTRACT(#{readable_props("mysql")}, ?)"
 
         {"""
          (CASE
-                   WHEN JSON_TYPE(#{value}) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CAST(#{value} AS DOUBLE)
-                   WHEN JSON_TYPE(#{value}) = 'STRING' AND JSON_UNQUOTE(#{value}) REGEXP '^-?[0-9]+([.][0-9]+)?$' THEN CAST(JSON_UNQUOTE(#{value}) AS DOUBLE)
+                   WHEN JSON_TYPE(#{value}) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') AND CAST(#{value} AS DOUBLE) >= 0 AND CAST(#{value} AS DOUBLE) < #{@max_amount} THEN CAST(#{value} AS DOUBLE)
+                   WHEN JSON_TYPE(#{value}) = 'STRING' AND JSON_UNQUOTE(#{value}) REGEXP '^[0-9]+([.][0-9]+)?$' AND CAST(JSON_UNQUOTE(#{value}) AS DOUBLE) < #{@max_amount} THEN CAST(JSON_UNQUOTE(#{value}) AS DOUBLE)
                    ELSE 0 END)\
-         """, List.duplicate(path, 5)}
+         """, List.duplicate(path, 8)}
 
       _ ->
+        # As Postgres: a JSON number in range, or text of digits with one optional decimal point.
         path = ~s($."#{prop}")
         text = "CAST(json_extract(e.props, ?) AS TEXT)"
 
         {"""
          (CASE
-                 WHEN json_type(e.props, ?) IN ('integer', 'real') THEN json_extract(e.props, ?)
-                 WHEN json_type(e.props, ?) = 'text' AND #{text} GLOB '[0-9]*' AND #{text} NOT GLOB '*[^0-9.]*' AND #{text} NOT GLOB '*.*.*' AND #{text} NOT GLOB '*.' THEN CAST(#{text} AS REAL)
-                 WHEN json_type(e.props, ?) = 'text' AND #{text} GLOB '-[0-9]*' AND substr(#{text}, 2) NOT GLOB '*[^0-9.]*' AND #{text} NOT GLOB '*.*.*' AND #{text} NOT GLOB '*.' THEN CAST(#{text} AS REAL)
+                 WHEN json_type(e.props, ?) IN ('integer', 'real') AND json_extract(e.props, ?) >= 0 AND json_extract(e.props, ?) < #{@max_amount} THEN json_extract(e.props, ?)
+                 WHEN json_type(e.props, ?) = 'text' AND #{text} GLOB '[0-9]*' AND #{text} NOT GLOB '*[^0-9.]*' AND #{text} NOT GLOB '*.*.*' AND #{text} NOT GLOB '*.' AND CAST(#{text} AS REAL) < #{@max_amount} THEN CAST(#{text} AS REAL)
                  ELSE 0 END)\
-         """, List.duplicate(path, 14)}
+         """, List.duplicate(path, 11)}
     end
   end
 

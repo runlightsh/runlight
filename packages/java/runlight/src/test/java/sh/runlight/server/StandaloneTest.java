@@ -516,6 +516,53 @@ class StandaloneTest {
   }
 
   @Test
+  void anAdminKeptToOneSiteTeachesTheServerNoName() {
+    String token = "t".repeat(40);
+    Standalone server = make(options -> options.token(token));
+    java.util.function.Supplier<Object> names =
+        () -> {
+          String saved = server.runlight.store.setting("server-hosts");
+          return Json.parse(saved == null ? "[]" : saved);
+        };
+    // The site, added with the token, which teaches nothing either.
+    server.handle(
+        req(
+            "/api/sites",
+            "POST",
+            Map.of("authorization", "Bearer " + token, "content-type", "application/json"),
+            json(Json.object("name", "Blog", "hostnames", "blog.example.com")),
+            null));
+    server.accounts.setPassword("owner@example.com", "a long password", NOW);
+    // An admin kept to one site cannot be made today, but one left from an older version, or
+    // written by hand, has full access to it.
+    Map<String, Object> kept =
+        server.accounts.setPassword("kept@example.com", "another long one", NOW);
+    server
+        .runlight
+        .store
+        .db()
+        .run(
+            "UPDATE rl_users SET site = ? WHERE id = ?",
+            List.of("blog.example.com", kept.get("id")));
+    Map<String, Object> user = server.accounts.byId((String) kept.get("id"));
+    assertEquals(List.of("admin", "blog.example.com"), List.of(user.get("role"), user.get("site")));
+    String cookie =
+        "runlight_session=" + Js.encodeURIComponent(server.accounts.sessionFor(user, NOW));
+    assertEquals(
+        200,
+        server
+            .handle(req("/api/sites", "GET", Map.of("cookie", cookie), "", "attacker.example.org"))
+            .status(),
+        "they still read their site");
+    server.handle(
+        req(
+            "/api/sites",
+            "GET",
+            Map.of("cookie", cookie, "x-forwarded-host", "attacker.example.org")));
+    assertEquals(List.of(), names.get());
+  }
+
+  @Test
   void theServersOwnPagesAreNotOfferedAsLinkSlugs() {
     Standalone server = make(options -> options.token("t".repeat(40)));
     Map<String, String> auth =

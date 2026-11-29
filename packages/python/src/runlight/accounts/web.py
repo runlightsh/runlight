@@ -363,8 +363,11 @@ class AccountsWeb:
                 if (form.get("password") or "") != (form.get("again") or ""):
                     return _html(setup_page(base, again(t("auth.mismatch")), lang), 400)
                 try:
-                    user = self.accounts.set_password(form.get("email") or "", form.get("password") or "", self.now())
+                    user = self.accounts.set_up(form.get("email") or "", form.get("password") or "", self.now())
                     self._existing = True
+                    # Another setup made the first account a moment before, so this one signs in like anyone else.
+                    if user is None:
+                        return _redirect(f"{base}/login")
                     return _redirect(self.home_path, self._fresh(request, user))
                 except _js.RangeError as error:
                     return _html(setup_page(base, again(reason(error)), lang), 400)

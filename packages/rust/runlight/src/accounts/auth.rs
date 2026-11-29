@@ -744,12 +744,18 @@ impl Accounts {
         let expires = js::text_number(value.split('.').nth(1).unwrap_or(""));
         self.turn(|| async {
             let key = format!("login-link-used:{}", user.id);
-            let used = self.store.setting(&key).await?.map_or(0.0, |v| js::text_number(&v));
-            if expires <= used {
+            let used = self.store.setting(&key).await?;
+            if expires <= used.as_deref().map_or(0.0, js::text_number) {
                 return Ok(None);
             }
-            self.store.set_setting(&key, Some(&js::format_number(expires))).await?;
-            Ok(Some(user))
+            // One write that holds only if nobody used a link since it was read, so of two processes opening it at
+            // once, or two Accounts on one store, which do not wait for each other's turns, one gets in.
+            let mark = js::format_number(expires);
+            let won = match &used {
+                None => self.store.add_setting(&key, &mark).await?,
+                Some(old) => self.store.swap_setting(&key, old, &mark).await?,
+            };
+            Ok(won.then_some(user))
         })
         .await
     }
@@ -900,6 +906,20 @@ impl Accounts {
             self.store.db().run("DELETE FROM rl_invites WHERE invited_by = ?", params![&user.email]).await?;
             self.store.set_setting(&format!("login-link-used:{id}"), None).await?;
             Ok(())
+        })
+        .await
+    }
+
+    /// Makes the first account, the owner, from the setup page, or None when there is one already. It takes a turn,
+    /// so two setups sent at once with the code make one owner, and the other finds the account made.
+    pub async fn set_up(&self, email: &str, password: &str, now: i64) -> R<Option<User>> {
+        // The tables first: making them takes the same lock as a turn.
+        self.init().await?;
+        self.turn(|| async {
+            if self.count().await? != 0 {
+                return Ok(None);
+            }
+            self.set_password(email, password, now, None).await.map(Some)
         })
         .await
     }

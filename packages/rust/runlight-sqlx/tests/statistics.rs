@@ -232,3 +232,68 @@ async fn goals_by_a_whole_path_or_a_name_come_from_rollups_and_a_pattern_or_a_se
         fresh.done().await;
     }
 }
+
+#[tokio::test]
+async fn an_amount_sent_with_an_event_counts_only_from_0_up_to_a_billion_whatever_a_visitor_sends() {
+    for (kind, url) in common::kinds() {
+        let fresh = common::fresh(kind, &url).await;
+        let clock = Arc::new(AtomicI64::new(NOON));
+        let rl = runlight(fresh.store.clone(), &clock).await;
+        rl.init().await.unwrap();
+        let store = rl.store();
+        let started = NOON - 3_600_000;
+        visit(store, "buyer", started, "/", 1, false).await;
+        // Any visitor can send any amount, a negative one or a huge one too. The tracker keeps every property as
+        // text; amounts kept as JSON numbers, as another writer could, follow the same rule.
+        let text = [
+            "10",
+            "2.50",
+            "999999999",
+            "-3",
+            "-5",
+            "-0.5",
+            "1000000000",
+            "1000000000.00",
+            "1000000000000",
+            "12345678901",
+            "1e3",
+            "+4",
+            " 6",
+        ]
+        .map(runlight::js::Value::from);
+        let numbers = [4.0, -7.0, 2e9].map(runlight::js::Value::from);
+        for (i, amount) in text.into_iter().chain(numbers).enumerate() {
+            let row = EventRow {
+                site: "default".into(),
+                ts: started + 10_000 + i as i64,
+                kind: "event".into(),
+                visitor: "vbuyer".into(),
+                session: "buyer".into(),
+                path: "/checkout".into(),
+                hostname: "example.com".into(),
+                name: "Purchase".into(),
+                props: Some(runlight::js::Object::new().with("revenue", amount)),
+                ..EventRow::default()
+            };
+            store.insert_event(&row).await.unwrap();
+        }
+        let purchase =
+            GoalRow { name: "Purchase".into(), match_: "Purchase".into(), ..goal(0, "event", "Purchase", "prop") };
+        store.save_goal(&purchase, None).await.unwrap();
+        let query = Query { site: "default".into(), from: NOON - DAY, to: NOON, filters: vec![] };
+        let totals = store.goal_totals(&query, &purchase).await.unwrap();
+        assert_eq!(totals.conversions, 16.0, "{kind}: every purchase still counts as a conversion");
+        assert_eq!(
+            totals.revenue, 1_000_000_015.5,
+            "{kind}: negatives, a billion or more, and anything not plain digits add nothing"
+        );
+        let all = store.goal_totals_all(&query, std::slice::from_ref(&purchase)).await.unwrap();
+        assert_eq!(all[&purchase.id].revenue, 1_000_000_015.5, "{kind}");
+        let pages = store.goal_breakdown(&query, &purchase, "path", 10).await.unwrap();
+        assert_eq!(pages[0].1.revenue, 1_000_000_015.5, "{kind}: the breakdown sums the same way");
+        let bucket = runlight::time::Bucket { start: NOON - DAY, end: NOON };
+        let series = store.goal_series("default", &[], &purchase, &[bucket]).await.unwrap();
+        assert_eq!(series.iter().map(|b| b.2).sum::<f64>(), 1_000_000_015.5, "{kind}: and so does the chart");
+        fresh.done().await;
+    }
+}

@@ -121,6 +121,22 @@ final class SafeguardsTest extends TestCase
         $this->assertSame([$site], array_column(Make::body($read)['sites'], 'id'));
     }
 
+    public function testAnAccountKeptToOneSiteAddsNoLinkDomainUnderAnotherSitesName(): void
+    {
+        $rl = new Runlight(['store' => Stores::sqlite(':memory:'), 'managedSites' => true, 'secret' => str_repeat('k', 64), 'now' => fn (): int => self::NOW]);
+        $alpha = $rl->addSite(['hostnames' => ['alpha.runlight-test.com']])['id'];
+        $rl->addSite(['hostnames' => ['beta.runlight-test.com']]);
+        $web = new Web(['runlight' => $rl, 'secret' => str_repeat('k', 64), 'base' => '/runlight', 'now' => fn (): int => self::NOW, 'firstAccount' => 'locked', 'forgot' => 'https://example.com/forgot']);
+        $web->accounts->setPassword('owner@example.com', 'a long password', self::NOW);
+        $member = $web->accounts->setPassword('member@example.com', 'a long password', self::NOW, 'member', $alpha);
+        $cookie = Accounts::SESSION_COOKIE . '=' . rawurlencode($web->accounts->sessionFor($member, self::NOW));
+        $routes = $rl->routes(['token' => 'app-token', 'accounts' => $web, 'origin' => 'https://dash.runlight-test.com']);
+        $add = static fn (string $domain): Response => $routes->handle(new Request("https://dash.runlight-test.com/runlight/api/link-domains?site=$alpha", 'POST', ['cookie' => $cookie, 'content-type' => 'application/json'], (string) json_encode(['domain' => $domain])));
+        $refused = $add('t.beta.runlight-test.com');
+        $this->assertSame([403, 'domain_other_site'], [$refused->status, Make::body($refused)['code']]);
+        $this->assertSame(201, $add('t.alpha.runlight-test.com')->status);
+    }
+
     public function testSamplesAskedForAtOnceFromManyProcessesSendOne(): void
     {
         $rl = $this->made(['secret' => str_repeat('k', 64)]);
@@ -132,7 +148,8 @@ final class SafeguardsTest extends TestCase
             . 'echo $rl->routes(["token" => "secret"])->handle(new \Runlight\Http\Request("https://example.com/runlight/api/reports/' . $report . '/send?site=a", "POST", ["authorization" => "Bearer secret", "content-type" => "application/json"], "{}"))->status;';
         $statuses = $this->atOnce($code, 6);
         $this->assertSame(1, count(array_filter($statuses, static fn (string $s): bool => $s !== '429')), implode(' ', $statuses));
-        $this->assertSame((string) self::NOW, $rl->store->setting("sample-sent:$report"));
+        $this->assertSame((string) self::NOW, $rl->store->setting('sample-sent:sample:a'));
+        $this->assertSame('[' . self::NOW . ']', $rl->store->setting('mail-hour:site:a'), 'one of the hour taken, and kept though the send failed, as the minute is');
     }
 
     public function testATurnIsTakenOnceAndPutBackWhenItCameToNothing(): void

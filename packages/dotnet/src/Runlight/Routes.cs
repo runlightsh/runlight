@@ -188,6 +188,7 @@ public sealed class Routes
         _base = NormaliseBase(options.BasePath ?? "/runlight");
         // Null leaves the routes open on purpose; an unset RUNLIGHT_TOKEN is no token (""), never open.
         _token = options.TokenGiven ? options.Token : (Env.Get("RUNLIGHT_TOKEN") ?? "");
+        Runlight.WarnIfShort("token", _token);
         _cronSecret = options.CronSecret ?? Env.Get("CRON_SECRET");
         _observeKey = options.ObserveKey ?? Env.Get("RUNLIGHT_OBSERVE_KEY");
         _origin = !string.IsNullOrEmpty(options.Origin) ? new Url(options.Origin).Origin : null;
@@ -373,6 +374,68 @@ public sealed class Routes
 
     /// <summary>The longest domain name there can be. Anything longer is refused before a pattern reads it.</summary>
     private const int MaxDomain = 253;
+
+    /// <summary>The most test emails and samples a site sends in an hour, and test emails the install sends, whoever asks.</summary>
+    private const int MailPerHour = 20;
+
+    private const long HourMs = 3_600_000;
+
+    private static Response MailHourly() =>
+        Coded(Js.Str(MailPerHour) + " test emails and samples went out in the last hour. Try again later.", "mail_hourly", 429, new JsObject { ["count"] = Js.Str(MailPerHour) });
+
+    /// <summary>
+    /// Writes a mark only if it still holds what was read (or is still missing), so of requests at once only one
+    /// takes it, in this process or another sharing the database.
+    /// </summary>
+    private async Task<bool> ClaimSettingAsync(string key, string? was, string value, CancellationToken cancellationToken) => was == null
+        ? await Store.AddSettingAsync(key, value, cancellationToken).ConfigureAwait(false)
+        : await Store.SwapSettingAsync(key, was, value, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>Puts back what a mark held before a claim, unless something else has written it since.</summary>
+    private async Task RestoreSettingAsync(string key, string? was, string value, CancellationToken cancellationToken)
+    {
+        if (was == null)
+        {
+            await Store.DeleteSettingIfAsync(key, value, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await Store.SwapSettingAsync(key, value, was, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Takes one of the mails a site may send in an hour, or the install's test emails, which belong to no site,
+    /// or null when they are used up. A member can add a site's reports and send each a sample, so the minute
+    /// between samples alone would still let them send without end. Each of the hour's mails is a slot in the
+    /// install's settings holding when it was last used, so every process sees them, and each is taken with one
+    /// write that holds only if nobody took it first.
+    /// </summary>
+    private async Task<Func<CancellationToken, Task>?> TakeMailAsync(string bucket, CancellationToken cancellationToken)
+    {
+        long now = _rl.Now();
+        string at = Js.Str(now);
+        string prefix = "mail-hour:" + bucket + ":";
+        var saved = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var row in await Store.SettingsStartingWithAsync(prefix, cancellationToken).ConfigureAwait(false))
+        {
+            saved[row.Str("key")!] = row.Str("value")!;
+        }
+        for (int slot = 0; slot < MailPerHour; slot++)
+        {
+            string key = prefix + Js.Str(slot);
+            string? was = saved.TryGetValue(key, out string? value) ? value : null;
+            if (was != null && now - Js.Number(was) < HourMs)
+            {
+                continue;
+            }
+            if (await ClaimSettingAsync(key, was, at, cancellationToken).ConfigureAwait(false))
+            {
+                return ct => RestoreSettingAsync(key, was, at, ct);
+            }
+        }
+        return null;
+    }
 
     /// <summary>
     /// Whether a domain name is one kept for private networks or tests, or has
@@ -1042,6 +1105,25 @@ public sealed class Routes
         {
             return Coded(domain + " is where this dashboard or one of your sites lives. Use a separate domain or subdomain for short links, such as go." + domain + ".", "domain_in_use", 400, new JsObject { ["domain"] = domain });
         }
+        // A name under another site's, such as t.a.com for a.com or www.a.com, would serve redirects on that site's
+        // name, so only someone who can reach every site adds one: a member of one site on a shared install, or a hub,
+        // cannot. Their own site's names are theirs to use, as go.example.com is for example.com.
+        if (await RestrictedAsync(request, cancellationToken).ConfigureAwait(false))
+        {
+            foreach (var s in Sites())
+            {
+                if (s.Str("id") == site)
+                {
+                    continue;
+                }
+                var names = (s.Arr("hostnames")?.Select(Js.String) ?? []).Concat(_rl.Remote(s.Str("id")!)?.Arr("hostnames")?.Select(Js.String) ?? []);
+                string? under = names.Select(HostName).FirstOrDefault(host => domain.EndsWith("." + host, StringComparison.Ordinal));
+                if (under != null)
+                {
+                    return Coded(domain + " is under " + under + ", which belongs to another site. Only someone with access to that site can add it.", "domain_other_site", 403, new JsObject { ["domain"] = domain, ["host"] = under });
+                }
+            }
+        }
         foreach (var d in await Store.LinkDomainsAsync(cancellationToken).ConfigureAwait(false))
         {
             if (d.Str("domain") == domain)
@@ -1651,8 +1733,23 @@ public sealed class Routes
                 // One test a minute through each mail service, as samples are held, so the button cannot flood an inbox
                 // or use up a service's quota; one just set up can be tried at once.
                 string tested = "test-sent:" + (settings.Str("source") ?? "") + ":" + (settings.Str("service") ?? "");
-                if (_rl.Now() - Js.Number(await Store.SettingAsync(tested, cancellationToken).ConfigureAwait(false) ?? "0") < 60_000)
+                string? before = await Store.SettingAsync(tested, cancellationToken).ConfigureAwait(false);
+                long now = _rl.Now();
+                string at = Js.Str(now);
+                if (now - Js.Number(before ?? "0") < 60_000)
                 {
+                    return Coded("A test went out a moment ago. Wait a minute and try again.", "test_soon", 429);
+                }
+                // Tests belong to no site, so the install's own hour counts them.
+                var hour = await TakeMailAsync("test", cancellationToken).ConfigureAwait(false);
+                if (hour == null)
+                {
+                    return MailHourly();
+                }
+                // The minute is taken before the test goes out, so of tests asked for at once only one is sent.
+                if (!await ClaimSettingAsync(tested, before, at, cancellationToken).ConfigureAwait(false))
+                {
+                    await hour(cancellationToken).ConfigureAwait(false);
                     return Coded("A test went out a moment ago. Wait a minute and try again.", "test_soon", 429);
                 }
                 var t = Messages.Translator(Text(body, "lang", "en"));
@@ -1666,15 +1763,23 @@ public sealed class Routes
                         break;
                     }
                 }
-                await _rl.SendMailAsync(new JsObject
+                try
                 {
-                    ["to"] = to,
-                    ["subject"] = t.T("email.test.subject"),
-                    ["text"] = t.T("email.test.body", new JsObject { ["service"] = name }),
-                    ["html"] = Brand.EmailLogo((_origin ?? url.Origin) + _base) + "<p style=\"font-family:sans-serif;font-size:15px\">" + EscapeHtml(t.T("email.test.body", new JsObject { ["service"] = name })) + "</p>",
-                }, cancellationToken).ConfigureAwait(false);
-                // Counted once it went out, so a test that failed can be tried again as soon as the setting is fixed.
-                await Store.SetSettingAsync(tested, Js.Str(_rl.Now()), cancellationToken).ConfigureAwait(false);
+                    await _rl.SendMailAsync(new JsObject
+                    {
+                        ["to"] = to,
+                        ["subject"] = t.T("email.test.subject"),
+                        ["text"] = t.T("email.test.body", new JsObject { ["service"] = name }),
+                        ["html"] = Brand.EmailLogo((_origin ?? url.Origin) + _base) + "<p style=\"font-family:sans-serif;font-size:15px\">" + EscapeHtml(t.T("email.test.body", new JsObject { ["service"] = name })) + "</p>",
+                    }, cancellationToken).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Given back when it failed, so a test can be tried again as soon as the setting is fixed.
+                    await RestoreSettingAsync(tested, before, at, CancellationToken.None).ConfigureAwait(false);
+                    await hour(CancellationToken.None).ConfigureAwait(false);
+                    throw;
+                }
                 return JsonResponse(new JsObject { ["ok"] = true });
             }
 
@@ -1763,20 +1868,32 @@ public sealed class Routes
             bool send = match.Groups[2].Success && match.Groups[2].Value.Length > 0;
             if (send && request.Method == "POST")
             {
-                // A sample at most once a minute per report, so the send button cannot be used to flood an inbox. A hub
-                // sends one every ten minutes for the whole site, so adding reports again does not start a new count.
-                // When each went out is kept in the install's settings, so every process sees it.
+                // A sample at most once a minute per site, so the send button cannot be used to flood an inbox, and adding
+                // reports again, or deleting one and adding it back, does not start a new count. A hub sends one every ten
+                // minutes for the whole site. When each went out is kept in the install's settings, so every process sees it.
                 bool viaHub = _managed.TryGetValue(request, out _);
-                string key = "sample-sent:" + (viaHub ? "site:" + siteId : found.Str("id"));
+                string key = "sample-sent:" + (viaHub ? "site:" : "sample:") + siteId;
                 long wait = viaHub ? 600_000 : 60_000;
-                double last = Js.Number(await Store.SettingAsync(key, cancellationToken).ConfigureAwait(false) ?? "0");
-                if (_rl.Now() - last < wait)
+                string? was = await Store.SettingAsync(key, cancellationToken).ConfigureAwait(false);
+                Response Soon() => viaHub
+                    ? Coded("A connected hub can send one sample every ten minutes. Wait a few minutes and try again.", "sample_soon_hub", 429)
+                    : Coded("A sample went out a moment ago. Wait a minute and try again.", "sample_soon", 429);
+                if (_rl.Now() - Js.Number(was ?? "0") < wait)
                 {
-                    return viaHub
-                        ? Coded("A connected hub can send one sample every ten minutes. Wait a few minutes and try again.", "sample_soon_hub", 429)
-                        : Coded("A sample went out a moment ago. Wait a minute and try again.", "sample_soon", 429);
+                    return Soon();
                 }
-                await Store.SetSettingAsync(key, Js.Str(_rl.Now()), cancellationToken).ConfigureAwait(false);
+                // Kept even when the sample fails to send, as the minute is.
+                var hour = await TakeMailAsync("site:" + siteId, cancellationToken).ConfigureAwait(false);
+                if (hour == null)
+                {
+                    return MailHourly();
+                }
+                // Of samples asked for at once, the one whose write holds is sent.
+                if (!await ClaimSettingAsync(key, was, Js.Str(_rl.Now()), cancellationToken).ConfigureAwait(false))
+                {
+                    await hour(cancellationToken).ConfigureAwait(false);
+                    return Soon();
+                }
                 await _rl.DeliverReportAsync(found, site, null, cancellationToken).ConfigureAwait(false);
                 return JsonResponse(new JsObject { ["ok"] = true });
             }

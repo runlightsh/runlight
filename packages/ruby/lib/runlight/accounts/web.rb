@@ -431,8 +431,11 @@ module Runlight
             return html(Pages.setup_page(base, again.call(t.call("auth.mismatch")), lang), 400) if (form.get("password") || "") != (form.get("again") || "")
 
             begin
-              user = @accounts.set_password(form.get("email") || "", form.get("password") || "", now)
+              user = @accounts.set_up(form.get("email") || "", form.get("password") || "", now)
               @existing = true
+              # Another setup made the first account a moment before, so this one signs in like anyone else.
+              return redirect("#{base}/login") if user.nil?
+
               return redirect(@home_path, { "set-cookie" => session_cookie(request, @accounts.session_for(user, now), Accounts::SESSION_MS / 1000) })
             rescue RangeError => e
               return html(Pages.setup_page(base, again.call(reason(lang, e)), lang), 400)

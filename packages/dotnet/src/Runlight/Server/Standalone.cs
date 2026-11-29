@@ -126,7 +126,7 @@ public sealed partial class Standalone : IAsyncDisposable
 
         // Accounts, shared with apps that turn them on. The first one is made with the one-time code, or with the
         // token when there is no code, and emails link to the public address, or else the first name the owner or
-        // an admin signed in from.
+        // an admin of every site signed in from.
         string? code = options.SetupCode;
         Web = new Web(new WebOptions
         {
@@ -194,7 +194,8 @@ public sealed partial class Standalone : IAsyncDisposable
             }
         }
         object access = await Web.AccessAsync(request, cancellationToken).ConfigureAwait(false);
-        if (access is true)
+        // An admin kept to one site has full access to it, but must not choose the address every email links to.
+        if (access is true && (await Web.SignedInAsync(request, cancellationToken).ConfigureAwait(false))?.Str("site") == null)
         {
             await LearnHostAsync(request, cancellationToken).ConfigureAwait(false);
         }
@@ -237,8 +238,9 @@ public sealed partial class Standalone : IAsyncDisposable
         _ownHosts ??= await SavedHostsAsync(cancellationToken).ConfigureAwait(false);
 
     /// <summary>
-    /// Only the owner and admins teach the server its names, since anyone else could fill the list with made-up
-    /// ones, and only real domain names. Names that are already link domains are left out.
+    /// Only the owner and admins teach the server its names, and only one who can see every site, since anyone
+    /// else could fill the list with made-up ones, and without a public address the first name is where invitations
+    /// and sign-in links point. Only real domain names. Names that are already link domains are left out.
     /// </summary>
     private async Task LearnHostAsync(Request request, CancellationToken cancellationToken)
     {

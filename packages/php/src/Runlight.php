@@ -271,6 +271,30 @@ final class Runlight
         $this->mailNarrowed = $offered !== null;
         $this->mailServices = $offered === null ? Transports::SERVICES : array_values(array_filter(Transports::SERVICES, static fn (array $s): bool => in_array($s['id'], $offered, true)));
         $this->secret = array_key_exists('secret', $options) && $options['secret'] !== null ? (string) $options['secret'] : (Env::get('RUNLIGHT_SECRET') ?? Env::get('RUNLIGHT_TOKEN'));
+        $this->warnIfShort('secret', $this->secret);
+    }
+
+    /** The shortest a secret or token can be without being worth guessing. */
+    public const SHORTEST_SECRET = 32;
+    /** @var array<string, true> the ones warned about in this process */
+    private static array $warnedShort = [];
+
+    /**
+     * Says once, for each of the secret and the token, when one is short enough to guess. Runlight still runs, since
+     * refusing would stop an install that ran before this was checked. Each request is a new process under PHP-FPM,
+     * so it is said at most once a day across them, as the warning about forwarding headers is.
+     */
+    public function warnIfShort(string $name, ?string $value): void
+    {
+        if ($value === null || $value === '' || Js::length($value) >= self::SHORTEST_SECRET || isset(self::$warnedShort[$name])) {
+            return;
+        }
+        self::$warnedShort[$name] = true;
+        if (!$this->firstWarningToday("short-$name")) {
+            return;
+        }
+        $does = $name === 'secret' ? 'It signs every session and encrypts the saved mail and assistant keys' : 'Anyone who guesses it has the whole API';
+        Log::write("Runlight: the $name is only " . Js::length($value) . " characters long. $does. Use " . self::SHORTEST_SECRET . ' or more random characters, such as the output of: openssl rand -hex 32');
     }
 
     /** @param array{id?: string, name?: string, hostnames?: list<string>, timezone?: string} $options */

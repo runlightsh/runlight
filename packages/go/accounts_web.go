@@ -483,7 +483,7 @@ func (w *AccountsWeb) pages(ctx context.Context, request *Request, path string) 
 			if form.Value("password") != form.Value("again") {
 				return html(accounts.SetupPage(base, accounts.SetupOptions{Code: kept, AskCode: w.asksForToken(), Error: tr.T("auth.mismatch", nil), Email: form.Value("email")}, lang), 400), nil
 			}
-			user, err := w.Accounts.SetPassword(ctx, form.Value("email"), form.Value("password"), w.now(), "")
+			user, err := w.Accounts.SetUp(ctx, form.Value("email"), form.Value("password"), w.now())
 			if err != nil {
 				if isRangeError(err) {
 					return html(accounts.SetupPage(base, accounts.SetupOptions{Code: kept, AskCode: w.asksForToken(), Error: reason(tr, err), Email: form.Value("email")}, lang), 400), nil
@@ -491,7 +491,11 @@ func (w *AccountsWeb) pages(ctx context.Context, request *Request, path string) 
 				return nil, err
 			}
 			w.setExisting()
-			cookie, err := w.freshSession(request, user)
+			// Another setup made the first account a moment before, so this one signs in like anyone else.
+			if user == nil {
+				return redirect(base + "/login"), nil
+			}
+			cookie, err := w.freshSession(request, *user)
 			if err != nil {
 				return nil, err
 			}

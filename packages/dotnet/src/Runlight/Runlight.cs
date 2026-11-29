@@ -187,8 +187,31 @@ public sealed partial class Runlight
         }
         _mailServices = offered == null ? null : Transports.Services.Where(s => offered.Contains(s.Str("id")!, StringComparer.Ordinal)).Select(s => s.Str("id")!).ToList();
         Secret = options.Secret ?? Env.Get("RUNLIGHT_SECRET") ?? Env.Get("RUNLIGHT_TOKEN");
+        WarnIfShort("secret", Secret);
         LocalInstalls = options.LocalInstalls;
         UpdateAgentRanges = options.UpdateAgentRanges;
+    }
+
+    /// <summary>The shortest a secret or token can be without being worth guessing.</summary>
+    public const int ShortestSecret = 32;
+
+    private static readonly ConcurrentDictionary<string, bool> WarnedShort = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Says once, for each of the secret and the token, when one is short enough to guess. Runlight still runs, since
+    /// refusing would stop an install that ran before this was checked.
+    /// </summary>
+    internal static void WarnIfShort(string name, string? value) => WarnIfShort(name, value, Console.Error, WarnedShort);
+
+    /// <summary>As <see cref="WarnIfShort(string, string?)"/>, to a writer of the caller's and with its own memory of what was said, for tests.</summary>
+    internal static void WarnIfShort(string name, string? value, System.IO.TextWriter to, ConcurrentDictionary<string, bool> warned)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length >= ShortestSecret || !warned.TryAdd(name, true))
+        {
+            return;
+        }
+        string does = name == "secret" ? "It signs every session and encrypts the saved mail and assistant keys" : "Anyone who guesses it has the whole API";
+        to.WriteLine("Runlight: the " + name + " is only " + Js.Str(value.Length) + " characters long. " + does + ". Use " + Js.Str(ShortestSecret) + " or more random characters, such as the output of: openssl rand -hex 32");
     }
 
     public SqlStore Store { get; }

@@ -94,6 +94,22 @@ final class ManageTest extends TestCase
         $this->assertSame(201, $call('POST', '/api/link-domains?site=blog', 'owner', ['domain' => 'go.example.com'])['status']);
     }
 
+    public function testAHubOrAnyoneKeptToOneSiteAddsNoLinkDomainUnderAnotherSitesName(): void
+    {
+        [, $call, $make] = self::app();
+        $manage = $make('manage', 'blog');
+        $under = $call('POST', '/api/link-domains?site=blog', $manage, ['domain' => 't.shop.example.com']);
+        $this->assertSame([
+            'status' => 403,
+            'body' => ['error' => 't.shop.example.com is under shop.example.com, which belongs to another site. Only someone with access to that site can add it.', 'code' => 'domain_other_site', 'params' => ['domain' => 't.shop.example.com', 'host' => 'shop.example.com']],
+        ], $under);
+        $this->assertSame('domain_other_site', $call('POST', '/api/link-domains?site=blog', $manage, ['domain' => 'https://www.go.links.shop.example.com/'])['body']['code'], 'however deep, and written however');
+        $this->assertSame(201, $call('POST', '/api/link-domains?site=blog', $manage, ['domain' => 'go.blog.example.com'])['status'], "its own site's names are its to use");
+        $this->assertSame(201, $call('POST', '/api/link-domains?site=blog', $manage, ['domain' => 'myshop.example.com'])['status'], 'a name that only ends the same way is another name');
+        // Someone who can reach every site may, as the owner who runs both.
+        $this->assertSame(201, $call('POST', '/api/link-domains?site=blog', 'owner', ['domain' => 't.shop.example.com'])['status']);
+    }
+
     public function testLinkDomainsStayOffTheConfiguredAddressAndTheNamesPeopleSignedInFrom(): void
     {
         $sent = new MailCatcher();

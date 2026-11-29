@@ -101,6 +101,21 @@ module Runlight
     BUSY = /timeout exceeded when trying to connect|connection timeout|no MySQL connection was free|SQLITE_BUSY|database is locked/i
     private_constant :BUSY
 
+    # The shortest a secret or token can be without being worth guessing.
+    SHORTEST_SECRET = 32
+    @warned_short = Set.new
+    @warned_lock = Mutex.new
+
+    # Says once, for each of the secret and the token, when one is short enough to guess. Runlight still runs, since
+    # refusing would stop an install that ran before this was checked.
+    def self.warn_if_short(name, value)
+      return if value.nil? || value == "" || Js.length(value) >= SHORTEST_SECRET
+      return unless @warned_lock.synchronize { @warned_short.add?(name) }
+
+      does = name == "secret" ? "It signs every session and encrypts the saved mail and assistant keys" : "Anyone who guesses it has the whole API"
+      warn("Runlight: the #{name} is only #{Js.length(value)} characters long. #{does}. Use #{SHORTEST_SECRET} or more random characters, such as the output of: openssl rand -hex 32")
+    end
+
     attr_reader :store,
                 # Whether sites are managed in the dashboard.
                 :managed_sites,
@@ -199,6 +214,7 @@ module Runlight
                 else
                   Env.get("RUNLIGHT_SECRET") || Env.get("RUNLIGHT_TOKEN")
                 end
+      Core.warn_if_short("secret", @secret)
       @route_bases = []
       # Sites counted by another Runlight install, read through its API with the token it gave, read or manage.
       @remotes = {}

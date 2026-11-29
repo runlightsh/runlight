@@ -202,6 +202,34 @@ impl Routes {
                 Some(&[("domain", &domain)]),
             )));
         }
+        // A name under another site's, such as t.a.com for a.com or www.a.com, would serve redirects on that site's
+        // name, so only someone who can reach every site adds one: a member of one site on a shared install, or a hub,
+        // cannot. Their own site's names are theirs to use, as go.example.com is for example.com.
+        if self.restricted(request, call).await? {
+            let under = rl
+                .sites()
+                .iter()
+                .filter(|s| s.id != site)
+                .flat_map(|s| {
+                    let mut names = s.hostnames.clone();
+                    if let Some(r) = rl.remote(&s.id) {
+                        names.extend(r.hostnames);
+                    }
+                    names
+                })
+                .map(|h| host_name(&h))
+                .find(|host| domain.ends_with(&format!(".{host}")));
+            if let Some(host) = under {
+                return Ok(Err(coded(
+                    &format!(
+                        "{domain} is under {host}, which belongs to another site. Only someone with access to that site can add it."
+                    ),
+                    "domain_other_site",
+                    403,
+                    Some(&[("domain", &domain), ("host", &host)]),
+                )));
+            }
+        }
         if let Some((_, owner)) = store.link_domains().await?.into_iter().find(|(d, _)| *d == domain)
             && owner != site
         {
@@ -555,7 +583,7 @@ impl Routes {
             let lang = body.get("lang").filter(|v| !v.is_null()).map_or_else(|| "en".to_string(), js::js_string);
             // The logo comes from the install's own address when it has one, as its links do.
             let home = format!("{}{}", self.0.origin.clone().unwrap_or_else(|| url.origin()), self.0.base);
-            return glue::send_test_mail(rl, &to, &lang, &home, &self.0.sample_sent).await;
+            return glue::send_test_mail(rl, &to, &lang, &home, &self.0.sample_sent, &self.0.mail_sent).await;
         }
         let site = match self.query_site(url) {
             Ok(s) => s,
@@ -634,9 +662,11 @@ impl Routes {
             return Ok(coded("Unknown report", "unknown_report", 404, None));
         };
         if send && method == "POST" {
-            // A sample at most once a minute per report, so the send button cannot be used to flood an inbox.
+            // A sample at most once a minute per site, so the send button cannot be used to flood an inbox, and adding
+            // reports again, or deleting one and adding it back, does not start a new count. A hub sends one every ten
+            // minutes for the whole site.
             let managed = call.is_managed();
-            let key = if managed { format!("site:{}", site.id) } else { report.id.clone() };
+            let key = if managed { format!("site:{}", site.id) } else { format!("sample:{}", site.id) };
             let wait = if managed { 600_000 } else { 60_000 };
             {
                 let mut sent = self.0.sample_sent.lock().unwrap_or_else(|e| e.into_inner());
@@ -652,6 +682,9 @@ impl Routes {
                     } else {
                         coded("A sample went out a moment ago. Wait a minute and try again.", "sample_soon", 429, None)
                     });
+                }
+                if !self.0.mail_sent.take(&format!("site:{}", site.id), rl.now()) {
+                    return Ok(super::mail_hourly());
                 }
                 sent.insert(key, rl.now());
             }

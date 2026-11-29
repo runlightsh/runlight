@@ -1931,12 +1931,21 @@ func (s *Store) goalScope(goal GoalRow) sqlPart {
 	return sqlPart{"e.kind = 'event' AND e.name = ?", []any{name}}
 }
 
-// propValue is a numeric event property for one row, as SQL (0 when it is
-// not a number). Property names are checked before they get here.
+// maxAmount is what a goal's amount stays under, a fixed one as it is saved and one sent with an event as it is summed.
+const maxAmount = "1000000000"
+
+// propValue is a goal's amount from an event property for one row, as SQL:
+// a number from 0 up to, but not including, a billion, and 0 for anything
+// else. Any visitor can send any amount, so a negative one, or one past
+// what a fixed amount may be, is left out of the sum at read time, which
+// covers what was stored before too. Property names are checked before they
+// get here.
 func (s *Store) propValue(prop string) sqlPart {
 	if s.dialect() == "postgres" {
-		readable := readableProps("postgres")
-		return sqlPart{`(CASE WHEN (` + readable + ` ->> ?) ~ '^-?[0-9]+(\.[0-9]+)?$' THEN (` + readable + ` ->> ?)::numeric ELSE 0 END)`, []any{prop, prop}}
+		// Digits with one optional decimal point: no sign, so nothing below 0. The cast waits for the pattern,
+		// since Postgres may read the two sides of an AND in either order.
+		value := `(` + readableProps("postgres") + ` ->> ?)`
+		return sqlPart{`(CASE WHEN ` + value + ` ~ '^[0-9]+(\.[0-9]+)?$' THEN (CASE WHEN ` + value + `::numeric < ` + maxAmount + ` THEN ` + value + `::numeric ELSE 0 END) ELSE 0 END)`, []any{prop, prop, prop}}
 	}
 	path := `$."` + prop + `"`
 	repeat := func(n int) []any {
@@ -1947,20 +1956,20 @@ func (s *Store) propValue(prop string) sqlPart {
 		return out
 	}
 	if s.dialect() == "mysql" {
-		// As SQLite: a JSON number as it is, or text of digits with an optional sign and one decimal point.
+		// As SQLite: a JSON number in range, or text of digits with one optional decimal point.
 		value := "JSON_EXTRACT(" + readableProps("mysql") + ", ?)"
 		return sqlPart{`(CASE
-          WHEN JSON_TYPE(` + value + `) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CAST(` + value + ` AS DOUBLE)
-          WHEN JSON_TYPE(` + value + `) = 'STRING' AND JSON_UNQUOTE(` + value + `) REGEXP '^-?[0-9]+([.][0-9]+)?$' THEN CAST(JSON_UNQUOTE(` + value + `) AS DOUBLE)
-          ELSE 0 END)`, repeat(5)}
+          WHEN JSON_TYPE(` + value + `) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') AND CAST(` + value + ` AS DOUBLE) >= 0 AND CAST(` + value + ` AS DOUBLE) < ` + maxAmount + ` THEN CAST(` + value + ` AS DOUBLE)
+          WHEN JSON_TYPE(` + value + `) = 'STRING' AND JSON_UNQUOTE(` + value + `) REGEXP '^[0-9]+([.][0-9]+)?$' AND CAST(JSON_UNQUOTE(` + value + `) AS DOUBLE) < ` + maxAmount + ` THEN CAST(JSON_UNQUOTE(` + value + `) AS DOUBLE)
+          ELSE 0 END)`, repeat(8)}
 	}
-	// As Postgres's pattern: a JSON number, or text of digits with an optional sign and one decimal point.
+	// As Postgres: a JSON number in range, or text of digits with one optional decimal point. D1 takes at most
+	// 100 parameters a query, so each is spent with care.
 	text := "CAST(json_extract(e.props, ?) AS TEXT)"
 	return sqlPart{`(CASE
-        WHEN json_type(e.props, ?) IN ('integer', 'real') THEN json_extract(e.props, ?)
-        WHEN json_type(e.props, ?) = 'text' AND ` + text + ` GLOB '[0-9]*' AND ` + text + ` NOT GLOB '*[^0-9.]*' AND ` + text + ` NOT GLOB '*.*.*' AND ` + text + ` NOT GLOB '*.' THEN CAST(` + text + ` AS REAL)
-        WHEN json_type(e.props, ?) = 'text' AND ` + text + ` GLOB '-[0-9]*' AND substr(` + text + `, 2) NOT GLOB '*[^0-9.]*' AND ` + text + ` NOT GLOB '*.*.*' AND ` + text + ` NOT GLOB '*.' THEN CAST(` + text + ` AS REAL)
-        ELSE 0 END)`, repeat(14)}
+        WHEN json_type(e.props, ?) IN ('integer', 'real') AND json_extract(e.props, ?) >= 0 AND json_extract(e.props, ?) < ` + maxAmount + ` THEN json_extract(e.props, ?)
+        WHEN json_type(e.props, ?) = 'text' AND ` + text + ` GLOB '[0-9]*' AND ` + text + ` NOT GLOB '*[^0-9.]*' AND ` + text + ` NOT GLOB '*.*.*' AND ` + text + ` NOT GLOB '*.' AND CAST(` + text + ` AS REAL) < ` + maxAmount + ` THEN CAST(` + text + ` AS REAL)
+        ELSE 0 END)`, repeat(11)}
 }
 
 // textOrder breaks ties by the value in code point order, the order the

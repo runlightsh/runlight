@@ -365,12 +365,19 @@ defmodule Runlight.Accounts do
 
         turn(acc, fn ->
           key = "login-link-used:#{user["id"]}"
+          used = Store.setting(acc.store, key)
 
-          if expires <= JS.number(Store.setting(acc.store, key) || 0) do
+          if expires <= JS.number(used || 0) do
             nil
           else
-            Store.set_setting(acc.store, key, JS.string(expires))
-            user
+            # One write that holds only if nobody used a link since it was read, so of two processes opening it at
+            # once, which do not wait for each other's turns on SQLite, one gets in.
+            won =
+              if used == nil,
+                do: Store.add_setting(acc.store, key, JS.string(expires)),
+                else: Store.swap_setting(acc.store, key, used, JS.string(expires))
+
+            if won, do: user
           end
         end)
     end
@@ -490,6 +497,17 @@ defmodule Runlight.Accounts do
       Store.set_setting(acc.store, "login-link-used:#{id}", nil)
       :ok
     end)
+  end
+
+  @doc """
+  Makes the first account, the owner, from the setup page, or nil when there
+  is one already. It takes a turn, so two setups sent at once with the code
+  make one owner, and the other finds the account made.
+  """
+  def set_up(acc, email, password, now) do
+    # The tables first: making them takes a lock of its own.
+    init(acc)
+    turn(acc, fn -> if count(acc) == 0, do: set_password(acc, email, password, now) end)
   end
 
   @doc """

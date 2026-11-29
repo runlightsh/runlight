@@ -20,15 +20,15 @@ class CoreReviewRoutes20261114Test < CoreTestCase
     @now = NOW
   end
 
-  # An install with accounts, its owner, and a member kept to the one site.
-  def install(options = {})
-    @rl = Runlight::Core.new({ "store" => Runlight::Stores.sqlite(":memory:"), "secret" => "k" * 64, "now" => -> { @now },
-                               "site" => { "hostnames" => ["example.com"] } })
+  # An install with accounts, its owner, and a member kept to the one site (or the first of `sites`).
+  def install(options = {}, sites: nil)
+    where = sites.nil? ? { "site" => { "hostnames" => ["example.com"] } } : { "sites" => sites }
+    @rl = Runlight::Core.new({ "store" => Runlight::Stores.sqlite(":memory:"), "secret" => "k" * 64, "now" => -> { @now } }.merge(where))
     routes = @rl.routes({ "token" => "app-token", "accounts" => true }.merge(options))
     @handler = ->(request, ip = "203.0.113.9") { routes.handle(request, { "ip" => ip }) }
     @owner = cookies_of(@handler.call(form("/setup", { "code" => "app-token", "email" => "jon@example.com", "password" => PASSWORD, "again" => PASSWORD })))
-    @rl.store.db.run("INSERT INTO rl_users (id, email, hash, role, created_at, site) SELECT ?, ?, hash, 'member', created_at, 'default' FROM rl_users",
-                     ["a" * 24, "mo@example.com"])
+    @rl.store.db.run("INSERT INTO rl_users (id, email, hash, role, created_at, site) SELECT ?, ?, hash, 'member', created_at, ? FROM rl_users",
+                     ["a" * 24, "mo@example.com", sites.nil? ? "default" : sites[0]["id"]])
     @member = cookies_of(@handler.call(form("/login", { "email" => "mo@example.com", "password" => PASSWORD }), "203.0.113.20"))
   end
 
@@ -72,6 +72,15 @@ class CoreReviewRoutes20261114Test < CoreTestCase
     assert_equal ["https://stats.example.com/runlight"], @rl.store.reports("default").map { |r| r["origin"] }, "the configured address, whatever the Host"
     assert_equal 403, @handler.call(json(@member, "POST", "/api/pick", { "origin" => "https://evil.example" }, host: "evil.example")).status
     assert_equal 200, @handler.call(json(@member, "POST", "/api/pick", { "origin" => "https://stats.example.com" }, host: "evil.example")).status
+  end
+
+  def test_an_account_kept_to_one_site_adds_no_link_domain_under_another_sites_name
+    install({ "origin" => "https://dash.runlight-test.com" }, sites: [{ "id" => "alpha", "name" => "Alpha", "hostnames" => ["alpha.runlight-test.com"] },
+                                                                      { "id" => "beta", "name" => "Beta", "hostnames" => ["beta.runlight-test.com"] }])
+    refused = @handler.call(json(@member, "POST", "/api/link-domains", { "domain" => "t.beta.runlight-test.com" }))
+    assert_equal [403, "domain_other_site"], [refused.status, code_of(refused)]
+    assert_equal({ "domain" => "t.beta.runlight-test.com", "host" => "beta.runlight-test.com" }, Json.decode(refused.text)["params"])
+    assert_equal 201, @handler.call(json(@member, "POST", "/api/link-domains", { "domain" => "t.alpha.runlight-test.com" })).status
   end
 
   # B4, B5, B6, B7. Lengths are checked before a pattern reads the text.

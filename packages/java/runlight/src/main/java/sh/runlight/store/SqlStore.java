@@ -2286,44 +2286,74 @@ public final class SqlStore implements AutoCloseable {
     };
   }
 
-  /** A numeric event property for one row, as SQL (0 when it is not a number). */
+  /**
+   * A goal's amount stays under this, a fixed one as it is saved and one sent with an event as it
+   * is summed.
+   */
+  private static final long MAX_AMOUNT = 1_000_000_000L;
+
+  /**
+   * A goal's amount from an event property for one row, as SQL: a number from 0 up to, but not
+   * including, a billion, and 0 for anything else. Any visitor can send any amount, so a negative
+   * one, or one past what a fixed amount may be, is left out of the sum at read time, which covers
+   * what was stored before too. Property names are checked before they get here.
+   */
   private Sql.Piece propValue(String prop) {
     if (db.dialect().equals("postgres")) {
+      // Digits with one optional decimal point: no sign, so nothing below 0. The cast waits for the
+      // pattern, since Postgres may read the two sides of an AND in either order.
+      String value = "(" + readableProps() + " ->> ?)";
       return Sql.Piece.of(
-          "(CASE WHEN ("
-              + readableProps()
-              + " ->> ?) ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN ("
-              + readableProps()
-              + " ->> ?)::numeric ELSE 0 END)",
+          "(CASE WHEN "
+              + value
+              + " ~ '^[0-9]+(\\.[0-9]+)?$' THEN (CASE WHEN "
+              + value
+              + "::numeric < "
+              + MAX_AMOUNT
+              + " THEN "
+              + value
+              + "::numeric ELSE 0 END) ELSE 0 END)",
+          prop,
           prop,
           prop);
     }
     String path = "$.\"" + prop + "\"";
     if (db.dialect().equals("mysql")) {
-      // As SQLite: a JSON number as it is, or text of digits with an optional sign and one decimal
-      // point.
+      // As SQLite: a JSON number in range, or text of digits with one optional decimal point.
       String value = "JSON_EXTRACT(" + readableProps() + ", ?)";
       return new Sql.Piece(
           "(CASE\n          WHEN JSON_TYPE("
               + value
-              + ") IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CAST("
+              + ") IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') AND CAST("
+              + value
+              + " AS DOUBLE) >= 0 AND CAST("
+              + value
+              + " AS DOUBLE) < "
+              + MAX_AMOUNT
+              + " THEN CAST("
               + value
               + " AS DOUBLE)\n"
               + "          WHEN JSON_TYPE("
               + value
               + ") = 'STRING' AND JSON_UNQUOTE("
               + value
-              + ") REGEXP '^-?[0-9]+([.][0-9]+)?$' THEN CAST(JSON_UNQUOTE("
+              + ") REGEXP '^[0-9]+([.][0-9]+)?$' AND CAST(JSON_UNQUOTE("
+              + value
+              + ") AS DOUBLE) < "
+              + MAX_AMOUNT
+              + " THEN CAST(JSON_UNQUOTE("
               + value
               + ") AS DOUBLE)\n"
               + "          ELSE 0 END)",
-          new ArrayList<>(Collections.nCopies(5, path)));
+          new ArrayList<>(Collections.nCopies(8, path)));
     }
-    // As Postgres's pattern: a JSON number, or text of digits with an optional sign and one decimal
-    // point.
+    // As Postgres: a JSON number in range, or text of digits with one optional decimal point.
     String t = "CAST(json_extract(e.props, ?) AS TEXT)";
     return new Sql.Piece(
-        "(CASE\n        WHEN json_type(e.props, ?) IN ('integer', 'real') THEN json_extract(e.props, ?)\n"
+        "(CASE\n        WHEN json_type(e.props, ?) IN ('integer', 'real') AND json_extract(e.props, ?)"
+            + " >= 0 AND json_extract(e.props, ?) < "
+            + MAX_AMOUNT
+            + " THEN json_extract(e.props, ?)\n"
             + "        WHEN json_type(e.props, ?) = 'text' AND "
             + t
             + " GLOB '[0-9]*' AND "
@@ -2332,22 +2362,15 @@ public final class SqlStore implements AutoCloseable {
             + t
             + " NOT GLOB '*.*.*' AND "
             + t
-            + " NOT GLOB '*.' THEN CAST("
+            + " NOT GLOB '*.' AND CAST("
             + t
-            + " AS REAL)\n"
-            + "        WHEN json_type(e.props, ?) = 'text' AND "
-            + t
-            + " GLOB '-[0-9]*' AND substr("
-            + t
-            + ", 2) NOT GLOB '*[^0-9.]*' AND "
-            + t
-            + " NOT GLOB '*.*.*' AND "
-            + t
-            + " NOT GLOB '*.' THEN CAST("
+            + " AS REAL) < "
+            + MAX_AMOUNT
+            + " THEN CAST("
             + t
             + " AS REAL)\n"
             + "        ELSE 0 END)",
-        new ArrayList<>(Collections.nCopies(14, path)));
+        new ArrayList<>(Collections.nCopies(11, path)));
   }
 
   /** The property names sent with an event in a query's range, most used first: key and events. */

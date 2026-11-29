@@ -594,6 +594,90 @@ class CountingTest extends StoreTestCase {
 
   @ParameterizedTest
   @MethodSource("kinds")
+  void anAmountSentWithAnEventCountsOnlyFrom0UpToABillionWhateverAVisitorSends(String kind) {
+    SqlStore store = store(kind);
+    long t = NOW - HOUR;
+    // Any visitor can send any amount, a negative one or a huge one too: the tracker keeps them as
+    // text, and amounts kept as JSON numbers, as another writer could, follow the same rule.
+    List<Object> amounts =
+        List.of(
+            "10",
+            "2.50",
+            "999999999",
+            "-3",
+            "-5",
+            "-0.5",
+            "1000000000",
+            "1000000000.00",
+            "1000000000000",
+            "12345678901",
+            "1e3",
+            "+4",
+            " 6",
+            4L,
+            -7L,
+            2e9);
+    for (int i = 0; i < amounts.size(); i++) {
+      Seed.visit(
+          store,
+          "s" + i,
+          "v" + i,
+          t,
+          Map.of(),
+          rows(
+              row("pageview", "/", t, "p" + i),
+              row("event", "Purchase", t + 1, Json.object("revenue", amounts.get(i)))));
+    }
+    Map<String, Object> purchase =
+        Goals.goalFrom(
+            Json.object(
+                "name",
+                "Purchase",
+                "kind",
+                "event",
+                "match",
+                "Purchase",
+                "valueMode",
+                "prop",
+                "valueProp",
+                "revenue",
+                "currency",
+                "USD"),
+            "default",
+            List.of(),
+            NOW,
+            null);
+    store.saveGoal(purchase);
+    Map<String, Object> all =
+        store.goalTotalsAll(today(), store.goals("default")).get((String) purchase.get("id"));
+    assertJson(amounts.size(), all.get("conversions"), "every purchase still counts");
+    assertEquals(
+        1000000015.5,
+        Js.toNumber(all.get("revenue")),
+        1e-6,
+        "negatives, a billion or more, and anything not plain digits add nothing");
+    assertEquals(
+        1000000015.5, Js.toNumber(store.goalTotals(today(), purchase).get("revenue")), 1e-6);
+    double pages = 0;
+    for (Map<String, Object> r : store.goalBreakdown(today(), purchase, "path")) {
+      pages += Js.toNumber(r.get("revenue"));
+    }
+    assertEquals(1000000015.5, pages, 1e-6, "the breakdown sums the same way");
+    double series = 0;
+    for (Map<String, Object> p :
+        store.goalSeries(
+            Json.object("site", "default", "filters", List.of()),
+            purchase,
+            List.of(
+                Json.object("start", NOW - 12 * HOUR, "end", NOW),
+                Json.object("start", NOW, "end", NOW + 12 * HOUR)))) {
+      series += Js.toNumber(p.get("revenue"));
+    }
+    assertEquals(1000000015.5, series, 1e-6, "and so does the chart");
+  }
+
+  @ParameterizedTest
+  @MethodSource("kinds")
   void renamingAClickGoalRenamesItsPastClicks(String kind) {
     SqlStore store = store(kind);
     long t = NOW - HOUR;

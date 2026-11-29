@@ -248,6 +248,38 @@ pub fn env_value(name: &str) -> Option<String> {
     std::env::var(name).ok().map(|v| js::trim(&v).to_string()).filter(|v| !v.is_empty())
 }
 
+/// The shortest a secret or token can be without being worth guessing.
+pub const SHORTEST_SECRET: usize = 32;
+static WARNED_SECRET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static WARNED_TOKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What is said when the secret or the token is short enough to guess, or None when it is long enough or not set.
+/// It names the length, never the value.
+fn short_warning(name: &str, value: Option<&str>) -> Option<String> {
+    let length = js::len16(value.filter(|v| !v.is_empty())?);
+    if length >= SHORTEST_SECRET {
+        return None;
+    }
+    let does = if name == "secret" {
+        "It signs every session and encrypts the saved mail and assistant keys"
+    } else {
+        "Anyone who guesses it has the whole API"
+    };
+    Some(format!(
+        "Runlight: the {name} is only {length} characters long. {does}. Use {SHORTEST_SECRET} or more random characters, such as the output of: openssl rand -hex 32"
+    ))
+}
+
+/// Says once, for each of the secret and the token, when one is short enough to guess. Runlight still runs, since
+/// refusing would stop an install that ran before this was checked. `name` is "secret" or "token".
+pub(crate) fn warn_if_short(name: &str, value: Option<&str>) {
+    let Some(warning) = short_warning(name, value) else { return };
+    let warned = if name == "secret" { &WARNED_SECRET } else { &WARNED_TOKEN };
+    if !warned.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        eprintln!("{warning}");
+    }
+}
+
 /// The longest an address is read, in UTF-16 units.
 pub const EMAIL_MAX: usize = 320;
 
@@ -409,6 +441,7 @@ impl Runlight {
         let link_path = format!("/{}", options.link_path.as_deref().unwrap_or("/go").trim_matches('/'));
         let secret =
             options.secret.clone().or_else(|| env_value("RUNLIGHT_SECRET")).or_else(|| env_value("RUNLIGHT_TOKEN"));
+        warn_if_short("secret", secret.as_deref());
         Ok(Runlight(Arc::new(Inner {
             store: options.store,
             managed_sites: options.managed_sites,
@@ -2253,4 +2286,24 @@ fn busy(error: &Error) -> bool {
         ),
         error.message(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short_warning;
+
+    #[test]
+    fn a_secret_or_token_short_enough_to_guess_is_warned_about_by_its_length_alone() {
+        assert_eq!(short_warning("secret", Some(&"s".repeat(32))), None, "32 characters is long enough");
+        assert_eq!(short_warning("token", None), None);
+        assert_eq!(short_warning("token", Some("")), None);
+        let secret = short_warning("secret", Some(&"s".repeat(31))).unwrap();
+        assert!(secret.contains("the secret is only 31 characters long"), "{secret}");
+        let token = short_warning("token", Some("short")).unwrap();
+        assert!(token.contains("the token is only 5 characters long"), "{token}");
+        for line in [&secret, &token] {
+            assert!(line.contains("openssl rand -hex 32"));
+            assert!(!line.contains("short") && !line.contains(&"s".repeat(31)), "never the value itself");
+        }
+    }
 }

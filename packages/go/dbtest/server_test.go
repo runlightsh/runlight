@@ -220,6 +220,43 @@ func TestServerLearnsNamesOnlyFromOwners(t *testing.T) {
 	}
 }
 
+func TestAnAdminKeptToOneSiteTeachesTheServerNoNameSoEmailsNeverPointAtOneTheyChose(t *testing.T) {
+	token := strings.Repeat("t", 40)
+	s := makeServer(t, token, "")
+	ctx := context.Background()
+	// The site, added with the token, which teaches nothing either.
+	if r := s.do("POST", "/api/sites", "", `{"name":"Blog","hostnames":"blog.example.com"}`, "authorization", "Bearer "+token, "content-type", "application/json"); r.Status != 201 {
+		t.Fatal(r.Status, r.Text())
+	}
+	if _, err := s.server.Accounts.SetPassword(ctx, "owner@example.com", "a long password", time.Now().UnixMilli(), ""); err != nil {
+		t.Fatal(err)
+	}
+	// An admin kept to one site cannot be made today, but one left from an older version, or written by hand, has full access to it.
+	kept, err := s.server.Accounts.SetPassword(ctx, "kept@example.com", "another long one", time.Now().UnixMilli(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.server.Runlight.Store.DB().Run(ctx, `UPDATE rl_users SET site = ? WHERE id = ?`, "blog.example.com", kept.ID); err != nil {
+		t.Fatal(err)
+	}
+	user, err := s.server.Accounts.ByID(ctx, kept.ID)
+	if err != nil || user == nil || user.Role != "admin" || user.Site != "blog.example.com" {
+		t.Fatal(err, user)
+	}
+	session, err := s.server.Accounts.SessionFor(*user, time.Now().UnixMilli())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := "runlight_session=" + url.QueryEscape(session)
+	if r := s.do("GET", "/api/sites", "attacker.example.org", "", "cookie", cookie); r.Status != 200 {
+		t.Errorf("they still read their site: %d", r.Status)
+	}
+	s.do("GET", "/api/sites", "", "", "cookie", cookie, "x-forwarded-host", "attacker.example.org")
+	if v, _, _ := s.server.Runlight.Store.Setting(ctx, "server-hosts"); v != "" && v != "[]" {
+		t.Errorf("names learned: %s", v)
+	}
+}
+
 // Without a Logf, what goes wrong where nothing can answer for it still reaches standard error, as the core logs it.
 func TestServerLogsInternalErrorsToStandardErrorWithoutALogger(t *testing.T) {
 	read, write, err := os.Pipe()

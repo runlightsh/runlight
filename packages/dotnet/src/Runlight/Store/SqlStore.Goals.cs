@@ -214,6 +214,10 @@ public sealed partial class SqlStore
     public async Task<bool> SwapSettingAsync(string key, string from, string to, CancellationToken cancellationToken = default) =>
         await SettingChangedAsync("UPDATE rl_settings SET value = ? WHERE \"key\" = ? AND value = ?", A(to, key, from), cancellationToken).ConfigureAwait(false) == 1;
 
+    /// <summary>Deletes a setting only if it still holds <paramref name="value"/>. Of two callers at once, only one gets true.</summary>
+    public async Task<bool> DeleteSettingIfAsync(string key, string value, CancellationToken cancellationToken = default) =>
+        await SettingChangedAsync("DELETE FROM rl_settings WHERE \"key\" = ? AND value = ?", A(key, value), cancellationToken).ConfigureAwait(false) == 1;
+
     /// <summary>How many settings a statement wrote. SQLite has no lock to lean on across processes, so this is how a write knows it won.</summary>
     private async Task<long> SettingChangedAsync(string sql, List<object?> args, CancellationToken cancellationToken) =>
         Dialect == "mysql"
@@ -385,27 +389,40 @@ public sealed partial class SqlStore
         return new SqlPart("e.kind = 'event' AND e.name = ?", [goal.Str("kind") == "click" ? goal.Get("name") : goal.Get("match")]);
     }
 
-    /// <summary>A numeric event property for one row, as SQL (0 when it is not a number). Property names are checked before they get here.</summary>
+    /// <summary>A goal's amount stays under this, a fixed one as it is saved and one sent with an event as it is summed.</summary>
+    private const string MaxAmount = "1000000000";
+
+    /// <summary>
+    /// A goal's amount from an event property for one row, as SQL: a number from 0 up to, but not including, a billion,
+    /// and 0 for anything else. Any visitor can send any amount, so a negative one, or one past what a fixed amount may
+    /// be, is left out of the sum at read time, which covers what was stored before too. Property names are checked
+    /// before they get here.
+    /// </summary>
     private SqlPart PropValue(string prop)
     {
         if (Dialect == "postgres")
         {
-            return new SqlPart("(CASE WHEN (" + Sql.ReadableProps("postgres") + " ->> ?) ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (" + Sql.ReadableProps("postgres") + " ->> ?)::numeric ELSE 0 END)", [prop, prop]);
+            // Digits with one optional decimal point: no sign, so nothing below 0. The cast waits for the pattern,
+            // since Postgres may read the two sides of an AND in either order.
+            string pg = "(" + Sql.ReadableProps("postgres") + " ->> ?)";
+            return new SqlPart(
+                "(CASE WHEN " + pg + " ~ '^[0-9]+(\\.[0-9]+)?$' THEN (CASE WHEN " + pg + "::numeric < " + MaxAmount + " THEN " + pg + "::numeric ELSE 0 END) ELSE 0 END)",
+                [prop, prop, prop]);
         }
         string path = "$.\"" + prop + "\"";
         if (Dialect == "mysql")
         {
-            // As SQLite: a JSON number as it is, or text of digits with an optional sign and one decimal point.
+            // As SQLite: a JSON number in range, or text of digits with one optional decimal point.
             string value = "JSON_EXTRACT(" + Sql.ReadableProps("mysql") + ", ?)";
             return new SqlPart(
-                "(CASE\n          WHEN JSON_TYPE(" + value + ") IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CAST(" + value + " AS DOUBLE)\n          WHEN JSON_TYPE(" + value + ") = 'STRING' AND JSON_UNQUOTE(" + value + ") REGEXP '^-?[0-9]+([.][0-9]+)?$' THEN CAST(JSON_UNQUOTE(" + value + ") AS DOUBLE)\n          ELSE 0 END)",
-                [.. Enumerable.Repeat<object?>(path, 5)]);
+                "(CASE\n          WHEN JSON_TYPE(" + value + ") IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') AND CAST(" + value + " AS DOUBLE) >= 0 AND CAST(" + value + " AS DOUBLE) < " + MaxAmount + " THEN CAST(" + value + " AS DOUBLE)\n          WHEN JSON_TYPE(" + value + ") = 'STRING' AND JSON_UNQUOTE(" + value + ") REGEXP '^[0-9]+([.][0-9]+)?$' AND CAST(JSON_UNQUOTE(" + value + ") AS DOUBLE) < " + MaxAmount + " THEN CAST(JSON_UNQUOTE(" + value + ") AS DOUBLE)\n          ELSE 0 END)",
+                [.. Enumerable.Repeat<object?>(path, 8)]);
         }
-        // As Postgres's pattern: a JSON number, or text of digits with an optional sign and one decimal point.
+        // As Postgres: a JSON number in range, or text of digits with one optional decimal point.
         string text = "CAST(json_extract(e.props, ?) AS TEXT)";
         return new SqlPart(
-            "(CASE\n        WHEN json_type(e.props, ?) IN ('integer', 'real') THEN json_extract(e.props, ?)\n        WHEN json_type(e.props, ?) = 'text' AND " + text + " GLOB '[0-9]*' AND " + text + " NOT GLOB '*[^0-9.]*' AND " + text + " NOT GLOB '*.*.*' AND " + text + " NOT GLOB '*.' THEN CAST(" + text + " AS REAL)\n        WHEN json_type(e.props, ?) = 'text' AND " + text + " GLOB '-[0-9]*' AND substr(" + text + ", 2) NOT GLOB '*[^0-9.]*' AND " + text + " NOT GLOB '*.*.*' AND " + text + " NOT GLOB '*.' THEN CAST(" + text + " AS REAL)\n        ELSE 0 END)",
-            [.. Enumerable.Repeat<object?>(path, 14)]);
+            "(CASE\n        WHEN json_type(e.props, ?) IN ('integer', 'real') AND json_extract(e.props, ?) >= 0 AND json_extract(e.props, ?) < " + MaxAmount + " THEN json_extract(e.props, ?)\n        WHEN json_type(e.props, ?) = 'text' AND " + text + " GLOB '[0-9]*' AND " + text + " NOT GLOB '*[^0-9.]*' AND " + text + " NOT GLOB '*.*.*' AND " + text + " NOT GLOB '*.' AND CAST(" + text + " AS REAL) < " + MaxAmount + " THEN CAST(" + text + " AS REAL)\n        ELSE 0 END)",
+            [.. Enumerable.Repeat<object?>(path, 11)]);
     }
 
     /// <summary>The property names sent with an event in a query's range, most used first: [{ key, events }].</summary>

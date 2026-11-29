@@ -84,6 +84,21 @@ class AccountsRoutesAccountsTest < RoutesTestCase
     assert_equal "/runlight/", elsewhere.headers.get("location"), "never sent off the app"
   end
 
+  on_every_database("two setups sent at once with the code make one owner") do |kind|
+    rl = Runlight::Core.new({ "store" => Databases.fresh(kind), "secret" => "k" * 64 })
+    routes = rl.routes({ "token" => "app-token", "accounts" => true })
+    # Slow to count, so every setup finds no account yet before any makes one.
+    routes.instance_variable_get(:@web).accounts.define_singleton_method(:count) do
+      found = super()
+      sleep 0.05
+      found
+    end
+    setup = ->(email) { routes.handle(form("/runlight/setup", { "code" => "app-token", "email" => email, "password" => "a long password", "again" => "a long password" })) }
+    answers = %w[first@example.com second@example.com third@example.com].map { |email| Thread.new { setup.call(email) } }.map(&:value)
+    assert_equal ["/runlight/", "/runlight/login", "/runlight/login"], answers.map { |a| a.headers.get("location") }.sort, "one signs in, the others are sent to sign in"
+    assert_equal ["owner"], Runlight::Accounts::Accounts.new(rl.store, "k" * 64).list.map { |u| u["role"] }
+  end
+
   def test_invites_go_with_whoever_sent_them_removed_made_a_member_or_no_longer_allowed_when_the_link_is_used
     rl = Runlight::Core.new({ "store" => Databases.fresh("sqlite"), "secret" => "k" * 64 })
     routes = rl.routes({ "token" => "app-token", "accounts" => true })

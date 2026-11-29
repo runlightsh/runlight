@@ -478,8 +478,9 @@ func (a *AccountStore) LinkFor(user User, now int64) (string, error) {
 }
 
 // FromLink is the account a sign-in link is for. A link works once: using
-// it withdraws it, and every link sent before it. Uses take turns, so a link
-// opened twice at once lets one in.
+// it withdraws it, and every link sent before it. Uses take turns, and the
+// mark is written only if nobody used a link since it was read, so a link
+// opened twice at once, even through two processes, lets one in.
 func (a *AccountStore) FromLink(ctx context.Context, value string, now int64) (*User, error) {
 	user, err := a.fromTicket(ctx, "link", value, now)
 	if err != nil || user == nil {
@@ -500,8 +501,18 @@ func (a *AccountStore) FromLink(ctx context.Context, value string, now int64) (*
 		if expires <= last {
 			return nil
 		}
-		out = user
-		return a.store.SetSetting(ctx, key, ptr(js.FormatNumber(expires)))
+		// One write that holds only if nobody used a link since it was read, so of two processes opening it at
+		// once, or two AccountStores on one store, which do not wait for each other's turns, one gets in.
+		var won bool
+		if ok {
+			won, err = a.store.SwapSetting(ctx, key, used, js.FormatNumber(expires))
+		} else {
+			won, err = a.store.AddSetting(ctx, key, js.FormatNumber(expires))
+		}
+		if won {
+			out = user
+		}
+		return err
 	})
 	return out, err
 }
@@ -713,6 +724,29 @@ func (a *AccountStore) ForgetSite(ctx context.Context, site string) error {
 		}
 		return a.store.db.Run(ctx, `DELETE FROM rl_invites WHERE site = ?`, site)
 	})
+}
+
+// SetUp makes the first account, the owner, from the setup page, or nil
+// when there is one already. It takes a turn, so two setups sent at once
+// with the code make one owner, and the other finds the account made.
+func (a *AccountStore) SetUp(ctx context.Context, email, password string, now int64) (*User, error) {
+	// The tables first, outside the turn.
+	if err := a.init(ctx); err != nil {
+		return nil, err
+	}
+	var out *User
+	err := a.turn(ctx, func() error {
+		count, err := a.Count(ctx)
+		if err != nil || count > 0 {
+			return err
+		}
+		user, err := a.SetPassword(ctx, email, password, now, "")
+		if err == nil {
+			out = &user
+		}
+		return err
+	})
+	return out, err
 }
 
 // SetPassword makes an account, or sets a new password on an existing one.

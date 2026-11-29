@@ -481,4 +481,117 @@ public sealed class MailTests
         var answer = (JsObject)Json.Parse((await only.Routes(new RoutesOptions { Token = "t" }).HandleAsync(new Request("https://stats.example.com/runlight/api/mail", "GET", headers))).Text())!;
         Assert.Equal(["resend"], answer.Arr("services")!.Cast<JsObject>().Select(s => s.Str("id")));
     }
+
+    [Theory]
+    [MemberData(nameof(Databases.KindData), MemberType = typeof(Databases))]
+    public async Task Tests_asked_for_at_once_send_one_samples_wait_a_minute_per_site_and_a_site_sends_at_most_20_in_an_hour(string kind)
+    {
+        long now = DateTimeOffset.Parse("2026-10-07T12:00:00Z", System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeMilliseconds();
+        var sent = new List<JsObject>();
+        string fail = "";
+        var rl = new Runlight(new RunlightOptions
+        {
+            Store = await Databases.FreshAsync(kind),
+            Sites = [new SiteOptions { Id = "blog", Hostnames = ["blog.example.com"] }, new SiteOptions { Id = "shop", Hostnames = ["shop.example.com"] }],
+            Now = () => now,
+            Mail = new AppMailer
+            {
+                From = "site@example.com",
+                Via = "WordPress",
+                Send = async (m, ct) =>
+                {
+                    // Slow, as a real service is, so requests sent together are all waiting at once.
+                    await Task.Delay(20, ct);
+                    if (fail.Length > 0)
+                    {
+                        throw new InvalidOperationException(fail);
+                    }
+                    lock (sent)
+                    {
+                        sent.Add(m);
+                    }
+                },
+            },
+        });
+        string token = new('t', 32);
+        var routes = rl.Routes(new RoutesOptions { Token = token, Origin = "https://stats.example.com" });
+        async Task<(int Status, JsObject Body)> Call(string method, string path, object? body = null)
+        {
+            var headers = new Headers();
+            headers.Set("authorization", "Bearer " + token);
+            headers.Set("content-type", "application/json");
+            var answer = await Task.Run(() => routes.HandleAsync(new Request("https://stats.example.com/runlight" + path, method, headers, body == null ? "" : Json.Stringify(body))));
+            return (answer.Status, (JsObject)Json.Parse(answer.Text())!);
+        }
+        var to = new JsObject { ["to"] = "jon@example.com" };
+
+        // Five tests at once: the minute is taken before the first goes out, so one is sent.
+        var tests = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Call("POST", "/api/mail/test", to)));
+        Assert.Equal([200, 429, 429, 429, 429], tests.Select(t => t.Status).Order());
+        Assert.Single(sent);
+        // A test that failed gives its minute back, so it can be tried again once the setting is fixed.
+        now += 60_000;
+        fail = "SMTP connect() failed";
+        Assert.Equal(400, (await Call("POST", "/api/mail/test", to)).Status);
+        fail = "";
+        Assert.Equal(200, (await Call("POST", "/api/mail/test", to)).Status);
+        Assert.Equal(2, sent.Count);
+
+        // Samples wait a minute for the whole site, so another report, or one deleted and added again, starts no new count.
+        async Task<string> Report(string site, string email) => (await Call("POST", "/api/reports?site=" + site, new JsObject { ["email"] = email, ["frequency"] = "weekly" })).Body.Obj("report")!.Str("id")!;
+        string first = await Report("blog", "a@example.com");
+        string second = await Report("blog", "b@example.com");
+        Assert.Equal(200, (await Call("POST", "/api/reports/" + first + "/send?site=blog")).Status);
+        var soon = await Call("POST", "/api/reports/" + second + "/send?site=blog");
+        Assert.Equal((429, "sample_soon"), (soon.Status, soon.Body.Str("code")));
+        Assert.Equal(200, (await Call("DELETE", "/api/reports/" + first + "?site=blog")).Status);
+        string added = await Report("blog", "a@example.com");
+        Assert.Equal(429, (await Call("POST", "/api/reports/" + added + "/send?site=blog")).Status);
+        string shop = await Report("shop", "c@example.com");
+        Assert.Equal(200, (await Call("POST", "/api/reports/" + shop + "/send?site=shop")).Status); // another site has its own minute
+
+        // A minute apart, a site's samples still stop at 20 an hour, and the install's tests at 20 too.
+        for (int i = 1; i < 20; i++)
+        {
+            now += 60_000;
+            Assert.Equal(200, (await Call("POST", "/api/reports/" + (i % 2 != 0 ? second : added) + "/send?site=blog")).Status);
+        }
+        now += 60_000;
+        var hourly = await Call("POST", "/api/reports/" + second + "/send?site=blog");
+        Assert.Equal(429, hourly.Status);
+        Assert.Equal("{\"error\":\"20 test emails and samples went out in the last hour. Try again later.\",\"code\":\"mail_hourly\",\"params\":{\"count\":\"20\"}}", J(hourly.Body));
+        Assert.Equal(200, (await Call("POST", "/api/reports/" + shop + "/send?site=shop")).Status); // another site is not held up
+        for (int i = 2; i < 20; i++)
+        {
+            now += 60_000;
+            Assert.Equal(200, (await Call("POST", "/api/mail/test", to)).Status);
+        }
+        now += 60_000;
+        Assert.Equal("mail_hourly", (await Call("POST", "/api/mail/test", to)).Body.Str("code"));
+        // An hour after the first ones, they can go again.
+        now += 60 * 60_000;
+        Assert.Equal(200, (await Call("POST", "/api/reports/" + second + "/send?site=blog")).Status);
+        Assert.Equal(200, (await Call("POST", "/api/mail/test", to)).Status);
+    }
+
+    [Fact]
+    public void A_secret_or_token_short_enough_to_guess_is_warned_about_once_each()
+    {
+        var said = new System.IO.StringWriter();
+        var warned = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
+        Runlight.WarnIfShort("secret", new string('s', 32), said, warned);
+        Runlight.WarnIfShort("token", new string('t', 32), said, warned);
+        Runlight.WarnIfShort("token", null, said, warned);
+        Assert.Equal("", said.ToString()); // 32 characters is long enough, and none is nothing to warn about
+        Runlight.WarnIfShort("secret", new string('s', 31), said, warned);
+        Runlight.WarnIfShort("token", "short", said, warned);
+        Runlight.WarnIfShort("secret", "tiny", said, warned);
+        Runlight.WarnIfShort("token", "tiny", said, warned);
+        string[] lines = said.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(2, lines.Length); // once for the secret and once for the token, however many are made
+        Assert.Contains("the secret is only 31 characters long", lines[0], StringComparison.Ordinal);
+        Assert.Contains("the token is only 5 characters long", lines[1], StringComparison.Ordinal);
+        Assert.All(lines, line => Assert.Contains("openssl rand -hex 32", line, StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, line => line.Contains("short", StringComparison.Ordinal) || line.Contains(new string('s', 31), StringComparison.Ordinal)); // never the value itself
+    }
 }

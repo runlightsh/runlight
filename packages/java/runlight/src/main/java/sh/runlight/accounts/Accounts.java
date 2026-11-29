@@ -422,8 +422,13 @@ public final class Accounts {
           if (expires <= Js.toNumber(used == null ? 0L : used)) {
             return null;
           }
-          store.setSetting(key, Js.string(Js.num(expires)));
-          return user;
+          // One write that holds only if nobody used a link since it was read, so of two processes
+          // opening it at once, or two Accounts on one store, which do not wait for each other's
+          // turns, one gets in.
+          String mark = Js.string(Js.num(expires));
+          boolean won =
+              used == null ? store.addSetting(key, mark) : store.swapSetting(key, used, mark);
+          return won ? user : null;
         });
   }
 
@@ -581,6 +586,17 @@ public final class Accounts {
           store.setSetting("login-link-used:" + id, null);
           return null;
         });
+  }
+
+  /**
+   * Makes the first account, the owner, from the setup page, or null when there is one already. It
+   * takes a turn, so two setups sent at once with the code make one owner, and the other finds the
+   * account made.
+   */
+  public Map<String, Object> setUp(String email, String password, long now) {
+    // The tables first: making them takes the same lock as a turn.
+    init();
+    return turn(() -> count() == 0 ? setPassword(email, password, now) : null);
   }
 
   /**

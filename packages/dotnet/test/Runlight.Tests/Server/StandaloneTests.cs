@@ -223,6 +223,26 @@ public sealed class StandaloneTests : ServerTestCase
     }
 
     [Fact]
+    public async Task An_admin_kept_to_one_site_teaches_the_server_no_name_so_invitations_and_sign_in_links_never_point_at_one_they_chose()
+    {
+        string token = new('t', 40);
+        var server = Make(await Databases.FreshAsync("sqlite"), token: token);
+        async Task<List<object?>> Names() => (List<object?>)Json.Parse(await server.Runlight.Store.SettingAsync("server-hosts") ?? "[]")!;
+        // The site, added with the token, which teaches nothing either.
+        await server.HandleAsync(Req("/api/sites", "POST", new() { ["authorization"] = "Bearer " + token, ["content-type"] = "application/json" }, J(new JsObject { ["name"] = "Blog", ["hostnames"] = "blog.example.com" })));
+        await server.Accounts.SetPasswordAsync("owner@example.com", "a long password", _now);
+        // An admin kept to one site cannot be made today, but one left from an older version, or written by hand, has full access to it.
+        var kept = await server.Accounts.SetPasswordAsync("kept@example.com", "another long one", _now);
+        await server.Runlight.Store.Db.RunAsync("UPDATE rl_users SET site = ? WHERE id = ?", ["blog.example.com", kept.Str("id")]);
+        var user = (await server.Accounts.ByIdAsync(kept.Str("id")!))!;
+        Assert.Equal(["admin", "blog.example.com"], [user.Str("role"), user.Str("site")]);
+        string cookie = "runlight_session=" + Uri.EscapeDataString(server.Accounts.SessionFor(user, _now));
+        Assert.Equal(200, (await server.HandleAsync(Req("/api/sites", "GET", new() { ["cookie"] = cookie }, host: "attacker.example.org"))).Status); // they still read their site
+        await server.HandleAsync(Req("/api/sites", "GET", new() { ["cookie"] = cookie, ["x-forwarded-host"] = "attacker.example.org" }));
+        Assert.Empty(await Names());
+    }
+
+    [Fact]
     public async Task Check_runs_the_scheduled_work()
     {
         var result = await Make(await Databases.FreshAsync("sqlite")).CheckAsync();

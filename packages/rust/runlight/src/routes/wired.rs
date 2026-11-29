@@ -173,6 +173,7 @@ pub(crate) async fn send_test_mail(
     lang: &str,
     home: &str,
     sample_sent: &std::sync::Mutex<std::collections::HashMap<String, i64>>,
+    mail_sent: &super::MailHour,
 ) -> R {
     let Some((settings, source)) = rl.mail_settings().await? else {
         return Ok(coded("Set up a mail service first", "mail_unset", 400, None));
@@ -180,10 +181,21 @@ pub(crate) async fn send_test_mail(
     // One test a minute through each mail service, as samples are held, so the button cannot flood an inbox
     // or use up a service's quota; one just set up can be tried at once.
     let tested = format!("test:{source}:{}", js::str_or_empty(settings.get("service")));
-    let last = sample_sent.lock().unwrap_or_else(|e| e.into_inner()).get(&tested).copied().unwrap_or(0);
-    if rl.now() - last < 60_000 {
-        return Ok(coded("A test went out a moment ago. Wait a minute and try again.", "test_soon", 429, None));
-    }
+    let at = rl.now();
+    let before = {
+        let mut sent = sample_sent.lock().unwrap_or_else(|e| e.into_inner());
+        let before = sent.get(&tested).copied();
+        if at - before.unwrap_or(0) < 60_000 {
+            return Ok(coded("A test went out a moment ago. Wait a minute and try again.", "test_soon", 429, None));
+        }
+        // Tests belong to no site, so the install's own hour counts them.
+        if !mail_sent.take("test", at) {
+            return Ok(super::mail_hourly());
+        }
+        // The minute is taken before the test goes out, so of tests asked for at once only one is sent.
+        sent.insert(tested.clone(), at);
+        before
+    };
     let (t, _) = translator(lang);
     let id = settings.get("service").and_then(Value::as_str).unwrap_or("");
     let name = if source == "app" {
@@ -192,20 +204,33 @@ pub(crate) async fn send_test_mail(
         SERVICES.iter().find(|s| s.id == id).map_or("", |s| s.name).to_string()
     };
     let body = t("email.test.body", &[("service", &name)]);
-    rl.send_mail(Message {
-        to: to.to_string(),
-        subject: t("email.test.subject", &[]),
-        text: body.clone(),
-        html: format!(
-            "{}<p style=\"font-family:sans-serif;font-size:15px\">{}</p>",
-            crate::brand::email_logo(home),
-            escape_html(&body)
-        ),
-        ..Message::default()
-    })
-    .await?;
-    // Counted once it went out, so a test that failed can be tried again as soon as the setting is fixed.
-    sample_sent.lock().unwrap_or_else(|e| e.into_inner()).insert(tested, rl.now());
+    let result = rl
+        .send_mail(Message {
+            to: to.to_string(),
+            subject: t("email.test.subject", &[]),
+            text: body.clone(),
+            html: format!(
+                "{}<p style=\"font-family:sans-serif;font-size:15px\">{}</p>",
+                crate::brand::email_logo(home),
+                escape_html(&body)
+            ),
+            ..Message::default()
+        })
+        .await;
+    if let Err(error) = result {
+        // Given back when it failed, so a test can be tried again as soon as the setting is fixed.
+        {
+            let mut sent = sample_sent.lock().unwrap_or_else(|e| e.into_inner());
+            if sent.get(&tested) == Some(&at) {
+                match before {
+                    None => sent.remove(&tested),
+                    Some(b) => sent.insert(tested, b),
+                };
+            }
+        }
+        mail_sent.release("test", at);
+        return Err(error);
+    }
     Ok(json(&obj! { "ok" => true }, 200, &[]))
 }
 

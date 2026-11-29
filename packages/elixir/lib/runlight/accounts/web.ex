@@ -563,18 +563,23 @@ defmodule Runlight.Accounts.Web do
 
           true ->
             try do
-              user = Accounts.set_password(acc, email, field(form, "password"), now(web))
+              user = Accounts.set_up(acc, email, field(form, "password"), now(web))
               State.put(table(web), {:web, web.id, :existing}, true)
 
-              redirect(home_path(web), [
-                {"set-cookie",
-                 session_cookie(
-                   web,
-                   request,
-                   Accounts.session_for(acc, user, now(web)),
-                   div(Accounts.session_ms(), 1000)
-                 )}
-              ])
+              # Another setup made the first account a moment before, so this one signs in like anyone else.
+              if user == nil do
+                redirect("#{base}/login")
+              else
+                redirect(home_path(web), [
+                  {"set-cookie",
+                   session_cookie(
+                     web,
+                     request,
+                     Accounts.session_for(acc, user, now(web)),
+                     div(Accounts.session_ms(), 1000)
+                   )}
+                ])
+              end
             rescue
               error in AccountError ->
                 html(

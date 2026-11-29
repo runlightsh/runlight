@@ -6,6 +6,7 @@ defmodule Runlight.AccountsTest do
   alias Runlight.Accounts
   alias Runlight.Accounts.Throttle
   alias Runlight.Crypto
+  alias Runlight.Http.Request
   alias Runlight.Test.Stores
 
   setup do
@@ -178,5 +179,69 @@ defmodule Runlight.AccountsTest do
     end
 
     assert Accounts.by_id(acc, user["id"])["recoveryLeft"] == 7
+  end
+
+  for {kind, url} <- Stores.kinds() do
+    @kind kind
+    @url url
+
+    test "#{kind}: two setups sent at once with the code make one owner" do
+      {store, cleanup} = Stores.store(@kind, @url)
+      on_exit(cleanup)
+      rl = Runlight.new(store: store, secret: String.duplicate("k", 64))
+      Runlight.init(rl)
+      routes = Runlight.routes(rl, token: "app-token", accounts: true)
+
+      setup = fn email ->
+        fields = [code: "app-token", email: email, password: "a long password", again: "a long password"]
+
+        answer =
+          Runlight.Routes.handle(
+            routes,
+            Request.new("https://example.com/runlight/setup",
+              method: "POST",
+              headers: [{"content-type", "application/x-www-form-urlencoded"}],
+              body: URI.encode_query(fields)
+            )
+          )
+
+        Enum.find_value(answer.headers, fn {k, v} -> if String.downcase(k) == "location", do: v end)
+      end
+
+      places =
+        ["first@example.com", "second@example.com", "third@example.com"]
+        |> Task.async_stream(setup, timeout: 30_000)
+        |> Enum.map(&elem(&1, 1))
+
+      assert Enum.sort(places) == ["/runlight/", "/runlight/login", "/runlight/login"],
+             "one signs in, the others are sent to sign in"
+
+      users = Accounts.list(Accounts.new(rl, String.duplicate("k", 64)))
+      assert Enum.map(users, & &1["role"]) == ["owner"]
+    end
+
+    test "#{kind}: a sign-in link opened twice at once, even through two processes, lets one in" do
+      {store, cleanup} = Stores.store(@kind, @url)
+      on_exit(cleanup)
+      now = 1_791_288_000_000
+      secret = "a server secret long enough"
+      # Two Accounts on one store, as two processes would be: they do not wait for each other's turns.
+      one = Accounts.new(Runlight.new(store: store, now: fn -> now end), secret)
+      two = Accounts.new(Runlight.new(store: store, now: fn -> now end), secret)
+      Runlight.init(one.rl)
+      user = Accounts.set_password(one, "owner@example.com", "a long password", now)
+      first = Accounts.link_for(one, user, now)
+
+      opened = fn pairs ->
+        pairs
+        |> Task.async_stream(fn {acc, link} -> Accounts.from_link(acc, link, now) end, timeout: 30_000)
+        |> Enum.count(fn {:ok, found} -> found != nil end)
+      end
+
+      assert opened.([{one, first}, {two, first}]) == 1, "the first link, with nothing used before it"
+      later = Accounts.link_for(one, user, now + 1000)
+      assert opened.([{one, later}, {two, later}, {one, later}]) == 1, "a later link, once one was used"
+      assert Accounts.from_link(two, first, now) == nil, "and the earlier one stays used"
+    end
   end
 end

@@ -466,8 +466,12 @@ final class Web
                     return self::html(Pages::setupPage($base, $again($t('auth.mismatch')), $lang), 400);
                 }
                 try {
-                    $user = $this->accounts->setPassword($form->get('email') ?? '', $form->get('password') ?? '', $this->now());
+                    $user = $this->accounts->setUp($form->get('email') ?? '', $form->get('password') ?? '', $this->now());
                     $this->existing = true;
+                    // Another setup made the first account a moment before, so this one signs in like anyone else.
+                    if ($user === null) {
+                        return self::redirect("$base/login");
+                    }
                     return self::redirect($this->homePath, ['set-cookie' => $this->sessionCookie($request, $this->accounts->sessionFor($user, $this->now()), intdiv(Accounts::SESSION_MS, 1000))]);
                 } catch (\RangeException $error) {
                     return self::html(Pages::setupPage($base, $again(self::reason($error, $lang)), $lang), 400);

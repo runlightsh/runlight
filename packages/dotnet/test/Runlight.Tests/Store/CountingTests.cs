@@ -297,6 +297,34 @@ public sealed class CountingTests : StoreTestCase
 
     [Theory]
     [MemberData(nameof(Databases.StoreKindData), MemberType = typeof(Databases))]
+    public async Task An_amount_sent_with_an_event_counts_only_from_0_up_to_a_billion_whatever_a_visitor_sends(string kind)
+    {
+        var store = await StoreAsync(kind);
+        long t = NOW - HOUR;
+        // Any visitor can send any amount, a negative one or a huge one too. The tracker keeps every property as
+        // text; amounts kept as JSON numbers, as another writer could, follow the same rule.
+        object?[] amounts =
+        [
+            "10", "2.50", "999999999", "-3", "-5", "-0.5", "1000000000", "1000000000.00", "1000000000000", "12345678901", "1e3", "+4", " 6",
+            4L, -7L, 2e9, 1e9, -0.5,
+        ];
+        for (int i = 0; i < amounts.Length; i++)
+        {
+            await VisitAsync(store, "v" + i, "visitor" + i, t, [], [Pv("/", t, "p" + i), Ev("Purchase", t + 1, new JsObject { ["revenue"] = amounts[i] })]);
+        }
+        var purchase = Goal("0000000000000000000000b1", new JsObject { ["name"] = "Purchase", ["kind"] = "event", ["match"] = "Purchase", ["valueMode"] = "prop", ["valueProp"] = "revenue", ["currency"] = "USD", ["createdAt"] = NOW });
+        await store.SaveGoalAsync(purchase);
+        var totals = (await store.GoalTotalsAllAsync(Today(), await store.GoalsAsync("default")))[purchase.Str("id")!];
+        Same(amounts.Length, totals.Get("conversions"), "every purchase still counts as a conversion");
+        Assert.Equal(1000000015.5, totals.Num("revenue"), 1e-6);
+        Assert.Equal(1000000015.5, (await store.GoalTotalsAsync(Today(), purchase)).Num("revenue"), 1e-6);
+        Assert.Equal(1000000015.5, (await store.GoalBreakdownAsync(Today(), purchase, "path")).Sum(r => r.Num("revenue")), 1e-6);
+        var series = await store.GoalSeriesAsync(new JsObject { ["site"] = "default", ["filters"] = L() }, purchase, [new JsObject { ["start"] = NOW - 12 * HOUR, ["end"] = NOW }, new JsObject { ["start"] = NOW, ["end"] = NOW + 12 * HOUR }]);
+        Assert.Equal(1000000015.5, series.Sum(p => p.Num("revenue")), 1e-6);
+    }
+
+    [Theory]
+    [MemberData(nameof(Databases.StoreKindData), MemberType = typeof(Databases))]
     public async Task Renaming_a_click_goal_renames_its_past_clicks(string kind)
     {
         var store = await StoreAsync(kind);

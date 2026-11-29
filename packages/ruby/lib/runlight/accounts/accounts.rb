@@ -194,10 +194,13 @@ module Runlight
         expires = Js.number(value.split(".", -1)[1] || "")
         turn do
           key = "login-link-used:#{user["id"]}"
-          next nil if expires <= Js.number(@store.setting(key) || 0)
+          used = @store.setting(key)
+          next nil if expires <= Js.number(used || 0)
 
-          @store.set_setting(key, Js.string(expires))
-          user
+          # One write that holds only if nobody used a link since it was read, so of two processes opening it at once,
+          # or two Accounts on one store, which do not wait for each other's turns, one gets in.
+          won = used.nil? ? @store.add_setting(key, Js.string(expires)) : @store.swap_setting(key, used, Js.string(expires))
+          won ? user : nil
         end
       end
 
@@ -289,6 +292,14 @@ module Runlight
           @store.set_setting("login-link-used:#{id}", nil)
         end
         nil
+      end
+
+      # Makes the first account, the owner, from the setup page, or nil when there is one already. It takes a turn,
+      # so two setups sent at once with the code make one owner, and the other finds the account made.
+      def set_up(email, password, now)
+        # The tables first: making them takes the same lock as a turn.
+        init
+        turn { count.zero? ? set_password(email, password, now) : nil }
       end
 
       # Makes an account, or sets a new password on an existing one. A new account is the owner when it is the first,

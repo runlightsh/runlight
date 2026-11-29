@@ -285,3 +285,109 @@ async fn mail_services_limits_what_settings_offers_and_saves() {
     let none = Runlight::new(options).unwrap();
     assert_eq!(answer(&routes(&none), "GET", "/api/mail", None).await.1.at("services"), &Value::Array(vec![]));
 }
+
+#[tokio::test]
+async fn tests_asked_for_at_once_send_one_samples_wait_a_minute_per_site_and_a_site_sends_at_most_20_in_an_hour() {
+    let now = Arc::new(AtomicI64::new(NOW));
+    let sent: Arc<Mutex<Vec<Message>>> = Arc::default();
+    let fail: Arc<Mutex<String>> = Arc::default();
+    let mut options = RunlightOptions::new(runlight_sqlx::connect(":memory:").await.unwrap());
+    let site = |id: &str| SiteOptions {
+        id: Some(id.into()),
+        hostnames: Some(vec![format!("{id}.example.com")]),
+        ..SiteOptions::default()
+    };
+    options.sites = Some(vec![site("blog"), site("shop")]);
+    let clock = now.clone();
+    options.now = Some(Arc::new(move || clock.load(Ordering::SeqCst)));
+    let (into, failing) = (sent.clone(), fail.clone());
+    options.app_mailer = Some(AppMailer {
+        from: "site@example.com".into(),
+        from_name: None,
+        via: "WordPress".into(),
+        send: Arc::new(move |m| {
+            let (into, failing) = (into.clone(), failing.clone());
+            Box::pin(async move {
+                // Slow, as a real service is, so requests sent together are all waiting at once.
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                let fail = failing.lock().unwrap().clone();
+                if !fail.is_empty() {
+                    return Err(fail.into());
+                }
+                into.lock().unwrap().push(m);
+                Ok(())
+            })
+        }),
+    });
+    let rl = Runlight::new(options).unwrap();
+    let routes = routes(&rl);
+    let test = || Some(obj! { "to" => "jon@example.com" });
+    let minute = || now.fetch_add(60_000, Ordering::SeqCst);
+
+    // Five tests at once: the minute is taken before the first goes out, so one is sent.
+    let one = || answer(&routes, "POST", "/api/mail/test", test());
+    let tests = tokio::join!(one(), one(), one(), one(), one());
+    let mut statuses = [tests.0.0, tests.1.0, tests.2.0, tests.3.0, tests.4.0];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 429, 429, 429, 429]);
+    assert_eq!(sent.lock().unwrap().len(), 1);
+    // A test that failed gives its minute back, so it can be tried again once the setting is fixed.
+    minute();
+    *fail.lock().unwrap() = "SMTP connect() failed".into();
+    assert_eq!(answer(&routes, "POST", "/api/mail/test", test()).await.0, 400);
+    fail.lock().unwrap().clear();
+    assert_eq!(answer(&routes, "POST", "/api/mail/test", test()).await.0, 200);
+    assert_eq!(sent.lock().unwrap().len(), 2);
+
+    // Samples wait a minute for the whole site, so another report, or one deleted and added again, starts no new count.
+    let report = |site: &'static str, email: &'static str| {
+        let routes = &routes;
+        async move {
+            let body = Some(obj! { "email" => email, "frequency" => "weekly" });
+            let (_, made) = answer(routes, "POST", &format!("/api/reports?site={site}"), body).await;
+            made.at("report").at("id").as_str().unwrap().to_string()
+        }
+    };
+    let send = async |id: &str, site: &str| {
+        answer(&routes, "POST", &format!("/api/reports/{id}/send?site={site}"), None).await
+    };
+    let first = report("blog", "a@example.com").await;
+    let second = report("blog", "b@example.com").await;
+    assert_eq!(send(&first, "blog").await.0, 200);
+    let soon = send(&second, "blog").await;
+    assert_eq!((soon.0, soon.1.at("code").clone()), (429, Value::from("sample_soon")));
+    assert_eq!(answer(&routes, "DELETE", &format!("/api/reports/{first}?site=blog"), None).await.0, 200);
+    let added = report("blog", "a@example.com").await;
+    assert_eq!(send(&added, "blog").await.0, 429);
+    let shop = report("shop", "c@example.com").await;
+    assert_eq!(send(&shop, "shop").await.0, 200, "another site has its own minute");
+
+    // A minute apart, a site's samples still stop at 20 an hour, and the install's tests at 20 too.
+    for i in 1..20 {
+        minute();
+        assert_eq!(send(if i % 2 == 1 { &second } else { &added }, "blog").await.0, 200, "sample {}", i + 1);
+    }
+    minute();
+    assert_eq!(
+        send(&second, "blog").await,
+        (
+            429,
+            obj! {
+                "error" => "20 test emails and samples went out in the last hour. Try again later.",
+                "code" => "mail_hourly",
+                "params" => obj! { "count" => "20" },
+            }
+        )
+    );
+    assert_eq!(send(&shop, "shop").await.0, 200, "another site is not held up");
+    for i in 2..20 {
+        minute();
+        assert_eq!(answer(&routes, "POST", "/api/mail/test", test()).await.0, 200, "test {}", i + 1);
+    }
+    minute();
+    assert_eq!(answer(&routes, "POST", "/api/mail/test", test()).await.1.at("code"), &Value::from("mail_hourly"));
+    // An hour after the first ones, they can go again.
+    now.fetch_add(60 * 60_000, Ordering::SeqCst);
+    assert_eq!(send(&second, "blog").await.0, 200);
+    assert_eq!(answer(&routes, "POST", "/api/mail/test", test()).await.0, 200);
+}

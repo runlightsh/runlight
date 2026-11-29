@@ -140,7 +140,7 @@ func New(options Options) (*Server, error) {
 		now = rl.Now
 	}
 	// Accounts, shared with apps that turn them on. The first one is made with the code the server prints at start,
-	// and emails link to its public address, or else the first name the owner or an admin signed in from.
+	// and emails link to its public address, or else the first name the owner or an admin of every site signed in from.
 	s.web = runlight.NewAccountsWeb(runlight.AccountsWebOptions{
 		Runlight: rl, Secret: options.Secret, Base: "", Now: now,
 		FirstAccount: runlight.FirstAccount{Mode: "code", Code: s.SetupCode},
@@ -194,8 +194,11 @@ func New(options Options) (*Server, error) {
 				}
 			}
 			access := s.web.Access(ctx, request)
+			// An admin kept to one site has full access to it, but must not choose the address every email links to.
 			if access == runlight.AccessFull {
-				s.learnHost(ctx, request)
+				if user, err := s.web.SignedIn(ctx, request); err == nil && user != nil && user.Site == "" {
+					s.learnHost(ctx, request)
+				}
 			}
 			return access
 		},
@@ -274,8 +277,10 @@ func dedupe(list []string) []string {
 }
 
 // learnHost remembers a name the owner or an admin signed in from. Only they
-// teach them, since anyone else could fill the list with made-up names, and
-// only real domain names. Names that are already link domains are left out.
+// teach them, and only one who can see every site, since anyone else could
+// fill the list with made-up names, and without RUNLIGHT_URL the first name
+// is where invitations and sign-in links point. Only real domain names.
+// Names that are already link domains are left out.
 func (s *Server) learnHost(ctx context.Context, request *runlight.Request) {
 	host := s.hostOf(request)
 	known := s.knownHosts(ctx)

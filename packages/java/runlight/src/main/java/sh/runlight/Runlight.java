@@ -487,6 +487,7 @@ public final class Runlight
         options.secret != null
             ? options.secret
             : secretFromEnv != null ? secretFromEnv : Env.get("RUNLIGHT_TOKEN");
+    warnIfShort("secret", this.secret);
     for (int i = 0; i < turns.length; i++) {
       turns[i] = new ReentrantLock();
     }
@@ -3046,5 +3047,43 @@ public final class Runlight
   /** console.error. */
   static void log(String message) {
     System.err.println(message);
+  }
+
+  /** The shortest a secret or token can be without being worth guessing. */
+  public static final int SHORTEST_SECRET = 32;
+
+  private static final Set<String> WARNED_SHORT = ConcurrentHashMap.newKeySet();
+
+  /**
+   * Says once, for each of the secret and the token, when one is short enough to guess. Runlight
+   * still runs, since refusing would stop an install that ran before this was checked.
+   */
+  static void warnIfShort(String name, String value) {
+    warnIfShort(name, value, WARNED_SHORT, Runlight::log);
+  }
+
+  /** As {@link #warnIfShort(String, String)}, with what was said kept in {@code warned}. */
+  static void warnIfShort(
+      String name, String value, Set<String> warned, java.util.function.Consumer<String> say) {
+    if (value == null
+        || value.isEmpty()
+        || value.length() >= SHORTEST_SECRET
+        || !warned.add(name)) {
+      return;
+    }
+    String does =
+        name.equals("secret")
+            ? "It signs every session and encrypts the saved mail and assistant keys"
+            : "Anyone who guesses it has the whole API";
+    say.accept(
+        "Runlight: the "
+            + name
+            + " is only "
+            + value.length()
+            + " characters long. "
+            + does
+            + ". Use "
+            + SHORTEST_SECRET
+            + " or more random characters, such as the output of: openssl rand -hex 32");
   }
 }

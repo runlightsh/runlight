@@ -496,8 +496,54 @@ pub(crate) struct Inner {
     pub(crate) sign_out: Option<String>,
     warned: std::sync::atomic::AtomicBool,
     pub(crate) sample_sent: Mutex<HashMap<String, i64>>,
+    pub(crate) mail_sent: MailHour,
     pub(crate) asked: Mutex<HashMap<String, (Vec<i64>, i64)>>,
     trackers: Mutex<HashMap<String, Tracker>>,
+}
+
+/// The most test emails and samples a site sends in an hour, and test emails the install sends, whoever asks.
+pub(crate) const MAIL_PER_HOUR: usize = 20;
+const HOUR_MS: i64 = 3_600_000;
+
+/// When each site's test emails and samples of the last hour went out, and the install's test emails, which
+/// belong to no site. A member can add a site's reports and send each a sample, so the minute between samples
+/// alone would still let them send without end.
+#[derive(Default)]
+pub(crate) struct MailHour(Mutex<HashMap<String, Vec<i64>>>);
+
+impl MailHour {
+    /// Takes one of the mails a key may send in an hour, or false when they are used up.
+    pub(crate) fn take(&self, key: &str, now: i64) -> bool {
+        let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let sent = all.entry(key.to_string()).or_default();
+        sent.retain(|at| now - at < HOUR_MS);
+        if sent.len() >= MAIL_PER_HOUR {
+            return false;
+        }
+        sent.push(now);
+        true
+    }
+
+    /// Gives back the mail taken at `at`, for one that did not go out.
+    pub(crate) fn release(&self, key: &str, at: i64) {
+        let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(sent) = all.get_mut(key)
+            && let Some(i) = sent.iter().position(|t| *t == at)
+        {
+            sent.remove(i);
+        }
+    }
+}
+
+/// The answer once the hour's test emails and samples are used up.
+pub(crate) fn mail_hourly() -> Response {
+    let count = MAIL_PER_HOUR.to_string();
+    coded(
+        &format!("{MAIL_PER_HOUR} test emails and samples went out in the last hour. Try again later."),
+        "mail_hourly",
+        429,
+        Some(&[("count", &count)]),
+    )
 }
 
 /// The routes: one handler for every request under the base path.
@@ -544,6 +590,7 @@ impl Routes {
                 bases.push(b);
             }
         }
+        crate::runlight::warn_if_short("token", token.as_deref());
         let token_set = token.as_deref().is_some_and(|t| !t.is_empty());
         // An app left open on purpose (token: null) is treated like development here.
         let open_setup = open || (!token_set && is_development());
@@ -578,6 +625,7 @@ impl Routes {
             sign_out,
             warned: std::sync::atomic::AtomicBool::new(false),
             sample_sent: Mutex::new(HashMap::new()),
+            mail_sent: MailHour::default(),
             asked: Mutex::new(HashMap::new()),
             trackers: Mutex::new(HashMap::new()),
         })))

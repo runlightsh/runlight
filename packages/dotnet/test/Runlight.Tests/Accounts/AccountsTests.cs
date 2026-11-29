@@ -350,4 +350,33 @@ public sealed class AccountsTests : IAsyncLifetime
         await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Task.Run(() => new Throttle(store, "burst", 5, 60_000).ForgiveAsync("jon@example.com", Now))));
         Assert.False(await new Throttle(store, "burst", 5, 60_000).BlockedAsync("jon@example.com", Now));
     }
+
+    [Theory]
+    [MemberData(nameof(Databases.KindData), MemberType = typeof(Databases))]
+    public async Task A_sign_in_link_opened_twice_at_once_even_through_two_processes_lets_one_in(string kind)
+    {
+        var store = await StoreAsync(kind);
+        // Two Accounts on one store, as two processes would be: they do not wait for each other's turns.
+        var one = new AccountsStore(store, Secret);
+        var two = new AccountsStore(store, Secret);
+        var user = await one.SetPasswordAsync("owner@example.com", "a long password", Now);
+        string first = one.LinkFor(user, Now);
+        var both = await Task.WhenAll(Task.Run(() => one.FromLinkAsync(first, Now)), Task.Run(() => two.FromLinkAsync(first, Now)));
+        Assert.Single(both, u => u != null); // the first link, with nothing used before it
+        string later = one.LinkFor(user, Now + 1000);
+        var again = await Task.WhenAll(Task.Run(() => one.FromLinkAsync(later, Now)), Task.Run(() => two.FromLinkAsync(later, Now)), Task.Run(() => one.FromLinkAsync(later, Now)));
+        Assert.Single(again, u => u != null); // a later link, once one was used
+        Assert.Null(await two.FromLinkAsync(first, Now)); // and the earlier one stays used
+    }
+
+    [Theory]
+    [MemberData(nameof(Databases.KindData), MemberType = typeof(Databases))]
+    public async Task Setting_up_makes_the_owner_once_and_then_nothing(string kind)
+    {
+        var accounts = new AccountsStore(await StoreAsync(kind), Secret);
+        var made = await Task.WhenAll(Enumerable.Range(0, 3).Select(i => Task.Run(() => accounts.SetUpAsync("user" + i + "@example.com", "a long password", Now))));
+        Assert.Single(made, u => u != null);
+        Assert.Null(await accounts.SetUpAsync("late@example.com", "a long password", Now));
+        Assert.Equal(["owner"], (await accounts.ListAsync()).Select(u => u.Str("role")));
+    }
 }

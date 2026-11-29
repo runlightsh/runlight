@@ -304,6 +304,36 @@ defmodule Runlight.ReviewTest do
     refute get.("/oauth/authorize?client_id=x").status == 200
   end
 
+  test "an account kept to one site adds no link domain under another site's name" do
+    sites = [
+      [id: "alpha", name: "Alpha", hostnames: ["alpha.runlight-test.com"]],
+      [id: "beta", name: "Beta", hostnames: ["beta.runlight-test.com"]]
+    ]
+
+    rl = instance(:sqlite, nil, secret: String.duplicate("k", 64), sites: sites)
+    routes = Runlight.routes(rl, accounts: true, token: "app-token", origin: "https://dash.runlight-test.com")
+    acc = routes.web.accounts
+    Accounts.set_password(acc, "owner@example.com", "a long password", @now)
+    member = Accounts.set_password(acc, "member@example.com", "a long password", @now, "member", "alpha")
+    cookie = "#{Accounts.session_cookie()}=#{JS.encode_uri_component(Accounts.session_for(acc, member, @now))}"
+
+    add = fn domain ->
+      Runlight.Routes.handle(
+        routes,
+        Request.new("https://dash.runlight-test.com/runlight/api/link-domains?site=alpha",
+          method: "POST",
+          headers: [{"cookie", cookie}, {"content-type", "application/json"}],
+          body: Jason.encode!(%{domain: domain})
+        )
+      )
+    end
+
+    refused = add.("t.beta.runlight-test.com")
+    assert refused.status == 403
+    assert Jason.decode!(refused.body)["code"] == "domain_other_site"
+    assert add.("t.alpha.runlight-test.com").status == 201
+  end
+
   describe "round two" do
     @gptbot "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)"
 

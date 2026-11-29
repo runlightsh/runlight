@@ -192,6 +192,25 @@ final class StandaloneTest extends TestCase
         $this->assertSame(400, $again->handle(self::req('/api/link-domains?site=blog.example.com', 'POST', $json, self::json(['domain' => 'stats.example.com']), 'decoy.example.org'))->status);
     }
 
+    public function testAnAdminKeptToOneSiteTeachesTheServerNoNameSoInvitationsAndSignInLinksNeverPointAtOneTheyChose(): void
+    {
+        $token = str_repeat('t', 40);
+        $server = $this->make(['token' => $token]);
+        $names = fn (): array => Json::decode($server->runlight->store->setting('server-hosts') ?? '[]', true);
+        // The site, added with the token, which teaches nothing either.
+        $server->handle(self::req('/api/sites', 'POST', ['authorization' => "Bearer $token", 'content-type' => 'application/json'], self::json(['name' => 'Blog', 'hostnames' => 'blog.example.com'])));
+        $server->accounts->setPassword('owner@example.com', 'a long password', $this->now);
+        // An admin kept to one site cannot be made today, but one left from an older version, or written by hand, has full access to it.
+        $kept = $server->accounts->setPassword('kept@example.com', 'another long one', $this->now);
+        $server->runlight->store->db->run('UPDATE rl_users SET site = ? WHERE id = ?', ['blog.example.com', $kept['id']]);
+        $user = $server->accounts->byId($kept['id']);
+        $this->assertSame(['admin', 'blog.example.com'], [$user['role'], $user['site'] ?? null]);
+        $cookie = 'runlight_session=' . rawurlencode($server->accounts->sessionFor($user, $this->now));
+        $this->assertSame(200, $server->handle(self::req('/api/sites', 'GET', ['cookie' => $cookie], '', 'attacker.example.org'))->status, 'they still read their site');
+        $server->handle(self::req('/api/sites', 'GET', ['cookie' => $cookie, 'x-forwarded-host' => 'attacker.example.org']));
+        $this->assertSame([], $names());
+    }
+
     public function testCheckRunsTheScheduledWork(): void
     {
         $this->assertSame(['ok' => true, 'reports' => ['sent' => 0, 'failed' => 0]], $this->make()->check());

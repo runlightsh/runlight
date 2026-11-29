@@ -308,6 +308,60 @@ async fn a_link_opened_twice_at_once_lets_one_in() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_link_opened_twice_at_once_even_through_two_processes_lets_one_in() {
+    each(async |kind, store| {
+        // Two Accounts on one store, as two processes would be: they do not wait for each other's turns.
+        let one = Arc::new(Accounts::new(store.clone(), SECRET));
+        let two = Arc::new(Accounts::new(store, SECRET));
+        let user = one.set_password("owner@example.com", "a long password", NOW, None).await.unwrap();
+        let opened = async |links: Vec<(Arc<Accounts>, String)>| {
+            let runs: Vec<_> = links
+                .into_iter()
+                .map(|(accounts, link)| tokio::spawn(async move { accounts.from_link(&link, NOW).await.unwrap() }))
+                .collect();
+            let mut opened = 0;
+            for run in runs {
+                opened += usize::from(run.await.unwrap().is_some());
+            }
+            opened
+        };
+        let first = one.link_for(&user, NOW).unwrap();
+        let both = opened(vec![(one.clone(), first.clone()), (two.clone(), first.clone())]).await;
+        assert_eq!(both, 1, "{kind}: the first link, with nothing used before it");
+        let later = one.link_for(&user, NOW + 1000).unwrap();
+        let again =
+            opened(vec![(one.clone(), later.clone()), (two.clone(), later.clone()), (one.clone(), later.clone())])
+                .await;
+        assert_eq!(again, 1, "{kind}: a later link, once one was used");
+        assert_eq!(two.from_link(&first, NOW).await.unwrap(), None, "{kind}: and the earlier one stays used");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn setups_at_once_make_one_owner() {
+    each(async |kind, store| {
+        let accounts = Arc::new(Accounts::new(store, SECRET));
+        let runs: Vec<_> = ["first@example.com", "second@example.com", "third@example.com"]
+            .into_iter()
+            .map(|email| {
+                let accounts = accounts.clone();
+                tokio::spawn(async move { accounts.set_up(email, "a long password", NOW).await.unwrap() })
+            })
+            .collect();
+        let mut made = 0;
+        for run in runs {
+            made += usize::from(run.await.unwrap().is_some());
+        }
+        assert_eq!(made, 1, "{kind}");
+        let roles: Vec<Role> = accounts.list().await.unwrap().into_iter().map(|u| u.role).collect();
+        assert_eq!(roles, [Role::Owner], "{kind}");
+        assert_eq!(accounts.set_up("late@example.com", "a long password", NOW).await.unwrap(), None, "{kind}");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn two_factor_codes_work_once_and_recovery_codes_are_crossed_off() {
     each(async |_, store| {
         let accounts = Accounts::new(store, SECRET);

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -109,8 +111,11 @@ type Routes struct {
 	mu         sync.Mutex
 	warned     bool
 	sampleSent map[string]int64
-	asked      map[string]*askCount
-	trackers   map[string]trackerScript
+	// mailSent is when each site's test emails and samples of the last hour went out, and the install's test
+	// emails, which belong to no site.
+	mailSent map[string][]int64
+	asked    map[string]*askCount
+	trackers map[string]trackerScript
 }
 
 type askCount struct {
@@ -138,7 +143,7 @@ func (r *Runlight) Routes(options RoutesOptions) (*Routes, error) {
 	if options.BasePath != nil {
 		base = *options.BasePath
 	}
-	rt := &Routes{r: r, options: options, base: normaliseBase(base), sampleSent: map[string]int64{}, asked: map[string]*askCount{}, trackers: map[string]trackerScript{}}
+	rt := &Routes{r: r, options: options, base: normaliseBase(base), sampleSent: map[string]int64{}, mailSent: map[string][]int64{}, asked: map[string]*askCount{}, trackers: map[string]trackerScript{}}
 	switch {
 	case options.Open:
 		rt.open = true
@@ -147,6 +152,7 @@ func (r *Runlight) Routes(options RoutesOptions) (*Routes, error) {
 	default:
 		rt.token, rt.tokenSet = envValue("RUNLIGHT_TOKEN")
 	}
+	warnIfShort(r.logf, "token", rt.token)
 	if options.CronSecret != nil {
 		rt.cronSecret = *options.CronSecret
 	} else {
@@ -396,6 +402,43 @@ func (rt *Routes) reader(c *call) (readerResult, error) {
 }
 
 // originNeeded is the refusal for a hub that asks for something only safe once this app knows its own address.
+// mailPerHour is the most test emails and samples a site sends in an hour, and test emails the install sends,
+// whoever asks.
+const (
+	mailPerHour = 20
+	hourMs      = 3_600_000
+)
+
+// takeMail takes one of the mails a site may send in an hour, giving back a func that returns it, or nil when
+// they are used up. A member can add a site's reports and send each a sample, so the minute between samples
+// alone would still let them send without end. The caller holds rt.mu, so the minute and the hour are taken
+// together.
+func (rt *Routes) takeMail(key string, now int64) func() {
+	sent := []int64{}
+	for _, at := range rt.mailSent[key] {
+		if now-at < hourMs {
+			sent = append(sent, at)
+		}
+	}
+	if len(sent) >= mailPerHour {
+		rt.mailSent[key] = sent
+		return nil
+	}
+	rt.mailSent[key] = append(sent, now)
+	return func() {
+		rt.mu.Lock()
+		defer rt.mu.Unlock()
+		list := rt.mailSent[key]
+		if i := slices.Index(list, now); i >= 0 {
+			rt.mailSent[key] = slices.Delete(list, i, i+1)
+		}
+	}
+}
+
+func mailHourly() *Response {
+	return Coded(strconv.Itoa(mailPerHour)+" test emails and samples went out in the last hour. Try again later.", "mail_hourly", 429, params("count", strconv.Itoa(mailPerHour)))
+}
+
 func originNeeded() *Response {
 	return Coded("Set this Runlight's own address first (RUNLIGHT_URL on the server, or origin in routes()), so a connected hub can add link domains and email reports.", "origin_needed", 400, nil)
 }
@@ -622,6 +665,25 @@ func (rt *Routes) checkLinkDomain(c *call, u *whatwg.URL, site, value string) (s
 	}
 	if taken[domain] {
 		return "", Coded(domain+" is where this dashboard or one of your sites lives. Use a separate domain or subdomain for short links, such as go."+domain+".", "domain_in_use", 400, params("domain", domain)), nil
+	}
+	// A name under another site's, such as t.a.com for a.com or www.a.com, would serve redirects on that site's
+	// name, so only someone who can reach every site adds one: a member of one site on a shared install, or a hub,
+	// cannot. Their own site's names are theirs to use, as go.example.com is for example.com.
+	if rt.restricted(c) {
+		for _, s := range rt.r.Sites() {
+			if s.ID == site {
+				continue
+			}
+			hosts := append([]string(nil), s.Hostnames...)
+			if remote, ok := rt.r.Remote(s.ID); ok {
+				hosts = append(hosts, remote.Hostnames...)
+			}
+			for _, h := range hosts {
+				if host := HostName(h); strings.HasSuffix(domain, "."+host) {
+					return "", Coded(domain+" is under "+host+", which belongs to another site. Only someone with access to that site can add it.", "domain_other_site", 403, params("domain", domain, "host", host)), nil
+				}
+			}
+		}
 	}
 	list, err := rt.r.Store.LinkDomains(ctx)
 	if err != nil {
@@ -1277,13 +1339,22 @@ func (rt *Routes) mailRoutes(c *call, path string, u *whatwg.URL) (*Response, er
 		// One test a minute through each mail service, as samples are held, so the button cannot flood an inbox
 		// or use up a service's quota; one just set up can be tried at once.
 		tested := "test:" + textOrEmpty(settings.Value("source")) + ":" + textOrEmpty(settings.Value("service"))
+		at := rt.r.now()
 		rt.mu.Lock()
-		last, sent := rt.sampleSent[tested]
-		soon := sent && rt.r.now()-last < 60_000
-		rt.mu.Unlock()
-		if soon {
+		before, sent := rt.sampleSent[tested]
+		if sent && at-before < 60_000 {
+			rt.mu.Unlock()
 			return Coded("A test went out a moment ago. Wait a minute and try again.", "test_soon", 429, nil), nil
 		}
+		// Tests belong to no site, so the install's own hour counts them.
+		release := rt.takeMail("test", at)
+		if release == nil {
+			rt.mu.Unlock()
+			return mailHourly(), nil
+		}
+		// The minute is taken before the test goes out, so of tests asked for at once only one is sent.
+		rt.sampleSent[tested] = at
+		rt.mu.Unlock()
 		lang := "en"
 		if v, ok := body.Get("lang"); ok && v != nil {
 			lang = js.String(v)
@@ -1295,12 +1366,19 @@ func (rt *Routes) mailRoutes(c *call, path string, u *whatwg.URL) (*Response, er
 		}
 		text := tr.T("email.test.body", Vars{"service": name})
 		if err := rt.r.SendMail(ctx, MailMessage{To: to, Subject: tr.T("email.test.subject", nil), Text: text, HTML: emailLogo(firstNonEmpty(rt.origin, u.Origin())+rt.base) + `<p style="font-family:sans-serif;font-size:15px">` + escapeHTML(text) + `</p>`}); err != nil {
+			// Given back when it failed, so a test can be tried again as soon as the setting is fixed.
+			rt.mu.Lock()
+			if rt.sampleSent[tested] == at {
+				if sent {
+					rt.sampleSent[tested] = before
+				} else {
+					delete(rt.sampleSent, tested)
+				}
+			}
+			rt.mu.Unlock()
+			release()
 			return nil, err
 		}
-		// Counted once it went out, so a test that failed can be tried again as soon as the setting is fixed.
-		rt.mu.Lock()
-		rt.sampleSent[tested] = rt.r.now()
-		rt.mu.Unlock()
 		return jsonAnswer(js.NewObject("ok", true), 200), nil
 	}
 
@@ -1384,9 +1462,10 @@ func (rt *Routes) mailRoutes(c *call, path string, u *whatwg.URL) (*Response, er
 		return Coded("Unknown report", "unknown_report", 404, nil), nil
 	}
 	if m[2] != "" && request.Method == "POST" {
-		// A sample at most once a minute per report, so the send button cannot be used to flood an inbox. A hub
-		// sends one every ten minutes for the whole site, so adding reports again does not start a new count.
-		key, wait := report.ID, int64(60_000)
+		// A sample at most once a minute per site, so the send button cannot be used to flood an inbox, and adding
+		// reports again, or deleting one and adding it back, does not start a new count. A hub sends one every ten
+		// minutes for the whole site.
+		key, wait := "sample:"+site.ID, int64(60_000)
 		if c.managed != nil {
 			key, wait = "site:"+site.ID, 600_000
 		}
@@ -1398,6 +1477,10 @@ func (rt *Routes) mailRoutes(c *call, path string, u *whatwg.URL) (*Response, er
 				return Coded("A connected hub can send one sample every ten minutes. Wait a few minutes and try again.", "sample_soon_hub", 429, nil), nil
 			}
 			return Coded("A sample went out a moment ago. Wait a minute and try again.", "sample_soon", 429, nil), nil
+		}
+		if rt.takeMail("site:"+site.ID, rt.r.now()) == nil {
+			rt.mu.Unlock()
+			return mailHourly(), nil
 		}
 		rt.sampleSent[key] = rt.r.now()
 		rt.mu.Unlock()

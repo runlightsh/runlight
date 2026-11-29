@@ -64,6 +64,24 @@ from .env import env_value
 from .http import BodyTooLong, Fetcher, Request, Response, Url, UrllibFetcher
 from .safefetch import install_address, install_fetch, metadata_host, public_address
 
+# The shortest a secret or token can be without being worth guessing.
+SHORTEST_SECRET = 32
+_warned_short: set[str] = set()
+
+
+def warn_if_short(name: str, value: str | None) -> None:
+    """Says once, for each of the secret and the token, when one is short enough to guess. Runlight still runs,
+    since refusing would stop an install that ran before this was checked."""
+    if not value or _js.length(value) >= SHORTEST_SECRET or name in _warned_short:
+        return
+    _warned_short.add(name)
+    does = "It signs every session and encrypts the saved mail and assistant keys" if name == "secret" else "Anyone who guesses it has the whole API"
+    print(
+        f"Runlight: the {name} is only {_js.length(value)} characters long. {does}. Use {SHORTEST_SECRET} or more random characters, such as the output of: openssl rand -hex 32",
+        file=sys.stderr,
+    )
+
+
 # A path on every link domain that answers when the domain reaches this Runlight.
 LINK_DOMAIN_CHECK = "/.well-known/runlight-link-domain"
 
@@ -284,6 +302,7 @@ class Runlight:
         # Encrypts the keys kept in the database; None leaves them readable, and the dashboard says so.
         secret = opts.get("secret")
         self.secret: str | None = str(secret) if secret is not None else (env_value("RUNLIGHT_SECRET") or env_value("RUNLIGHT_TOKEN"))
+        warn_if_short("secret", self.secret)
         # Where routes() serves the dashboard and API, which a link domain leaves alone, as a list without repeats.
         # Middleware often runs apart from the routes, where none were made, so the default "/runlight" stands in.
         self.route_bases: list[str] = []

@@ -310,11 +310,14 @@ final class Accounts
         $expires = Js::number(explode('.', $value)[1] ?? '');
         return $this->turn(function () use ($user, $expires): ?array {
             $key = "login-link-used:{$user['id']}";
-            if ($expires <= Js::number($this->store->setting($key) ?? 0)) {
+            $used = $this->store->setting($key);
+            if ($expires <= Js::number($used ?? 0)) {
                 return null;
             }
-            $this->store->setSetting($key, Js::string($expires));
-            return $user;
+            // One write that holds only if nobody used a link since it was read, so of two processes opening it at once,
+            // or two Accounts on one store, which do not wait for each other's turns, one gets in.
+            $won = $used === null ? $this->store->addSetting($key, Js::string($expires)) : $this->store->swapSetting($key, $used, Js::string($expires));
+            return $won ? $user : null;
         });
     }
 
@@ -468,6 +471,19 @@ final class Accounts
             $this->store->db->run('DELETE FROM rl_invites WHERE invited_by = ?', [$user['email']]);
             $this->store->setSetting("login-link-used:$id", null);
         });
+    }
+
+    /**
+     * Makes the first account, the owner, from the setup page, or null when there is one already. It takes a turn,
+     * so two setups sent at once with the code make one owner, and the other finds the account made.
+     *
+     * @return User|null
+     */
+    public function setUp(string $email, string $password, int $now): ?array
+    {
+        // The tables first: making them takes the same lock as a turn.
+        $this->init();
+        return $this->turn(fn (): ?array => $this->count() === 0 ? $this->setPassword($email, $password, $now) : null);
     }
 
     /**

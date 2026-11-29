@@ -661,8 +661,13 @@ public final class Web {
         }
         try {
           Map<String, Object> user =
-              accounts.setPassword(formValue(form, "email"), formValue(form, "password"), now());
+              accounts.setUp(formValue(form, "email"), formValue(form, "password"), now());
           existing = true;
+          // Another setup made the first account a moment before, so this one signs in like anyone
+          // else.
+          if (user == null) {
+            return redirect(base + "/login");
+          }
           return redirect(homePath, "set-cookie", freshSession(request, user, now()));
         } catch (AccountError error) {
           return html(

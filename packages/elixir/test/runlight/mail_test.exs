@@ -525,4 +525,114 @@ defmodule Runlight.MailTest do
 
     assert answer.body |> Jason.decode!() |> Map.fetch!("services") |> Enum.map(& &1["id"]) == ["postmark", "webhook"]
   end
+
+  test "tests asked for at once send one, samples wait a minute per site, and a site sends at most 20 in an hour" do
+    {store, cleanup} = Stores.store(:sqlite)
+    on_exit(cleanup)
+    {:ok, clock} = Agent.start_link(fn -> 1_791_374_400_000 end)
+    {:ok, sent} = Agent.start_link(fn -> [] end)
+    {:ok, fail} = Agent.start_link(fn -> "" end)
+
+    send_app = fn m ->
+      # Slow, as a real service is, so requests sent together are all waiting at once.
+      Process.sleep(20)
+
+      case Agent.get(fail, & &1) do
+        "" -> Agent.update(sent, &(&1 ++ [m]))
+        reason -> raise reason
+      end
+    end
+
+    rl =
+      Runlight.new(
+        store: store,
+        sites: [[id: "blog", hostnames: ["blog.example.com"]], [id: "shop", hostnames: ["shop.example.com"]]],
+        now: fn -> Agent.get(clock, & &1) end,
+        mail: [from: "site@example.com", via: "WordPress", send: send_app]
+      )
+
+    token = String.duplicate("t", 32)
+    routes = Runlight.routes(rl, token: token, origin: "https://stats.example.com")
+    tick = fn ms -> Agent.update(clock, &(&1 + ms)) end
+
+    call = fn method, path, body ->
+      answer =
+        Runlight.Routes.handle(
+          routes,
+          Request.new("https://stats.example.com/runlight#{path}",
+            method: method,
+            headers: [{"authorization", "Bearer #{token}"}, {"content-type", "application/json"}],
+            body: if(body, do: Jason.encode!(body), else: "")
+          )
+        )
+
+      {answer.status, Jason.decode!(answer.body)}
+    end
+
+    test_mail = fn -> elem(call.("POST", "/api/mail/test", %{to: "jon@example.com"}), 0) end
+
+    # Five tests at once: the minute is taken before the first goes out, so one is sent.
+    tests = 1..5 |> Enum.map(fn _ -> Task.async(test_mail) end) |> Enum.map(&Task.await/1)
+    assert Enum.sort(tests) == [200, 429, 429, 429, 429]
+    assert length(Agent.get(sent, & &1)) == 1
+
+    # A test that failed gives its minute back, so it can be tried again once the setting is fixed.
+    tick.(60_000)
+    Agent.update(fail, fn _ -> "SMTP connect() failed" end)
+    assert test_mail.() == 400
+    Agent.update(fail, fn _ -> "" end)
+    assert test_mail.() == 200
+    assert length(Agent.get(sent, & &1)) == 2
+
+    # Samples wait a minute for the whole site, so another report, or one deleted and added again, starts no new count.
+    report = fn site, email ->
+      {201, %{"report" => %{"id" => id}}} =
+        call.("POST", "/api/reports?site=#{site}", %{email: email, frequency: "weekly"})
+
+      id
+    end
+
+    sample = fn site, id -> call.("POST", "/api/reports/#{id}/send?site=#{site}", nil) end
+
+    first = report.("blog", "a@example.com")
+    second = report.("blog", "b@example.com")
+    assert {200, _} = sample.("blog", first)
+    assert {429, %{"code" => "sample_soon"}} = sample.("blog", second)
+    assert {200, _} = call.("DELETE", "/api/reports/#{first}?site=blog", nil)
+    added = report.("blog", "a@example.com")
+    assert {429, _} = sample.("blog", added)
+    shop = report.("shop", "c@example.com")
+    assert {200, _} = sample.("shop", shop), "another site has its own minute"
+
+    # A minute apart, a site's samples still stop at 20 an hour, and the install's tests at 20 too.
+    for i <- 1..19 do
+      tick.(60_000)
+      assert {200, _} = sample.("blog", if(rem(i, 2) == 1, do: second, else: added)), "sample #{i + 1}"
+    end
+
+    tick.(60_000)
+
+    assert sample.("blog", second) ==
+             {429,
+              %{
+                "error" => "20 test emails and samples went out in the last hour. Try again later.",
+                "code" => "mail_hourly",
+                "params" => %{"count" => "20"}
+              }}
+
+    assert {200, _} = sample.("shop", shop), "another site is not held up"
+
+    for i <- 2..19 do
+      tick.(60_000)
+      assert test_mail.() == 200, "test #{i + 1}"
+    end
+
+    tick.(60_000)
+    assert {429, %{"code" => "mail_hourly"}} = call.("POST", "/api/mail/test", %{to: "jon@example.com"})
+
+    # An hour after the first ones, they can go again.
+    tick.(60 * 60_000)
+    assert {200, _} = sample.("blog", second)
+    assert test_mail.() == 200
+  end
 end

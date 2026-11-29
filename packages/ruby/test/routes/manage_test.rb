@@ -133,6 +133,20 @@ class RoutesManageTest < RoutesTestCase
     assert_equal 201, call.call("POST", "/api/link-domains?site=blog", "owner", { "domain" => "go.example.com" })["status"]
   end
 
+  def test_a_hub_or_anyone_kept_to_one_site_adds_no_link_domain_under_another_sites_name
+    _, call, make = app
+    manage = make.call("manage", "blog")
+    under = call.call("POST", "/api/link-domains?site=blog", manage, { "domain" => "t.shop.example.com" })
+    assert_equal({ "status" => 403,
+                   "body" => { "error" => "t.shop.example.com is under shop.example.com, which belongs to another site. Only someone with access to that site can add it.",
+                               "code" => "domain_other_site", "params" => { "domain" => "t.shop.example.com", "host" => "shop.example.com" } } }, under)
+    assert_equal "domain_other_site", call.call("POST", "/api/link-domains?site=blog", manage, { "domain" => "https://www.go.links.shop.example.com/" })["body"]["code"], "however deep, and written however"
+    assert_equal 201, call.call("POST", "/api/link-domains?site=blog", manage, { "domain" => "go.blog.example.com" })["status"], "its own site's names are its to use"
+    assert_equal 201, call.call("POST", "/api/link-domains?site=blog", manage, { "domain" => "myshop.example.com" })["status"], "a name that only ends the same way is another name"
+    # Someone who can reach every site may, as the owner who runs both.
+    assert_equal 201, call.call("POST", "/api/link-domains?site=blog", "owner", { "domain" => "t.shop.example.com" })["status"]
+  end
+
   def test_link_domains_stay_off_the_configured_address_and_the_names_people_signed_in_from
     sent = MailCatcher.new
     rl = RoutesMake.runlight({ "sites" => [{ "id" => "blog", "hostnames" => ["blog.example.com"] }], "fetcher" => sent, "secret" => "k" })

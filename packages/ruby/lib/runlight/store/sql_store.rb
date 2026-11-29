@@ -31,6 +31,8 @@ module Runlight
 
       PREFIX = Sql::PREFIX
       TABLES = Sql::TABLES
+      # A goal's amount stays under this, a fixed one as it is saved and one sent with an event as it is summed.
+      MAX_AMOUNT = 1_000_000_000
 
       attr_reader :db,
                   # What the store's table and index names start with: `rl_` unless it was given another.
@@ -2000,35 +2002,41 @@ module Runlight
         { "sql" => "e.kind = 'event' AND e.name = ?", "params" => [goal["kind"] == "click" ? goal["name"] : goal["match"]] }
       end
 
-      # A numeric event property for one row, as SQL (0 when it is not a number). Property names are checked before they get here.
+      # A goal's amount from an event property for one row, as SQL: a number from 0 up to, but not including, a billion,
+      # and 0 for anything else. Any visitor can send any amount, so a negative one, or one past what a fixed amount may
+      # be, is left out of the sum at read time, which covers what was stored before too. Property names are checked
+      # before they get here.
       def prop_value(prop)
         if @db.dialect == "postgres"
+          # Digits with one optional decimal point: no sign, so nothing below 0. The cast waits for the pattern,
+          # since Postgres may read the two sides of an AND in either order.
+          value = "(#{Sql.readable_props("postgres")} ->> ?)"
           return {
-            "sql" => "(CASE WHEN (#{Sql.readable_props("postgres")} ->> ?) ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (#{Sql.readable_props("postgres")} ->> ?)::numeric ELSE 0 END)",
-            "params" => [prop, prop],
+            "sql" => "(CASE WHEN #{value} ~ '^[0-9]+(\\.[0-9]+)?$' THEN (CASE WHEN #{value}::numeric < #{MAX_AMOUNT} THEN #{value}::numeric ELSE 0 END) ELSE 0 END)",
+            "params" => [prop, prop, prop],
           }
         end
         path = "$.\"#{prop}\""
         if @db.dialect == "mysql"
-          # As SQLite: a JSON number as it is, or text of digits with an optional sign and one decimal point.
+          # As SQLite: a JSON number in range, or text of digits with one optional decimal point.
           value = "JSON_EXTRACT(#{Sql.readable_props("mysql")}, ?)"
           return {
             "sql" => "(CASE
-          WHEN JSON_TYPE(#{value}) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CAST(#{value} AS DOUBLE)
-          WHEN JSON_TYPE(#{value}) = 'STRING' AND JSON_UNQUOTE(#{value}) REGEXP '^-?[0-9]+([.][0-9]+)?$' THEN CAST(JSON_UNQUOTE(#{value}) AS DOUBLE)
+          WHEN JSON_TYPE(#{value}) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') AND CAST(#{value} AS DOUBLE) >= 0 AND CAST(#{value} AS DOUBLE) < #{MAX_AMOUNT} THEN CAST(#{value} AS DOUBLE)
+          WHEN JSON_TYPE(#{value}) = 'STRING' AND JSON_UNQUOTE(#{value}) REGEXP '^[0-9]+([.][0-9]+)?$' AND CAST(JSON_UNQUOTE(#{value}) AS DOUBLE) < #{MAX_AMOUNT} THEN CAST(JSON_UNQUOTE(#{value}) AS DOUBLE)
           ELSE 0 END)",
-            "params" => [path] * 5,
+            "params" => [path] * 8,
           }
         end
-        # As Postgres's pattern: a JSON number, or text of digits with an optional sign and one decimal point.
+        # As Postgres: a JSON number in range, or text of digits with one optional decimal point. D1 takes at most
+        # 100 parameters a query, so each is spent with care.
         text = "CAST(json_extract(e.props, ?) AS TEXT)"
         {
           "sql" => "(CASE
-        WHEN json_type(e.props, ?) IN ('integer', 'real') THEN json_extract(e.props, ?)
-        WHEN json_type(e.props, ?) = 'text' AND #{text} GLOB '[0-9]*' AND #{text} NOT GLOB '*[^0-9.]*' AND #{text} NOT GLOB '*.*.*' AND #{text} NOT GLOB '*.' THEN CAST(#{text} AS REAL)
-        WHEN json_type(e.props, ?) = 'text' AND #{text} GLOB '-[0-9]*' AND substr(#{text}, 2) NOT GLOB '*[^0-9.]*' AND #{text} NOT GLOB '*.*.*' AND #{text} NOT GLOB '*.' THEN CAST(#{text} AS REAL)
+        WHEN json_type(e.props, ?) IN ('integer', 'real') AND json_extract(e.props, ?) >= 0 AND json_extract(e.props, ?) < #{MAX_AMOUNT} THEN json_extract(e.props, ?)
+        WHEN json_type(e.props, ?) = 'text' AND #{text} GLOB '[0-9]*' AND #{text} NOT GLOB '*[^0-9.]*' AND #{text} NOT GLOB '*.*.*' AND #{text} NOT GLOB '*.' AND CAST(#{text} AS REAL) < #{MAX_AMOUNT} THEN CAST(#{text} AS REAL)
         ELSE 0 END)",
-          "params" => [path] * 14,
+          "params" => [path] * 11,
         }
       end
 

@@ -161,6 +161,9 @@ def host_name(value: str) -> str:
 # The longest email address and domain name there can be. Anything longer is refused before a pattern reads it.
 MAX_EMAIL = 320
 MAX_DOMAIN = 253
+# The most test emails and samples a site sends in an hour, and test emails the install sends, whoever asks.
+MAIL_PER_HOUR = 20
+HOUR_MS = 3_600_000
 
 
 # A domain name, such as go.example.com.
@@ -545,6 +548,9 @@ class Routes:
         # falls back to RUNLIGHT_TOKEN, and an unset one is no token (""), never open.
         given = options.get("token")
         self.token: str | None = None if given is OPEN else (env("RUNLIGHT_TOKEN") or "") if given is None else given
+        from .core import warn_if_short
+
+        warn_if_short("token", self.token)
         self.cron_secret = options["cronSecret"] if options.get("cronSecret") is not None else env("CRON_SECRET")
         self.observe_key = options["observeKey"] if options.get("observeKey") is not None else env("RUNLIGHT_OBSERVE_KEY")
         self.origin = Url(options["origin"]).origin if _js.truthy(options.get("origin")) else None
@@ -588,8 +594,12 @@ class Routes:
         self.managed: weakref.WeakKeyDictionary[Request, dict[str, Any]] = weakref.WeakKeyDictionary()
         # Requests from a member: full access apart from the install-wide controls.
         self.members: weakref.WeakSet[Request] = weakref.WeakSet()
-        # When each report's last sample went out.
+        # When each site's last sample went out, and the last test email through each mail service.
         self.sample_sent: dict[str, int] = {}
+        # When each site's test emails and samples of the last hour went out, and the install's test emails, which
+        # belong to no site. Requests run on many threads, so the minute and the hour are taken under a lock.
+        self.mail_sent: dict[str, list[int]] = {}
+        self._mail_lock = threading.Lock()
         # Each person's questions to the assistant in the last hour, and how many are being answered now.
         self.asked: dict[str, dict[str, Any]] = {}
         self._asked_lock = threading.Lock()
@@ -725,6 +735,29 @@ class Routes:
         access = self._can_read(request)
         return False if access == "read" else access
 
+    def _take_mail(self, key: str) -> Callable[[], None] | None:
+        """Takes one of the mails a site may send in an hour, or None when they are used up, with a function that
+        gives it back. A member can add a site's reports and send each a sample, so the minute between samples alone
+        would still let them send without end. Called holding _mail_lock."""
+        now = self.rl.now()
+        sent = [at for at in self.mail_sent.get(key, []) if now - at < HOUR_MS]
+        self.mail_sent[key] = sent
+        if len(sent) >= MAIL_PER_HOUR:
+            return None
+        sent.append(now)
+
+        def release() -> None:
+            with self._mail_lock:
+                taken = self.mail_sent.get(key)
+                if taken is not None and now in taken:
+                    taken.remove(now)
+
+        return release
+
+    @staticmethod
+    def _mail_hourly() -> Response:
+        return coded(f"{MAIL_PER_HOUR} test emails and samples went out in the last hour. Try again later.", "mail_hourly", 429, {"count": str(MAIL_PER_HOUR)})
+
     def _check_link_domain(self, request: Request, url: Url, site: str, value: str) -> str | Response:
         """The checks a link domain passes before a site gets it, from Settings or from an import: the name as it
         is kept, or the refusal to send."""
@@ -766,6 +799,24 @@ class Routes:
                 400,
                 {"domain": domain},
             )
+        # A name under another site's, such as t.a.com for a.com or www.a.com, would serve redirects on that site's
+        # name, so only someone who can reach every site adds one: a member of one site on a shared install, or a hub,
+        # cannot. Their own site's names are theirs to use, as go.example.com is for example.com.
+        if self._restricted(request):
+            others = []
+            for s in rl.sites:
+                if s["id"] == site:
+                    continue
+                remote = rl.remote(s["id"])
+                others += [*s["hostnames"], *(remote["hostnames"] if remote else [])]
+            under = next((host for host in map(host_name, others) if domain.endswith(f".{host}")), None)
+            if under:
+                return coded(
+                    f"{domain} is under {under}, which belongs to another site. Only someone with access to that site can add it.",
+                    "domain_other_site",
+                    403,
+                    {"domain": domain, "host": under},
+                )
         owner = next((d for d in rl.store.link_domains() if d["domain"] == domain), None)
         if owner and owner["site"] != site:
             return coded(f"{domain} already belongs to another site", "domain_taken", 409, {"domain": domain})
@@ -1267,23 +1318,41 @@ class Routes:
                 # One test a minute through each mail service, as samples are held, so the button cannot flood an inbox
                 # or use up a service's quota; one just set up can be tried at once.
                 tested = f"test:{settings.get('source') or ''}:{settings.get('service') or ''}"
-                if rl.now() - self.sample_sent.get(tested, 0) < 60_000:
-                    return coded("A test went out a moment ago. Wait a minute and try again.", "test_soon", 429)
+                with self._mail_lock:
+                    before = self.sample_sent.get(tested)
+                    at = rl.now()
+                    if at - (0 if before is None else before) < 60_000:
+                        return coded("A test went out a moment ago. Wait a minute and try again.", "test_soon", 429)
+                    # Tests belong to no site, so the install's own hour counts them.
+                    hour = self._take_mail("test")
+                    if hour is None:
+                        return self._mail_hourly()
+                    # The minute is taken before the test goes out, so of tests asked for at once only one is sent.
+                    self.sample_sent[tested] = at
                 t, _ = _translator(_text(body, "lang", "en"))
                 if settings["source"] == "app":
                     name = settings["via"]
                 else:
                     name = next((x["name"] for x in SERVICES if x["id"] == settings.get("service")), "")
-                rl.send_mail(
-                    {
-                        "to": to,
-                        "subject": t("email.test.subject"),
-                        "text": t("email.test.body", {"service": name}),
-                        "html": email_logo(f"{self.origin or url.origin}{self.base}") + f'<p style="font-family:sans-serif;font-size:15px">{escape_html(t("email.test.body", {"service": name}))}</p>',
-                    }
-                )
-                # Counted once it went out, so a test that failed can be tried again as soon as the setting is fixed.
-                self.sample_sent[tested] = rl.now()
+                try:
+                    rl.send_mail(
+                        {
+                            "to": to,
+                            "subject": t("email.test.subject"),
+                            "text": t("email.test.body", {"service": name}),
+                            "html": email_logo(f"{self.origin or url.origin}{self.base}") + f'<p style="font-family:sans-serif;font-size:15px">{escape_html(t("email.test.body", {"service": name}))}</p>',
+                        }
+                    )
+                except BaseException:
+                    # Given back when it failed, so a test can be tried again as soon as the setting is fixed.
+                    with self._mail_lock:
+                        if self.sample_sent.get(tested) == at:
+                            if before is None:
+                                del self.sample_sent[tested]
+                            else:
+                                self.sample_sent[tested] = before
+                    hour()
+                    raise
                 return json({"ok": True})
 
             site = self._query_site(url)
@@ -1342,17 +1411,21 @@ class Routes:
                 return coded("Unknown report", "unknown_report", 404)
             assert match is not None
             if match.group(2) and method == "POST":
-                # A sample at most once a minute per report, so the send button cannot be used to flood an inbox. A
-                # hub sends one every ten minutes for the whole site, so adding reports again does not start a new count.
+                # A sample at most once a minute per site, so the send button cannot be used to flood an inbox, and
+                # adding reports again, or deleting one and adding it back, does not start a new count. A hub sends one
+                # every ten minutes for the whole site.
                 via_hub = request in self.managed
-                key = f"site:{site['id']}" if via_hub else report["id"]
+                key = f"site:{site['id']}" if via_hub else f"sample:{site['id']}"
                 wait = 600_000 if via_hub else 60_000
-                last = self.sample_sent.get(key, 0)
-                if rl.now() - last < wait:
-                    if via_hub:
-                        return coded("A connected hub can send one sample every ten minutes. Wait a few minutes and try again.", "sample_soon_hub", 429)
-                    return coded("A sample went out a moment ago. Wait a minute and try again.", "sample_soon", 429)
-                self.sample_sent[key] = rl.now()
+                with self._mail_lock:
+                    last = self.sample_sent.get(key, 0)
+                    if rl.now() - last < wait:
+                        if via_hub:
+                            return coded("A connected hub can send one sample every ten minutes. Wait a few minutes and try again.", "sample_soon_hub", 429)
+                        return coded("A sample went out a moment ago. Wait a minute and try again.", "sample_soon", 429)
+                    if self._take_mail(f"site:{site['id']}") is None:
+                        return self._mail_hourly()
+                    self.sample_sent[key] = rl.now()
                 rl.deliver_report(report, site)
                 return json({"ok": True})
             if not match.group(2) and method == "DELETE":

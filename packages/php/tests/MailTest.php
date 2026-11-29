@@ -444,6 +444,85 @@ final class MailTest extends TestCase
         $this->assertArrayNotHasKey('app', $answer, 'an install without an app mailer answers as before');
     }
 
+    public function testATestThatFailedGivesItsMinuteBackSamplesWaitAMinutePerSiteAndASiteSendsAtMost20AnHour(): void
+    {
+        $now = gmmktime(12, 0, 0, 10, 7, 2026) * 1000;
+        $sent = [];
+        $fail = '';
+        $rl = new Runlight([
+            'store' => Stores::sqlite(':memory:'),
+            'sites' => [['id' => 'blog', 'hostnames' => ['blog.example.com']], ['id' => 'shop', 'hostnames' => ['shop.example.com']]],
+            'now' => static function () use (&$now): int {
+                return $now;
+            },
+            'mail' => [
+                'from' => 'site@example.com',
+                'via' => 'WordPress',
+                'send' => static function (array $message) use (&$sent, &$fail): void {
+                    if ($fail !== '') {
+                        throw new \RuntimeException($fail);
+                    }
+                    $sent[] = $message;
+                },
+            ],
+        ]);
+        $token = str_repeat('t', 32);
+        $routes = $rl->routes(['token' => $token, 'origin' => 'https://stats.example.com']);
+        $call = static function (string $method, string $path, mixed $body = null) use ($routes, $token): array {
+            $answer = $routes->handle(new Request("https://stats.example.com/runlight$path", $method, ['authorization' => "Bearer $token", 'content-type' => 'application/json'], $body === null ? '' : Json::encode($body)));
+            return ['status' => $answer->status, 'body' => Json::decode($answer->text(), true)];
+        };
+
+        // Tests asked for at once from many processes send one: see SafeguardsTest. One a minute here.
+        $this->assertSame(200, $call('POST', '/api/mail/test', ['to' => 'jon@example.com'])['status']);
+        $soon = $call('POST', '/api/mail/test', ['to' => 'jon@example.com']);
+        $this->assertSame([429, 'test_soon'], [$soon['status'], $soon['body']['code']]);
+        $this->assertCount(1, $sent);
+        // A test that failed gives its minute back, and its place in the hour, so it can be tried again once the setting is fixed.
+        $now += 60_000;
+        $fail = 'SMTP connect() failed';
+        $this->assertSame(400, $call('POST', '/api/mail/test', ['to' => 'jon@example.com'])['status']);
+        $fail = '';
+        $this->assertSame(200, $call('POST', '/api/mail/test', ['to' => 'jon@example.com'])['status']);
+        $this->assertCount(2, $sent);
+
+        // Samples wait a minute for the whole site, so another report, or one deleted and added again, starts no new count.
+        $report = static fn (string $site, string $email): string => $call('POST', "/api/reports?site=$site", ['email' => $email, 'frequency' => 'weekly'])['body']['report']['id'];
+        $first = $report('blog', 'a@example.com');
+        $second = $report('blog', 'b@example.com');
+        $this->assertSame(200, $call('POST', "/api/reports/$first/send?site=blog")['status']);
+        $soon = $call('POST', "/api/reports/$second/send?site=blog");
+        $this->assertSame([429, 'sample_soon'], [$soon['status'], $soon['body']['code']]);
+        $this->assertSame(200, $call('DELETE', "/api/reports/$first?site=blog")['status']);
+        $added = $report('blog', 'a@example.com');
+        $this->assertSame(429, $call('POST', "/api/reports/$added/send?site=blog")['status']);
+        $shop = $report('shop', 'c@example.com');
+        $this->assertSame(200, $call('POST', "/api/reports/$shop/send?site=shop")['status'], 'another site has its own minute');
+
+        // A minute apart, a site's samples still stop at 20 an hour, and the install's tests at 20 too.
+        for ($i = 1; $i < 20; $i++) {
+            $now += 60_000;
+            $this->assertSame(200, $call('POST', '/api/reports/' . ($i % 2 ? $second : $added) . '/send?site=blog')['status'], 'sample ' . ($i + 1));
+        }
+        $now += 60_000;
+        $hourly = $call('POST', "/api/reports/$second/send?site=blog");
+        $this->assertSame(['status' => 429, 'body' => ['error' => '20 test emails and samples went out in the last hour. Try again later.', 'code' => 'mail_hourly', 'params' => ['count' => '20']]], $hourly);
+        $this->assertSame(200, $call('POST', "/api/reports/$shop/send?site=shop")['status'], 'another site is not held up');
+        // The minute a refused sample never used is given back, so the next minute is the hour's to refuse.
+        $this->assertSame('mail_hourly', $call('POST', "/api/reports/$second/send?site=blog")['body']['code']);
+        for ($i = 2; $i < 20; $i++) {
+            $now += 60_000;
+            $this->assertSame(200, $call('POST', '/api/mail/test', ['to' => 'jon@example.com'])['status'], 'test ' . ($i + 1));
+        }
+        $now += 60_000;
+        $this->assertSame('mail_hourly', $call('POST', '/api/mail/test', ['to' => 'jon@example.com'])['body']['code']);
+        $this->assertSame('mail_hourly', $call('POST', '/api/mail/test', ['to' => 'jon@example.com'])['body']['code'], 'not test_soon: the refused test took no minute');
+        // An hour after the first ones, they can go again.
+        $now += 60 * 60_000;
+        $this->assertSame(200, $call('POST', "/api/reports/$second/send?site=blog")['status']);
+        $this->assertSame(200, $call('POST', '/api/mail/test', ['to' => 'jon@example.com'])['status']);
+    }
+
     private function assertThrowsMatching(string $pattern, \Closure $run): void
     {
         try {

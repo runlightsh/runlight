@@ -233,6 +233,85 @@ defmodule Runlight.AuditTest do
       end
     end
 
+    test "#{kind}: an amount sent with an event counts only from 0 up to a billion, whatever a visitor sends" do
+      {rl, _} = harness(@kind, @url, at("2026-10-14T12:00:00Z"))
+      # Any visitor can send any amount, a negative one or a huge one too, as a number or as text.
+      amounts =
+        [10, "2.50", 999_999_999, -3, "-5", "-0.5", 1.0e9, "1000000000", "1000000000.00", 1.0e12] ++
+          ["12345678901", "1e3", "+4", " 6"]
+
+      for {amount, i} <- Enum.with_index(amounts) do
+        ip = "203.0.113.#{i + 1}"
+        hit(rl, JS.obj(k: "pageview", u: "https://example.com/", i: "p#{i}"), ip)
+
+        hit(
+          rl,
+          JS.obj(k: "event", u: "https://example.com/", i: "p#{i}", n: "Purchase", p: JS.obj(revenue: amount)),
+          ip
+        )
+      end
+
+      # The tracker keeps every property as text; amounts kept as JSON numbers, as another writer could, follow the
+      # same rule.
+      [row] = Store.all_rows(rl.store, "SELECT * FROM rl_events WHERE kind = 'event' ORDER BY ts LIMIT 1", [])
+
+      for amount <- [4, -7, 2.0e9] do
+        Store.insert_event(rl.store, %{
+          site: row["site"],
+          ts: row["ts"] + 1,
+          kind: "event",
+          visitor: row["visitor"],
+          session: row["session"],
+          pageview: row["pageview"] || "",
+          path: "/",
+          hostname: "example.com",
+          title: "",
+          name: "Purchase",
+          props: JS.obj(revenue: amount),
+          engaged_ms: 0,
+          scroll: nil,
+          link: ""
+        })
+      end
+
+      routes = Runlight.routes(rl, token: "secret")
+
+      call = fn method, path, body ->
+        answer =
+          Runlight.Routes.handle(
+            routes,
+            Request.new("https://example.com/runlight#{path}",
+              method: method,
+              headers: [{"authorization", "Bearer secret"}, {"content-type", "application/json"}],
+              body: if(body, do: Jason.encode!(body), else: "")
+            )
+          )
+
+        Jason.decode!(answer.body)
+      end
+
+      made =
+        call.("POST", "/api/goals?site=default", %{
+          name: "Purchase",
+          kind: "event",
+          match: "Purchase",
+          valueMode: "prop",
+          valueProp: "revenue",
+          currency: "USD"
+        })
+
+      %{"goals" => [goal]} = call.("GET", "/api/goals?site=default&period=today&compare=off", nil)
+      assert goal["conversions"] == length(amounts) + 3, "every purchase still counts as a conversion"
+
+      assert goal["revenue"] == 1_000_000_015.5,
+             "negatives, a billion or more, and anything not plain digits add nothing"
+
+      detail = call.("GET", "/api/goals/#{made["goal"]["id"]}?site=default&period=today&compare=off", nil)
+      assert detail["totals"]["revenue"] == 1_000_000_015.5
+      assert hd(detail["pages"])["revenue"] == 1_000_000_015.5, "the breakdown sums the same way"
+      assert detail["series"] |> Enum.map(& &1["revenue"]) |> Enum.sum() == 1_000_000_015.5, "and so does the chart"
+    end
+
     test "#{kind}: text longer than its column is cut to fit, never through a character" do
       {rl, _} = harness(@kind, @url, at("2026-10-06T12:00:00Z"))
       long = String.duplicate("é", 300)

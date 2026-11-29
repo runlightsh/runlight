@@ -39,6 +39,8 @@ final class SqlStore
     public const FUNNEL_VISITS = Sql::FUNNEL_VISITS;
     public const EVENT_TAIL_MS = Sql::EVENT_TAIL_MS;
     public const MYSQL_COLLATION = Sql::MYSQL_COLLATION;
+    /** A goal's amount stays under this, a fixed one as it is saved and one sent with an event as it is summed. */
+    private const MAX_AMOUNT = 1_000_000_000;
 
     public readonly Db $db;
     /** What the store's table and index names start with: `rl_` unless it was given another. */
@@ -1641,39 +1643,46 @@ final class SqlStore
     }
 
     /**
-     * A numeric event property for one row, as SQL (0 when it is not a number). Property names are checked before they get here.
+     * A goal's amount from an event property for one row, as SQL: a number from 0 up to, but not including, a billion,
+     * and 0 for anything else. Any visitor can send any amount, so a negative one, or one past what a fixed amount may
+     * be, is left out of the sum at read time, which covers what was stored before too. Property names are checked
+     * before they get here.
      *
      * @return array{sql: string, params: list<mixed>}
      */
     private function propValue(string $prop): array
     {
+        $max = self::MAX_AMOUNT;
         if ($this->db->dialect() === 'postgres') {
+            // Digits with one optional decimal point: no sign, so nothing below 0. The cast waits for the pattern,
+            // since Postgres may read the two sides of an AND in either order.
+            $value = '(' . Sql::readableProps('postgres') . ' ->> ?)';
             return [
-                'sql' => '(CASE WHEN (' . Sql::readableProps('postgres') . ' ->> ?) ~ \'^-?[0-9]+(\.[0-9]+)?$\' THEN (' . Sql::readableProps('postgres') . ' ->> ?)::numeric ELSE 0 END)',
-                'params' => [$prop, $prop],
+                'sql' => "(CASE WHEN $value ~ '^[0-9]+(\\.[0-9]+)?$' THEN (CASE WHEN {$value}::numeric < $max THEN {$value}::numeric ELSE 0 END) ELSE 0 END)",
+                'params' => [$prop, $prop, $prop],
             ];
         }
         $path = "\$.\"$prop\"";
         if ($this->db->dialect() === 'mysql') {
-            // As SQLite: a JSON number as it is, or text of digits with an optional sign and one decimal point.
+            // As SQLite: a JSON number in range, or text of digits with one optional decimal point.
             $value = 'JSON_EXTRACT(' . Sql::readableProps('mysql') . ', ?)';
             return [
                 'sql' => "(CASE
-          WHEN JSON_TYPE($value) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CAST($value AS DOUBLE)
-          WHEN JSON_TYPE($value) = 'STRING' AND JSON_UNQUOTE($value) REGEXP '^-?[0-9]+([.][0-9]+)?$' THEN CAST(JSON_UNQUOTE($value) AS DOUBLE)
+          WHEN JSON_TYPE($value) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') AND CAST($value AS DOUBLE) >= 0 AND CAST($value AS DOUBLE) < $max THEN CAST($value AS DOUBLE)
+          WHEN JSON_TYPE($value) = 'STRING' AND JSON_UNQUOTE($value) REGEXP '^[0-9]+([.][0-9]+)?$' AND CAST(JSON_UNQUOTE($value) AS DOUBLE) < $max THEN CAST(JSON_UNQUOTE($value) AS DOUBLE)
           ELSE 0 END)",
-                'params' => array_fill(0, 5, $path),
+                'params' => array_fill(0, 8, $path),
             ];
         }
-        // As Postgres's pattern: a JSON number, or text of digits with an optional sign and one decimal point.
+        // As Postgres: a JSON number in range, or text of digits with one optional decimal point. D1 takes at most
+        // 100 parameters a query, so each is spent with care.
         $text = 'CAST(json_extract(e.props, ?) AS TEXT)';
         return [
             'sql' => "(CASE
-        WHEN json_type(e.props, ?) IN ('integer', 'real') THEN json_extract(e.props, ?)
-        WHEN json_type(e.props, ?) = 'text' AND $text GLOB '[0-9]*' AND $text NOT GLOB '*[^0-9.]*' AND $text NOT GLOB '*.*.*' AND $text NOT GLOB '*.' THEN CAST($text AS REAL)
-        WHEN json_type(e.props, ?) = 'text' AND $text GLOB '-[0-9]*' AND substr($text, 2) NOT GLOB '*[^0-9.]*' AND $text NOT GLOB '*.*.*' AND $text NOT GLOB '*.' THEN CAST($text AS REAL)
+        WHEN json_type(e.props, ?) IN ('integer', 'real') AND json_extract(e.props, ?) >= 0 AND json_extract(e.props, ?) < $max THEN json_extract(e.props, ?)
+        WHEN json_type(e.props, ?) = 'text' AND $text GLOB '[0-9]*' AND $text NOT GLOB '*[^0-9.]*' AND $text NOT GLOB '*.*.*' AND $text NOT GLOB '*.' AND CAST($text AS REAL) < $max THEN CAST($text AS REAL)
         ELSE 0 END)",
-            'params' => array_fill(0, 14, $path),
+            'params' => array_fill(0, 11, $path),
         ];
     }
 

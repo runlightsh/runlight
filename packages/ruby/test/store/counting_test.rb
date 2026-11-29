@@ -217,6 +217,26 @@ class StoreCountingTest < StoreTestCase
     assert_equal [["s", ".buy", "Buy button"]], Runlight::Goals.click_rules(store.sites, store.goals)["default"]
   end
 
+  on_each "an_amount_sent_with_an_event_counts_only_from_0_up_to_a_billion_whatever_a_visitor_sends" do |kind|
+    store = store(kind)
+    t = NOW - HOUR
+    # Any visitor can send any amount, a negative one or a huge one too, as text, as the tracker keeps it, or
+    # kept as a JSON number, as another writer could.
+    amounts = [10, "2.50", 999_999_999, -3, "-5", "-0.5", 1e9, "1000000000", "1000000000.00", 1e12, "12345678901", "1e3", "+4", " 6", 4, -7, 2e9]
+    amounts.each_with_index do |amount, i|
+      Seed.visit(store, "s#{i}", "v#{i}", t, {}, [["pageview", "/", t, "p#{i}"], ["event", "Purchase", t + 1, { "revenue" => amount }]])
+    end
+    purchase = Runlight::Goals.goal_from({ "name" => "Purchase", "kind" => "event", "match" => "Purchase", "valueMode" => "prop", "valueProp" => "revenue", "currency" => "USD" }, "default", [], NOW)
+    store.save_goal(purchase)
+    totals = store.goal_totals_all(today, store.goals("default"))[purchase["id"]]
+    assert_equal amounts.length, totals["conversions"], "every purchase still counts as a conversion"
+    assert_in_delta 1_000_000_015.5, totals["revenue"], 1e-6, "negatives, a billion or more, and anything not plain digits add nothing"
+    assert_in_delta 1_000_000_015.5, store.goal_totals(today, purchase)["revenue"], 1e-6
+    assert_in_delta 1_000_000_015.5, store.goal_breakdown(today, purchase, "path").sum { |r| r["revenue"] }, 1e-6, "the breakdown sums the same way"
+    series = store.goal_series({ "site" => "default", "filters" => [] }, purchase, [{ "start" => NOW - 12 * HOUR, "end" => NOW }, { "start" => NOW, "end" => NOW + 12 * HOUR }])
+    assert_in_delta 1_000_000_015.5, series.sum { |p| p["revenue"] }, 1e-6, "and so does the chart"
+  end
+
   on_each "renaming_a_click_goal_renames_its_past_clicks" do |kind|
     store = store(kind)
     t = NOW - HOUR

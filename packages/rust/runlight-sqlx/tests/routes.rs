@@ -352,3 +352,50 @@ async fn a_site_can_drop_hits_from_browsers_that_ask_not_to_be_tracked_with_do_n
     hit(r#"{"k":"pageview","u":"https://blog.example.com/d","i":"g3"}"#, "203.0.113.1", &[("sec-gpc", "1")]).await;
     assert_eq!(pageviews().await, 3.0);
 }
+
+#[tokio::test]
+async fn a_hub_or_anyone_kept_to_one_site_adds_no_link_domain_under_another_sites_name() {
+    let mut options = RunlightOptions::new(runlight_sqlx::connect(":memory:").await.unwrap());
+    let site = |id: &str| SiteOptions {
+        id: Some(id.into()),
+        hostnames: Some(vec![format!("{id}.example.com")]),
+        ..SiteOptions::default()
+    };
+    options.sites = Some(vec![site("blog"), site("shop")]);
+    let rl = Runlight::new(options).unwrap();
+    let routes = rl
+        .routes(RoutesOptions {
+            token: TokenOption::Given("secret".into()),
+            origin: Some("https://stats.example.com".into()),
+            ..RoutesOptions::default()
+        })
+        .unwrap();
+    let made = routes
+        .handle(call("POST", "/runlight/api/tokens", r#"{"name":"Hub","scope":"manage","site":"blog"}"#, "secret"))
+        .await
+        .json_body()
+        .unwrap();
+    let manage = made.get("secret").and_then(Value::as_str).unwrap().to_string();
+    let add = async |domain: &str, bearer: &str| {
+        let body = format!(r#"{{"domain":"{domain}"}}"#);
+        let answer = routes.handle(call("POST", "/runlight/api/link-domains?site=blog", &body, bearer)).await;
+        (answer.status, answer.json_body().unwrap())
+    };
+    assert_eq!(
+        add("t.shop.example.com", &manage).await,
+        (
+            403,
+            runlight::obj! {
+                "error" => "t.shop.example.com is under shop.example.com, which belongs to another site. Only someone with access to that site can add it.",
+                "code" => "domain_other_site",
+                "params" => runlight::obj! { "domain" => "t.shop.example.com", "host" => "shop.example.com" },
+            }
+        )
+    );
+    let deep = add("https://www.go.links.shop.example.com/", &manage).await;
+    assert_eq!(deep.1.at("code"), &Value::from("domain_other_site"), "however deep, and written however");
+    assert_eq!(add("go.blog.example.com", &manage).await.0, 201, "its own site's names are its to use");
+    assert_eq!(add("myshop.example.com", &manage).await.0, 201, "a name that only ends the same way is another name");
+    // Someone who can reach every site may, as the owner who runs both.
+    assert_eq!(add("t.shop.example.com", "secret").await.0, 201);
+}

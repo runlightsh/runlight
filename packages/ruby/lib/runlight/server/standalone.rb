@@ -109,7 +109,7 @@ module Runlight
 
         # Accounts, shared with apps that turn them on. The first one is made with the one-time code, or with the
         # token when there is no code, and emails link to the public address, or else the first name the owner or
-        # an admin signed in from.
+        # an admin of every site signed in from.
         code = options["setupCode"]
         first = if !code.nil? && code != "" then { "code" => code }
                 elsif !@token.nil? then { "token" => @token }
@@ -153,7 +153,8 @@ module Runlight
             end
 
             access = @web.access(request)
-            learn_host(request) if access == true
+            # An admin kept to one site has full access to it, but must not choose the address every email links to.
+            learn_host(request) if access == true && @web.signed_in(request)&.[]("site").nil?
             access
           end,
           "ownHosts" => -> { known_hosts },
@@ -301,8 +302,9 @@ module Runlight
         @own_hosts ||= saved_hosts
       end
 
-      # Only the owner and admins teach the server its names, since anyone else could fill the list with made-up
-      # ones, and only real domain names. Names that are already link domains are left out.
+      # Only the owner and admins teach the server its names, and only one who can see every site, since anyone
+      # else could fill the list with made-up ones, and without RUNLIGHT_URL the first name is where invitations and
+      # sign-in links point. Only real domain names. Names that are already link domains are left out.
       def learn_host(request)
         host = host_of(request)
         known = known_hosts

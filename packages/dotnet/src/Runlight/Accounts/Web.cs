@@ -577,8 +577,13 @@ public sealed class Web
                 }
                 try
                 {
-                    var user = await Accounts.SetPasswordAsync(email, form.Get("password") ?? "", Now(), null, cancellationToken).ConfigureAwait(false);
+                    var user = await Accounts.SetUpAsync(email, form.Get("password") ?? "", Now(), cancellationToken).ConfigureAwait(false);
                     _existing = true;
+                    // Another setup made the first account a moment before, so this one signs in like anyone else.
+                    if (user == null)
+                    {
+                        return Redirect(b + "/login");
+                    }
                     return Redirect(_homePath, FreshSession(request, user));
                 }
                 catch (AccountError error)

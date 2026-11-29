@@ -153,6 +153,8 @@ defmodule Runlight.Routes do
         _ -> Runlight.env("RUNLIGHT_TOKEN")
       end
 
+    Runlight.warn_if_short(:token, token)
+
     cron_secret =
       if Keyword.has_key?(opts, :cron_secret), do: Keyword.get(opts, :cron_secret), else: Runlight.env("CRON_SECRET")
 
@@ -462,6 +464,45 @@ defmodule Runlight.Routes do
   defp tested_key(settings), do: "#{settings["source"]}:#{settings["service"]}"
   defp state(routes, key), do: State.get(routes.rl.table, {:routes, routes.id, key})
   defp put_state(routes, key, value), do: State.put(routes.rl.table, {:routes, routes.id, key}, value)
+
+  # The most test emails and samples a site sends in an hour, and test emails the install sends, whoever asks.
+  @mail_per_hour 20
+  @hour_ms 3_600_000
+
+  # Runs `fun` while no other request claims a test email's or a sample's minute or hour, so of requests sent at
+  # once only one finds the minute free.
+  defp mail_claim(routes, fun), do: State.one_at_a_time(routes.rl.table, {:routes, routes.id, :mail}, fun)
+
+  # Takes one of the mails a site may send in an hour, or nil when they are used up, as {key, at} to give it back
+  # with. A member can add a site's reports and send each a sample, so the minute between samples alone would still
+  # let them send without end. Called inside mail_claim/2.
+  defp take_mail(routes, key) do
+    now = Runlight.now(routes.rl)
+    sent = Enum.filter(state(routes, {:mail_hour, key}) || [], &(now - &1 < @hour_ms))
+
+    if length(sent) >= @mail_per_hour do
+      put_state(routes, {:mail_hour, key}, sent)
+      nil
+    else
+      put_state(routes, {:mail_hour, key}, sent ++ [now])
+      {key, now}
+    end
+  end
+
+  defp release_mail(routes, {key, at}) do
+    mail_claim(routes, fn ->
+      put_state(routes, {:mail_hour, key}, List.delete(state(routes, {:mail_hour, key}) || [], at))
+    end)
+  end
+
+  defp mail_hourly do
+    coded(
+      "#{@mail_per_hour} test emails and samples went out in the last hour. Try again later.",
+      "mail_hourly",
+      429,
+      %{"count" => Integer.to_string(@mail_per_hour)}
+    )
+  end
 
   # The controls a member cannot change: the mail service and its keys, the assistant's settings, a site's agents key,
   # and deleting a site.
@@ -1147,6 +1188,7 @@ defmodule Runlight.Routes do
           )
 
         owner = Enum.find(Store.link_domains(rl.store), &(&1["domain"] == domain))
+        under = if restricted?(routes, request), do: under_other_site(rl, site, domain)
 
         cond do
           MapSet.member?(taken, domain) ->
@@ -1158,6 +1200,15 @@ defmodule Runlight.Routes do
                %{"domain" => domain}
              )}
 
+          under ->
+            {:error,
+             coded(
+               "#{domain} is under #{under}, which belongs to another site. Only someone with access to that site can add it.",
+               "domain_other_site",
+               403,
+               %{"domain" => domain, "host" => under}
+             )}
+
           owner && owner["site"] != site ->
             {:error, coded("#{domain} already belongs to another site", "domain_taken", 409, %{"domain" => domain})}
 
@@ -1165,6 +1216,21 @@ defmodule Runlight.Routes do
             {:ok, domain}
         end
     end
+  end
+
+  # The other site's name a domain is under, such as a.com for t.a.com or www.a.com, which would serve redirects on
+  # that site's name, so only someone who can reach every site adds one: a member of one site on a shared install,
+  # or a hub, cannot. Their own site's names are theirs to use, as go.example.com is for example.com.
+  defp under_other_site(rl, site, domain) do
+    rl
+    |> Runlight.sites()
+    |> Enum.filter(&(&1["id"] != site))
+    |> Enum.flat_map(fn s ->
+      remote = Runlight.remote(rl, s["id"])
+      s["hostnames"] ++ ((remote && remote["hostnames"]) || [])
+    end)
+    |> Enum.map(&host_name/1)
+    |> Enum.find(&String.ends_with?(domain, "." <> &1))
   end
 
   defp check_link_domain(routes, url, site, domain) do
@@ -1534,33 +1600,8 @@ defmodule Runlight.Routes do
             settings == nil ->
               coded("Set up a mail service first", "mail_unset", 400)
 
-            # One test a minute through each mail service, as samples are held, so the button cannot flood an inbox
-            # or use up a service's quota; one just set up can be tried at once.
-            Runlight.now(rl) - (state(routes, {:test, tested_key(settings)}) || 0) < 60_000 ->
-              coded("A test went out a moment ago. Wait a minute and try again.", "test_soon", 429)
-
             true ->
-              lang = Messages.code(body |> JS.prop("lang") |> JS.nullish("en") |> JS.string())
-
-              name =
-                if settings["source"] == "app",
-                  do: settings["via"],
-                  else:
-                    Enum.find_value(Runlight.Mail.services(), "", &if(&1["id"] == settings["service"], do: &1["name"]))
-
-              text = Messages.t(lang, "email.test.body", %{"service" => name})
-
-              Runlight.send_mail(rl, %{
-                to: to,
-                subject: Messages.t(lang, "email.test.subject"),
-                text: text,
-                html:
-                  ~s(#{Assets.email_logo("#{routes.origin || Url.origin(url)}#{routes.base}")}<p style="font-family:sans-serif;font-size:15px">#{escape_html(text)}</p>)
-              })
-
-              # Counted once it went out, so a test that failed can be tried again as soon as the setting is fixed.
-              put_state(routes, {:test, tested_key(settings)}, Runlight.now(rl))
-              json(JS.obj(ok: true))
+              send_test(routes, url, body, to, settings)
           end
         else
           {:error, response} -> response
@@ -1573,6 +1614,81 @@ defmodule Runlight.Routes do
           {:error, response} -> response
         end
     end
+  end
+
+  # One test a minute through each mail service, as samples are held, so the button cannot flood an inbox or use
+  # up a service's quota; one just set up can be tried at once. The minute is taken before the test goes out, so
+  # of tests asked for at once only one is sent, and given back when it fails.
+  defp send_test(routes, url, body, to, settings) do
+    rl = routes.rl
+    tested = {:test, tested_key(settings)}
+
+    claim =
+      mail_claim(routes, fn ->
+        before = state(routes, tested)
+        at = Runlight.now(rl)
+
+        cond do
+          at - (before || 0) < 60_000 ->
+            :soon
+
+          # Tests belong to no site, so the install's own hour counts them.
+          hour = take_mail(routes, "test") ->
+            put_state(routes, tested, at)
+            {:ok, before, at, hour}
+
+          true ->
+            :hourly
+        end
+      end)
+
+    case claim do
+      :soon ->
+        coded("A test went out a moment ago. Wait a minute and try again.", "test_soon", 429)
+
+      :hourly ->
+        mail_hourly()
+
+      {:ok, before, at, hour} ->
+        try do
+          deliver_test(routes, url, body, to, settings)
+        rescue
+          error ->
+            # Given back when it failed, so a test can be tried again as soon as the setting is fixed.
+            mail_claim(routes, fn ->
+              if state(routes, tested) == at do
+                if before == nil,
+                  do: State.delete(rl.table, {:routes, routes.id, tested}),
+                  else: put_state(routes, tested, before)
+              end
+            end)
+
+            release_mail(routes, hour)
+            reraise error, __STACKTRACE__
+        end
+    end
+  end
+
+  defp deliver_test(routes, url, body, to, settings) do
+    rl = routes.rl
+    lang = Messages.code(body |> JS.prop("lang") |> JS.nullish("en") |> JS.string())
+
+    name =
+      if settings["source"] == "app",
+        do: settings["via"],
+        else: Enum.find_value(Runlight.Mail.services(), "", &if(&1["id"] == settings["service"], do: &1["name"]))
+
+    text = Messages.t(lang, "email.test.body", %{"service" => name})
+
+    Runlight.send_mail(rl, %{
+      to: to,
+      subject: Messages.t(lang, "email.test.subject"),
+      text: text,
+      html:
+        ~s(#{Assets.email_logo("#{routes.origin || Url.origin(url)}#{routes.base}")}<p style="font-family:sans-serif;font-size:15px">#{escape_html(text)}</p>)
+    })
+
+    json(JS.obj(ok: true))
   end
 
   defp reports_route(routes, request, path, url, site) do
@@ -1608,26 +1724,45 @@ defmodule Runlight.Routes do
           coded("Unknown report", "unknown_report", 404)
 
         send and request.method == "POST" ->
-          # A sample at most once a minute per report, so the send button cannot be used to flood an inbox. A hub sends
-          # one every ten minutes for the whole site.
+          # A sample at most once a minute per site, so the send button cannot be used to flood an inbox, and adding
+          # reports again, or deleting one and adding it back, does not start a new count. A hub sends one every ten
+          # minutes for the whole site. The hour's slot is kept even when the send fails, as the minute is.
           hub = managed(request) != nil
-          key = if hub, do: "site:#{site["id"]}", else: report["id"]
+          key = if hub, do: "site:#{site["id"]}", else: "sample:#{site["id"]}"
           wait = if hub, do: 600_000, else: 60_000
-          last = state(routes, {:sample, key}) || 0
 
-          if Runlight.now(rl) - last < wait do
-            if hub,
-              do:
-                coded(
-                  "A connected hub can send one sample every ten minutes. Wait a few minutes and try again.",
-                  "sample_soon_hub",
-                  429
-                ),
-              else: coded("A sample went out a moment ago. Wait a minute and try again.", "sample_soon", 429)
-          else
-            put_state(routes, {:sample, key}, Runlight.now(rl))
-            Runlight.deliver_report(rl, report, site)
-            json(JS.obj(ok: true))
+          claim =
+            mail_claim(routes, fn ->
+              cond do
+                Runlight.now(rl) - (state(routes, {:sample, key}) || 0) < wait ->
+                  :soon
+
+                take_mail(routes, "site:#{site["id"]}") == nil ->
+                  :hourly
+
+                true ->
+                  put_state(routes, {:sample, key}, Runlight.now(rl))
+                  :ok
+              end
+            end)
+
+          case claim do
+            :soon when hub ->
+              coded(
+                "A connected hub can send one sample every ten minutes. Wait a few minutes and try again.",
+                "sample_soon_hub",
+                429
+              )
+
+            :soon ->
+              coded("A sample went out a moment ago. Wait a minute and try again.", "sample_soon", 429)
+
+            :hourly ->
+              mail_hourly()
+
+            :ok ->
+              Runlight.deliver_report(rl, report, site)
+              json(JS.obj(ok: true))
           end
 
         not send and request.method == "DELETE" ->

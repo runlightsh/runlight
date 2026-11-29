@@ -540,6 +540,136 @@ class ReportMailTest {
   }
 
   /** A JSON request to the routes, with the owner's token. */
+  @Test
+  void testsAskedForAtOnceSendOneSamplesWaitAMinutePerSiteAndASiteSendsAtMost20AnHour()
+      throws Exception {
+    AtomicLong now = new AtomicLong(utc(2026, 10, 7, 12));
+    List<Map<String, Object>> sent = java.util.Collections.synchronizedList(new ArrayList<>());
+    AtomicReference<String> fail = new AtomicReference<>("");
+    Runlight rl =
+        runlight(
+            now,
+            new Runlight.Options()
+                .sites(
+                    List.of(
+                        Make.site("blog", "blog.example.com"),
+                        Make.site("shop", "shop.example.com")))
+                .mail(
+                    new AppMailer(
+                        m -> {
+                          // Slow, as a real service is, so requests sent together are all waiting
+                          // at once.
+                          try {
+                            Thread.sleep(20);
+                          } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                          }
+                          if (!fail.get().isEmpty()) {
+                            throw new IllegalStateException(fail.get());
+                          }
+                          sent.add(m);
+                        },
+                        "site@example.com",
+                        "Example",
+                        "WordPress")));
+    String token = "t".repeat(32);
+    Routes routes =
+        rl.routes(new Routes.Options().token(token).origin("https://stats.example.com"));
+    MailCall call =
+        (method, path, body) -> routes.handle(Make.owner("/runlight" + path, method, body, token));
+    Map<String, Object> test = Json.object("to", "jon@example.com");
+
+    // Five tests at once: the minute is taken before the first goes out, so one is sent.
+    java.util.concurrent.ExecutorService pool =
+        java.util.concurrent.Executors.newFixedThreadPool(5);
+    List<java.util.concurrent.Future<Response>> asked = new ArrayList<>();
+    for (int i = 0; i < 5; i++) {
+      asked.add(pool.submit(() -> call.call("POST", "/api/mail/test", test)));
+    }
+    List<Integer> statuses = new ArrayList<>();
+    for (java.util.concurrent.Future<Response> answer : asked) {
+      statuses.add(answer.get().status());
+    }
+    pool.shutdown();
+    java.util.Collections.sort(statuses);
+    assertEquals(List.of(200, 429, 429, 429, 429), statuses);
+    assertEquals(1, sent.size());
+    // A test that failed gives its minute back, so it can be tried again once the setting is
+    // fixed.
+    now.addAndGet(60_000);
+    fail.set("SMTP connect() failed");
+    assertEquals(400, call.call("POST", "/api/mail/test", test).status());
+    fail.set("");
+    assertEquals(200, call.call("POST", "/api/mail/test", test).status());
+    assertEquals(2, sent.size());
+
+    // Samples wait a minute for the whole site, so another report, or one deleted and added
+    // again, starts no new count.
+    java.util.function.BiFunction<String, String, String> report =
+        (site, email) ->
+            (String)
+                Make.dig(
+                    Make.body(
+                        call.call(
+                            "POST",
+                            "/api/reports?site=" + site,
+                            Json.object("email", email, "frequency", "weekly"))),
+                    "report.id");
+    String first = report.apply("blog", "a@example.com");
+    String second = report.apply("blog", "b@example.com");
+    assertEquals(
+        200, call.call("POST", "/api/reports/" + first + "/send?site=blog", null).status());
+    Response soon = call.call("POST", "/api/reports/" + second + "/send?site=blog", null);
+    assertEquals(List.of(429, "sample_soon"), List.of(soon.status(), Make.body(soon).get("code")));
+    assertEquals(200, call.call("DELETE", "/api/reports/" + first + "?site=blog", null).status());
+    String added = report.apply("blog", "a@example.com");
+    assertEquals(
+        429, call.call("POST", "/api/reports/" + added + "/send?site=blog", null).status());
+    String shop = report.apply("shop", "c@example.com");
+    assertEquals(
+        200,
+        call.call("POST", "/api/reports/" + shop + "/send?site=shop", null).status(),
+        "another site has its own minute");
+
+    // A minute apart, a site's samples still stop at 20 an hour, and the install's tests at 20
+    // too.
+    for (int i = 1; i < 20; i++) {
+      now.addAndGet(60_000);
+      String id = i % 2 == 1 ? second : added;
+      assertEquals(
+          200,
+          call.call("POST", "/api/reports/" + id + "/send?site=blog", null).status(),
+          "sample " + (i + 1));
+    }
+    now.addAndGet(60_000);
+    Response hourly = call.call("POST", "/api/reports/" + second + "/send?site=blog", null);
+    assertEquals(429, hourly.status());
+    Fixtures.assertJson(
+        Json.object(
+            "error",
+            "20 test emails and samples went out in the last hour. Try again later.",
+            "code",
+            "mail_hourly",
+            "params",
+            Json.object("count", "20")),
+        Make.body(hourly));
+    assertEquals(
+        200,
+        call.call("POST", "/api/reports/" + shop + "/send?site=shop", null).status(),
+        "another site is not held up");
+    for (int i = 2; i < 20; i++) {
+      now.addAndGet(60_000);
+      assertEquals(200, call.call("POST", "/api/mail/test", test).status(), "test " + (i + 1));
+    }
+    now.addAndGet(60_000);
+    assertEquals("mail_hourly", Make.body(call.call("POST", "/api/mail/test", test)).get("code"));
+    // An hour after the first ones, they can go again.
+    now.addAndGet(60 * 60_000);
+    assertEquals(
+        200, call.call("POST", "/api/reports/" + second + "/send?site=blog", null).status());
+    assertEquals(200, call.call("POST", "/api/mail/test", test).status());
+  }
+
   @FunctionalInterface
   private interface MailCall {
     Response call(String method, String path, Object body);

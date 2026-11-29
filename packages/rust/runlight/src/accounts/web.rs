@@ -671,15 +671,15 @@ impl AccountsWeb {
                 if form.get("password").unwrap_or("") != form.get("again").unwrap_or("") {
                     return Ok(Some(again(&t("auth.mismatch"), 400)));
                 }
-                return match self
-                    .0
-                    .accounts
-                    .set_password(email, form.get("password").unwrap_or(""), self.now(), None)
-                    .await
-                {
-                    Ok(user) => {
+                return match self.0.accounts.set_up(email, form.get("password").unwrap_or(""), self.now()).await {
+                    Ok(Some(user)) => {
                         self.0.existing.store(true, Ordering::Relaxed);
                         Ok(Some(redirect(&self.0.home_path, &[("set-cookie", &self.fresh_session(request, &user)?)])))
+                    }
+                    // Another setup made the first account a moment before, so this one signs in like anyone else.
+                    Ok(None) => {
+                        self.0.existing.store(true, Ordering::Relaxed);
+                        Ok(Some(redirect(&format!("{base}/login"), &[])))
                     }
                     Err(AuthError::Account(error)) => Ok(Some(again(&reason(&error), 400))),
                     Err(error) => Err(error.into()),

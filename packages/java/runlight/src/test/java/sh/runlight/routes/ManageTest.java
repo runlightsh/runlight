@@ -220,6 +220,64 @@ class ManageTest {
             .status());
   }
 
+  @Test
+  void aHubOrAnyoneKeptToOneSiteAddsNoLinkDomainUnderAnotherSitesName() {
+    App app = new App();
+    String manage = app.make("manage", "blog");
+    Answer under =
+        app.call(
+            "POST",
+            "/api/link-domains?site=blog",
+            manage,
+            Json.object("domain", "t.shop.example.com"));
+    assertEquals(403, under.status());
+    Fixtures.assertJson(
+        Json.object(
+            "error",
+            "t.shop.example.com is under shop.example.com, which belongs to another site. Only someone with access to that site can add it.",
+            "code",
+            "domain_other_site",
+            "params",
+            Json.object("domain", "t.shop.example.com", "host", "shop.example.com")),
+        under.body());
+    assertEquals(
+        "domain_other_site",
+        app.call(
+                "POST",
+                "/api/link-domains?site=blog",
+                manage,
+                Json.object("domain", "https://www.go.links.shop.example.com/"))
+            .get("code"),
+        "however deep, and written however");
+    assertEquals(
+        201,
+        app.call(
+                "POST",
+                "/api/link-domains?site=blog",
+                manage,
+                Json.object("domain", "go.blog.example.com"))
+            .status(),
+        "its own site's names are its to use");
+    assertEquals(
+        201,
+        app.call(
+                "POST",
+                "/api/link-domains?site=blog",
+                manage,
+                Json.object("domain", "myshop.example.com"))
+            .status(),
+        "a name that only ends the same way is another name");
+    // Someone who can reach every site may, as the owner who runs both.
+    assertEquals(
+        201,
+        app.call(
+                "POST",
+                "/api/link-domains?site=blog",
+                "owner",
+                Json.object("domain", "t.shop.example.com"))
+            .status());
+  }
+
   /** A mail webhook that keeps what it is sent, standing in for manage.test.ts's server. */
   private static final class MailCatcher implements Fetcher {
     final List<Map<String, Object>> mail = new ArrayList<>();

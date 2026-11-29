@@ -317,6 +317,34 @@ class AccountsAccountsTest < Minitest::Test
     end
   end
 
+  def test_a_sign_in_link_used_by_another_process_between_the_read_and_the_write_lets_one_in
+    each_kind do |kind|
+      store = store(kind)
+      accounts = Accounts.new(store, SECRET)
+      user = accounts.set_password("jon@example.com", "a long password", NOW)
+      # Another process, which does not wait for this one's turn, opens the same link just after this one reads the mark.
+      other = nil
+      store.define_singleton_method(:setting) do |key|
+        value = super(key)
+        if !other.nil? && key.start_with?("login-link-used:")
+          used = other.split(".", -1)[1]
+          other = nil
+          value.nil? ? add_setting(key, used) : swap_setting(key, value, used)
+        end
+        value
+      end
+      first = accounts.link_for(user, NOW)
+      other = first
+      assert_nil accounts.from_link(first, NOW), "the first link, with nothing used before it"
+      later = accounts.link_for(user, NOW + 1000)
+      other = later
+      assert_nil accounts.from_link(later, NOW), "a later link, once one was used"
+      assert_nil accounts.from_link(first, NOW), "and the earlier one stays used"
+      newest = accounts.link_for(user, NOW + 2000)
+      assert_equal user["id"], accounts.from_link(newest, NOW)&.fetch("id"), "alone, a link lets them in"
+    end
+  end
+
   def test_the_tables_are_made_once_however_many_threads_ask_at_once
     store = store("sqlite")
     accounts = Accounts.new(store, SECRET)

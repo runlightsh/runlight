@@ -100,7 +100,10 @@ module Runlight
     # The longest email address and domain name there can be. Anything longer is refused before a pattern reads it.
     MAX_EMAIL = 320
     MAX_DOMAIN = 253
-    private_constant :EMAIL, :ORIGIN, :MAX_EMAIL, :MAX_DOMAIN
+    # The most test emails and samples a site sends in an hour, and test emails the install sends, whoever asks.
+    MAIL_PER_HOUR = 20
+    HOUR_MS = 3_600_000
+    private_constant :EMAIL, :ORIGIN, :MAX_EMAIL, :MAX_DOMAIN, :MAIL_PER_HOUR, :HOUR_MS
 
     # The files in assets/, read once per process.
     @assets = {}
@@ -117,8 +120,10 @@ module Runlight
       @options = options
       @managed = WeakKeys.new
       @members = WeakKeys.new
-      # When each report's last sample went out.
+      # When each site's last sample went out, and the last test email through each mail service.
       @sample_sent = {}
+      # When each site's test emails and samples of the last hour went out, and the install's test emails, which belong to no site.
+      @mail_sent = {}
       # Each person's questions to the assistant in the last hour, and how many are being answered now.
       @asked = {}
       @lock = Mutex.new
@@ -132,6 +137,7 @@ module Runlight
                else
                  Env.get("RUNLIGHT_TOKEN") || ""
                end
+      Core.warn_if_short("token", @token)
       @cron_secret = options["cronSecret"].nil? ? Env.get("CRON_SECRET") : options["cronSecret"].to_s
       @observe_key = options["observeKey"].nil? ? Env.get("RUNLIGHT_OBSERVE_KEY") : options["observeKey"].to_s
       @origin = Js.truthy?(options["origin"]) ? Http::Url.new(options["origin"].to_s).origin : nil
@@ -873,6 +879,19 @@ module Runlight
         return coded("#{domain} is where this dashboard or one of your sites lives. Use a separate domain or subdomain for short links, such as go.#{domain}.", "domain_in_use", 400, { "domain" => domain })
       end
 
+      # A name under another site's, such as t.a.com for a.com or www.a.com, would serve redirects on that site's
+      # name, so only someone who can reach every site adds one: a member of one site on a shared install, or a hub,
+      # cannot. Their own site's names are theirs to use, as go.example.com is for example.com.
+      if restricted?(request)
+        under = sites.reject { |s| s["id"] == site }
+                     .flat_map { |s| [*s["hostnames"], *(@rl.remote(s["id"])&.[]("hostnames") || [])] }
+                     .map { |h| host_name(h) }
+                     .find { |host| domain.end_with?(".#{host}") }
+        unless under.nil?
+          return coded("#{domain} is under #{under}, which belongs to another site. Only someone with access to that site can add it.", "domain_other_site", 403, { "domain" => domain, "host" => under })
+        end
+      end
+
       owner = store.link_domains.find { |d| d["domain"] == domain }
       return coded("#{domain} already belongs to another site", "domain_taken", 409, { "domain" => domain }) if !owner.nil? && owner["site"] != site
 
@@ -1209,6 +1228,29 @@ module Runlight
       end
     end
 
+    # Takes one of the mails a site may send in an hour, or false when they are used up. A member can add a site's
+    # reports and send each a sample, so the minute between samples alone would still let them send without end.
+    # Called holding @lock.
+    def take_mail(key, now)
+      sent = (@mail_sent[key] || []).select { |sent_at| now - sent_at < HOUR_MS }
+      @mail_sent[key] = sent
+      return false if sent.length >= MAIL_PER_HOUR
+
+      sent << now
+      true
+    end
+
+    # Gives back a mail taken at `now`. Called holding @lock.
+    def release_mail(key, now)
+      list = @mail_sent[key]
+      at = list&.index(now)
+      list.delete_at(at) unless at.nil?
+    end
+
+    def mail_hourly
+      coded("#{MAIL_PER_HOUR} test emails and samples went out in the last hour. Try again later.", "mail_hourly", 429, { "count" => MAIL_PER_HOUR.to_s })
+    end
+
     def mail_api(request, path, url)
       @rl.init
       begin
@@ -1276,8 +1318,23 @@ module Runlight
           # One test a minute through each mail service, as samples are held, so the button cannot flood an inbox
           # or use up a service's quota; one just set up can be tried at once.
           tested = "test:#{settings["source"]}:#{settings["service"]}"
-          last = @lock.synchronize { @sample_sent[tested] || 0 }
-          return coded("A test went out a moment ago. Wait a minute and try again.", "test_soon", 429) if @rl.now - last < 60_000
+          at = @rl.now
+          before = nil
+          # The minute is taken before the test goes out, in the same turn as the check, so of tests asked for at
+          # once only one is sent. Tests belong to no site, so the install's own hour counts them.
+          refusal = @lock.synchronize do
+            before = @sample_sent[tested]
+            if at - (before || 0) < 60_000
+              :soon
+            elsif !take_mail("test", at)
+              :hourly
+            else
+              @sample_sent[tested] = at
+              nil
+            end
+          end
+          return coded("A test went out a moment ago. Wait a minute and try again.", "test_soon", 429) if refusal == :soon
+          return mail_hourly if refusal == :hourly
 
           t = Messages.translator(text(body, "lang", "en"))["t"]
           name = if settings["source"] == "app"
@@ -1285,14 +1342,27 @@ module Runlight
                  else
                    Mail::Transports::SERVICES.find { |s| s["id"] == settings["service"] }&.[]("name") || ""
                  end
-          @rl.send_mail({
-            "to" => to,
-            "subject" => t.call("email.test.subject"),
-            "text" => t.call("email.test.body", { "service" => name }),
-            "html" => "#{Brand.email_logo("#{@origin || url.origin}#{@base}")}<p style=\"font-family:sans-serif;font-size:15px\">#{escape_html(t.call("email.test.body", { "service" => name }))}</p>",
-          })
-          # Counted once it went out, so a test that failed can be tried again as soon as the setting is fixed.
-          @lock.synchronize { @sample_sent[tested] = @rl.now }
+          begin
+            @rl.send_mail({
+              "to" => to,
+              "subject" => t.call("email.test.subject"),
+              "text" => t.call("email.test.body", { "service" => name }),
+              "html" => "#{Brand.email_logo("#{@origin || url.origin}#{@base}")}<p style=\"font-family:sans-serif;font-size:15px\">#{escape_html(t.call("email.test.body", { "service" => name }))}</p>",
+            })
+          rescue StandardError
+            # Given back when it failed, so a test can be tried again as soon as the setting is fixed.
+            @lock.synchronize do
+              if @sample_sent[tested] == at
+                if before.nil?
+                  @sample_sent.delete(tested)
+                else
+                  @sample_sent[tested] = before
+                end
+              end
+              release_mail("test", at)
+            end
+            raise
+          end
           return json({ "ok" => true })
         end
 
@@ -1355,17 +1425,28 @@ module Runlight
 
         send = !match[2].nil? && match[2] != ""
         if send && request.method == "POST"
-          # A sample at most once a minute per report, so the send button cannot be used to flood an inbox. A hub
-          # sends one every ten minutes for the whole site, so adding reports again does not start a new count.
+          # A sample at most once a minute per site, so the send button cannot be used to flood an inbox, and adding
+          # reports again, or deleting one and adding it back, does not start a new count. A hub sends one every ten
+          # minutes for the whole site. The hour's slot is kept even if the send fails, as the minute is.
           via_hub = @managed.key?(request)
-          key = via_hub ? "site:#{site["id"]}" : report["id"]
+          key = via_hub ? "site:#{site["id"]}" : "sample:#{site["id"]}"
           wait = via_hub ? 600_000 : 60_000
-          last = @lock.synchronize { @sample_sent[key] || 0 }
-          if @rl.now - last < wait
+          at = @rl.now
+          refusal = @lock.synchronize do
+            if at - (@sample_sent[key] || 0) < wait
+              :soon
+            elsif !take_mail("site:#{site["id"]}", at)
+              :hourly
+            else
+              @sample_sent[key] = at
+              nil
+            end
+          end
+          if refusal == :soon
             return via_hub ? coded("A connected hub can send one sample every ten minutes. Wait a few minutes and try again.", "sample_soon_hub", 429) : coded("A sample went out a moment ago. Wait a minute and try again.", "sample_soon", 429)
           end
+          return mail_hourly if refusal == :hourly
 
-          @lock.synchronize { @sample_sent[key] = @rl.now }
           @rl.deliver_report(report, site)
           return json({ "ok" => true })
         end

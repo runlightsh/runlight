@@ -147,6 +147,9 @@ final class Routes
         $this->base = self::normaliseBase(array_key_exists('basePath', $options) && $options['basePath'] !== null ? (string) $options['basePath'] : '/runlight');
         // Null leaves the routes open on purpose; an unset RUNLIGHT_TOKEN is no token (""), never open.
         $this->token = array_key_exists('token', $options) ? ($options['token'] === null ? null : (string) $options['token']) : (Env::get('RUNLIGHT_TOKEN') ?? '');
+        if ($runlight instanceof Runlight) {
+            $runlight->warnIfShort('token', $this->token);
+        }
         $this->cronSecret = isset($options['cronSecret']) ? (string) $options['cronSecret'] : Env::get('CRON_SECRET');
         $this->observeKey = isset($options['observeKey']) ? (string) $options['observeKey'] : Env::get('RUNLIGHT_OBSERVE_KEY');
         $this->origin = Js::truthy($options['origin'] ?? null) ? (new Url((string) $options['origin']))->origin() : null;
@@ -834,6 +837,45 @@ final class Routes
         return $access === 'read' ? false : $access;
     }
 
+    /** The most test emails and samples a site sends in an hour, and test emails the install sends, whoever asks. */
+    private const MAIL_PER_HOUR = 20;
+    private const HOUR_MS = 3_600_000;
+
+    /**
+     * Takes one of the mails a site may send in an hour (`site:<id>`), or the install's test emails (`test`), which
+     * belong to no site. False when they are used up. A member can add a site's reports and send each a sample, so
+     * the minute between samples alone would still let them send without end. PHP forgets memory between requests,
+     * so when each went out is kept in the install's settings, and of callers at once each counts.
+     */
+    private function takeMail(string $bucket, int $at): bool
+    {
+        $full = false;
+        $taken = $this->store()->editSetting("mail-hour:$bucket", static function (array $sent) use ($at, &$full): ?array {
+            $kept = array_values(array_filter($sent, static fn ($t): bool => is_int($t) && $at - $t < self::HOUR_MS));
+            $full = count($kept) >= self::MAIL_PER_HOUR;
+            return $full ? null : [...$kept, $at];
+        });
+        return $taken && !$full;
+    }
+
+    /** Gives back a mail takeMail() took at `$at`, when it did not go out. */
+    private function releaseMail(string $bucket, int $at): void
+    {
+        $this->store()->editSetting("mail-hour:$bucket", static function (array $sent) use ($at): ?array {
+            $index = array_search($at, $sent, true);
+            if ($index === false) {
+                return null;
+            }
+            array_splice($sent, (int) $index, 1);
+            return array_values($sent);
+        });
+    }
+
+    private static function mailHourly(): Response
+    {
+        return self::coded(self::MAIL_PER_HOUR . ' test emails and samples went out in the last hour. Try again later.', 'mail_hourly', 429, ['count' => (string) self::MAIL_PER_HOUR]);
+    }
+
     /** The refusal for a hub that asks for something only safe once this app knows its own address. */
     private static function originNeeded(): Response
     {
@@ -955,6 +997,22 @@ final class Routes
         }
         if (in_array($domain, $taken, true)) {
             return self::coded("$domain is where this dashboard or one of your sites lives. Use a separate domain or subdomain for short links, such as go.$domain.", 'domain_in_use', 400, ['domain' => $domain]);
+        }
+        // A name under another site's, such as t.a.com for a.com or www.a.com, would serve redirects on that site's
+        // name, so only someone who can reach every site adds one: a member of one site on a shared install, or a hub,
+        // cannot. Their own site's names are theirs to use, as go.example.com is for example.com.
+        if ($this->restricted($request)) {
+            foreach ($this->sites() as $s) {
+                if ($s['id'] === $site) {
+                    continue;
+                }
+                foreach ([...$s['hostnames'], ...($this->rl->remote($s['id'])['hostnames'] ?? [])] as $name) {
+                    $host = self::hostName($name);
+                    if (str_ends_with($domain, ".$host")) {
+                        return self::coded("$domain is under $host, which belongs to another site. Only someone with access to that site can add it.", 'domain_other_site', 403, ['domain' => $domain, 'host' => $host]);
+                    }
+                }
+            }
         }
         foreach ($this->store()->linkDomains() as $d) {
             if ($d['domain'] === $domain) {
@@ -1474,6 +1532,12 @@ final class Routes
                 if ($before === null) {
                     return self::coded('A test went out a moment ago. Wait a minute and try again.', 'test_soon', 429);
                 }
+                // Tests belong to no site, so the install's own hour counts them.
+                $giveBack = fn () => $this->store()->swapSetting($tested, (string) $asked, $before !== '' ? $before : '0');
+                if (!$this->takeMail('test', $asked)) {
+                    $giveBack();
+                    return self::mailHourly();
+                }
                 $t = Messages::translator(self::text($body, 'lang', 'en'))['t'];
                 $name = $settings['source'] === 'app' ? $settings['via'] : '';
                 foreach ($settings['source'] === 'app' ? [] : Transports::SERVICES as $s) {
@@ -1491,7 +1555,8 @@ final class Routes
                     ]);
                 } catch (\Throwable $error) {
                     // Only a test that went out counts, so one that failed can be tried again as soon as the setting is fixed.
-                    $this->store()->swapSetting($tested, (string) $asked, $before !== '' ? $before : '0');
+                    $giveBack();
+                    $this->releaseMail('test', $asked);
                     throw $error;
                 }
                 return self::json(['ok' => true]);
@@ -1563,17 +1628,25 @@ final class Routes
             }
             $send = ($match[2] ?? '') !== '';
             if ($send && $request->method === 'POST') {
-                // A sample at most once a minute per report, so the send button cannot be used to flood an inbox. A hub
-                // sends one every ten minutes for the whole site, so adding reports again does not start a new count.
-                // PHP forgets memory between requests, so when each went out is kept in the install's settings.
+                // A sample at most once a minute per site, so the send button cannot be used to flood an inbox, and adding
+                // reports again, or deleting one and adding it back, does not start a new count. A hub sends one every ten
+                // minutes for the whole site. PHP forgets memory between requests, so when each went out is kept in the
+                // install's settings.
                 $viaHub = isset($this->managed[$request]);
-                $key = 'sample-sent:' . ($viaHub ? "site:{$site['id']}" : $report['id']);
+                $key = 'sample-sent:' . ($viaHub ? "site:{$site['id']}" : "sample:{$site['id']}");
                 $wait = $viaHub ? 600_000 : 60_000;
+                $at = $this->rl->now();
                 // The wait is taken in one step, so of samples asked for at once only one goes out.
-                if ($this->store()->claimSetting($key, $this->rl->now(), $wait) === null) {
+                $before = $this->store()->claimSetting($key, $at, $wait);
+                if ($before === null) {
                     return $viaHub
                         ? self::coded('A connected hub can send one sample every ten minutes. Wait a few minutes and try again.', 'sample_soon_hub', 429)
                         : self::coded('A sample went out a moment ago. Wait a minute and try again.', 'sample_soon', 429);
+                }
+                if (!$this->takeMail("site:{$site['id']}", $at)) {
+                    // The minute was never used, so it goes back.
+                    $this->store()->swapSetting($key, (string) $at, $before !== '' ? $before : '0');
+                    return self::mailHourly();
                 }
                 $this->rl->deliverReport($report, $site);
                 return self::json(['ok' => true]);

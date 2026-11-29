@@ -65,7 +65,8 @@ class RunlightServer:
         self.runlight = rl = Runlight(runlight)
 
         # Accounts, shared with apps that turn them on. The first one is made with the code the server prints at
-        # start, and emails link to its public address, or else the first name the owner or an admin signed in from.
+        # start, and emails link to its public address, or else the first name the owner or an admin of every site
+        # signed in from.
         web_options: dict[str, Any] = {
             "runlight": rl,
             "secret": options["secret"],
@@ -129,7 +130,8 @@ class RunlightServer:
                 if self._guessable:
                     self._guesses.fail(where, self._now())
         access = self.web.access(request)
-        if access is True:
+        # An admin kept to one site has full access to it, but must not choose the address every email links to.
+        if access is True and (self.web.signed_in(request) or {}).get("site") is None:
             self._learn_host(request)
         return access
 
@@ -156,8 +158,9 @@ class RunlightServer:
         return list(self._own_hosts)
 
     def _learn_host(self, request: Request) -> None:
-        """Only the owner and admins teach the server its names, since anyone else could fill the list with made-up
-        ones, and only real domain names. Names that are already link domains are left out."""
+        """Only the owner and admins teach the server its names, and only one who can see every site, since anyone
+        else could fill the list with made-up ones, and without RUNLIGHT_URL the first name is where invitations and
+        sign-in links point. Only real domain names. Names that are already link domains are left out."""
         from ..routes import DOMAIN_NAME
 
         host = self._host_of(request)

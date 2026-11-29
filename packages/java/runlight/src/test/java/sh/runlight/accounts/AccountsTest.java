@@ -23,6 +23,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import sh.runlight.CodedError;
 import sh.runlight.Json;
+import sh.runlight.Routes;
+import sh.runlight.Runlight;
+import sh.runlight.http.Headers;
+import sh.runlight.http.Request;
+import sh.runlight.http.SearchParams;
 import sh.runlight.store.Databases;
 import sh.runlight.store.SqlStore;
 
@@ -194,6 +199,98 @@ class AccountsTest {
         List.of(),
         accounts.invites(NOW + Accounts.INVITE_MS),
         "expired invites are cleared on the way");
+  }
+
+  @ParameterizedTest
+  @MethodSource("kinds")
+  void twoSetupsSentAtOnceWithTheCodeMakeOneOwner(String kind) throws Exception {
+    SqlStore store = Databases.fresh(kind);
+    Runlight rl = new Runlight(new Runlight.Options().store(store).secret(SECRET));
+    Routes routes = rl.routes(new Routes.Options().token("app-token").accounts(true));
+    List<java.util.concurrent.Callable<String>> setups = new ArrayList<>();
+    for (String email : List.of("first@example.com", "second@example.com", "third@example.com")) {
+      setups.add(
+          () -> {
+            SearchParams form = new SearchParams();
+            form.append("code", "app-token");
+            form.append("email", email);
+            form.append("password", "a long password");
+            form.append("again", "a long password");
+            return routes
+                .handle(
+                    new Request(
+                        "https://example.com/runlight/setup",
+                        "POST",
+                        Headers.of("content-type", "application/x-www-form-urlencoded"),
+                        form.toString()))
+                .headers()
+                .get("location");
+          });
+    }
+    ExecutorService pool = Executors.newFixedThreadPool(setups.size());
+    List<String> locations = new ArrayList<>();
+    try {
+      CountDownLatch go = new CountDownLatch(1);
+      List<Future<String>> answers = new ArrayList<>();
+      for (java.util.concurrent.Callable<String> setup : setups) {
+        answers.add(
+            pool.submit(
+                () -> {
+                  go.await();
+                  return setup.call();
+                }));
+      }
+      go.countDown();
+      for (Future<String> answer : answers) {
+        locations.add(answer.get());
+      }
+    } finally {
+      pool.shutdown();
+    }
+    Collections.sort(locations);
+    assertEquals(
+        List.of("/runlight/", "/runlight/login", "/runlight/login"),
+        locations,
+        "one signs in, the others are sent to sign in");
+    assertEquals(List.of("owner"), column(new Accounts(store, SECRET).list(), "role"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("kinds")
+  void aSignInLinkOpenedTwiceAtOnceEvenThroughTwoProcessesLetsOneIn(String kind) throws Exception {
+    SqlStore store = store(kind);
+    // Two Accounts on one store, as two processes would be.
+    Accounts one = new Accounts(store, "a server secret long enough");
+    Accounts two = new Accounts(store, "a server secret long enough");
+    Map<String, Object> user = one.setPassword("owner@example.com", "a long password", NOW);
+    String first = one.linkFor(user, NOW);
+    assertEquals(
+        1,
+        accepted(
+            List.of(
+                () -> one.fromLink(first, NOW) != null, () -> two.fromLink(first, NOW) != null)),
+        "the first link, with nothing used before it");
+    String later = one.linkFor(user, NOW + 1000);
+    assertEquals(
+        1,
+        accepted(
+            List.of(
+                () -> one.fromLink(later, NOW) != null,
+                () -> two.fromLink(later, NOW) != null,
+                () -> one.fromLink(later, NOW) != null)),
+        "a later link, once one was used");
+    assertNull(two.fromLink(first, NOW), "and the earlier one stays used");
+  }
+
+  @Test
+  void setUpMakesTheOwnerOnlyWhenThereIsNoAccount() {
+    Accounts accounts = new Accounts(store("sqlite"), SECRET);
+    Map<String, Object> owner = accounts.setUp("first@example.com", "a long password", NOW);
+    assertEquals("owner", owner.get("role"));
+    assertNull(accounts.setUp("second@example.com", "a long password", NOW));
+    assertNull(accounts.setUp("first@example.com", "another long password", NOW));
+    assertEquals(1, accounts.count());
+    assertEquals(owner.get("hash"), accounts.byId((String) owner.get("id")).get("hash"));
   }
 
   @ParameterizedTest

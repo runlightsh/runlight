@@ -211,6 +211,34 @@ func envValue(name string) (string, bool) {
 	return v, v != ""
 }
 
+// shortestSecret is the shortest a secret or token can be without being worth guessing.
+const shortestSecret = 32
+
+var (
+	warnedMu    sync.Mutex
+	warnedShort = map[string]bool{}
+)
+
+// warnIfShort says once a process, for each of the secret and the token, when one is short enough to guess.
+// Runlight still runs, since refusing would stop an install that ran before this was checked.
+func warnIfShort(logf func(format string, args ...any), name, value string) {
+	if value == "" || js.Length16(value) >= shortestSecret {
+		return
+	}
+	warnedMu.Lock()
+	said := warnedShort[name]
+	warnedShort[name] = true
+	warnedMu.Unlock()
+	if said {
+		return
+	}
+	does := "Anyone who guesses it has the whole API"
+	if name == "secret" {
+		does = "It signs every session and encrypts the saved mail and assistant keys"
+	}
+	logf("Runlight: the %s is only %d characters long. %s. Use %d or more random characters, such as the output of: openssl rand -hex 32", name, js.Length16(value), does, shortestSecret)
+}
+
 // SettingsError is a setting refused, such as a site's domain or the
 // assistant's service, as a code the dashboard says in its own words.
 type SettingsError struct{ CodedError }
@@ -466,6 +494,7 @@ func New(options Options) (*Runlight, error) {
 	} else if v, ok := envValue("RUNLIGHT_TOKEN"); ok {
 		r.Secret, r.HasSecret = v, true
 	}
+	warnIfShort(r.logf, "secret", r.Secret)
 	return r, nil
 }
 

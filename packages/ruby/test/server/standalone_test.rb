@@ -188,6 +188,24 @@ class ServerStandaloneTest < Minitest::Test
     assert_equal 400, again.handle(req("/api/link-domains?site=blog.example.com", "POST", headers, json({ "domain" => "stats.example.com" }), host: "decoy.example.org")).status
   end
 
+  def test_an_admin_kept_to_one_site_teaches_the_server_no_name_so_invitations_and_sign_in_links_never_point_at_one_they_chose
+    token = "t" * 40
+    server = make({ "token" => token })
+    names = -> { Json.decode(server.runlight.store.setting("server-hosts") || "[]") }
+    # The site, added with the token, which teaches nothing either.
+    server.handle(req("/api/sites", "POST", { "authorization" => "Bearer #{token}", "content-type" => "application/json" }, json({ "name" => "Blog", "hostnames" => "blog.example.com" })))
+    server.accounts.set_password("owner@example.com", "a long password", @now)
+    # An admin kept to one site cannot be made today, but one left from an older version, or written by hand, has full access to it.
+    kept = server.accounts.set_password("kept@example.com", "another long one", @now)
+    server.runlight.store.db.run("UPDATE rl_users SET site = ? WHERE id = ?", ["blog.example.com", kept["id"]])
+    user = server.accounts.by_id(kept["id"])
+    assert_equal ["admin", "blog.example.com"], user.values_at("role", "site")
+    cookie = "runlight_session=#{Runlight::Js.encode_uri_component(server.accounts.session_for(user, @now))}"
+    assert_equal 200, server.handle(req("/api/sites", "GET", { "cookie" => cookie }, host: "attacker.example.org")).status, "they still read their site"
+    server.handle(req("/api/sites", "GET", { "cookie" => cookie, "x-forwarded-host" => "attacker.example.org" }))
+    assert_equal [], names.call
+  end
+
   def test_check_runs_the_scheduled_work
     assert_equal({ "ok" => true, "reports" => { "sent" => 0, "failed" => 0 } }, make.check)
   end

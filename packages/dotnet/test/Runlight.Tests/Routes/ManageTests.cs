@@ -91,6 +91,25 @@ public sealed class ManageTests : RoutesTestCase
     }
 
     [Fact]
+    public async Task A_hub_or_anyone_kept_to_one_site_adds_no_link_domain_under_another_sites_name()
+    {
+        var (_, call, make) = await AppAsync();
+        string manage = await make("manage", "blog");
+        var under = await call("POST", "/api/link-domains?site=blog", manage, new JsObject { ["domain"] = "t.shop.example.com" });
+        Assert.Equal(403, under.Status);
+        Assert.Equal(
+            "{\"error\":\"t.shop.example.com is under shop.example.com, which belongs to another site. Only someone with access to that site can add it.\",\"code\":\"domain_other_site\",\"params\":{\"domain\":\"t.shop.example.com\",\"host\":\"shop.example.com\"}}",
+            Json.Stringify(under.Body));
+        // However deep, and written however.
+        Assert.Equal("domain_other_site", ((JsObject)(await call("POST", "/api/link-domains?site=blog", manage, new JsObject { ["domain"] = "https://www.go.links.shop.example.com/" })).Body!).Str("code"));
+        // Its own site's names are its to use, and a name that only ends the same way is another name.
+        Assert.Equal(201, (await call("POST", "/api/link-domains?site=blog", manage, new JsObject { ["domain"] = "go.blog.example.com" })).Status);
+        Assert.Equal(201, (await call("POST", "/api/link-domains?site=blog", manage, new JsObject { ["domain"] = "myshop.example.com" })).Status);
+        // Someone who can reach every site may, as the owner who runs both.
+        Assert.Equal(201, (await call("POST", "/api/link-domains?site=blog", "owner", new JsObject { ["domain"] = "t.shop.example.com" })).Status);
+    }
+
+    [Fact]
     public async Task Link_domains_stay_off_the_configured_address_and_the_names_people_signed_in_from()
     {
         var sent = new MailCatcher();

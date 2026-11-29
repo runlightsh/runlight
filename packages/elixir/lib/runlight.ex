@@ -171,6 +171,33 @@ defmodule Runlight do
     end
   end
 
+  # The shortest a secret or token can be without being worth guessing.
+  @shortest_secret 32
+
+  @doc false
+  # Says once, for each of the secret and the token, when one is short enough to guess. Runlight still runs, since
+  # refusing would stop an install that ran before this was checked.
+  @spec warn_if_short(:secret | :token, term()) :: :ok
+  def warn_if_short(name, value) do
+    key = {__MODULE__, :warned_short, name}
+
+    if is_binary(value) and value != "" and JS.len16(value) < @shortest_secret and
+         not :persistent_term.get(key, false) do
+      :persistent_term.put(key, true)
+
+      does =
+        if name == :secret,
+          do: "It signs every session and encrypts the saved mail and assistant keys",
+          else: "Anyone who guesses it has the whole API"
+
+      Logger.warning(
+        "Runlight: the #{name} is only #{JS.len16(value)} characters long. #{does}. Use #{@shortest_secret} or more random characters, such as the output of: openssl rand -hex 32"
+      )
+    end
+
+    :ok
+  end
+
   ## Making an instance
 
   @doc """
@@ -224,6 +251,9 @@ defmodule Runlight do
     {mail, app_mailer} = mail_option(Keyword.get(opts, :mail))
     mail_services = mail_services_option(Keyword.get(opts, :mail_services))
 
+    secret = Keyword.get(opts, :secret) || env("RUNLIGHT_SECRET") || env("RUNLIGHT_TOKEN")
+    warn_if_short(:secret, secret)
+
     %__MODULE__{
       name: Keyword.get(opts, :name, __MODULE__),
       store: store,
@@ -242,7 +272,7 @@ defmodule Runlight do
       app_mailer: app_mailer,
       # The mail services Settings offers and saves: every one, unless `:mail_services` names fewer.
       mail_services: mail_services,
-      secret: Keyword.get(opts, :secret) || env("RUNLIGHT_SECRET") || env("RUNLIGHT_TOKEN"),
+      secret: secret,
       fetcher: Keyword.get(opts, :fetcher) || (&Runlight.Fetch.httpc/2),
       local_installs: Keyword.get(opts, :local_installs, false) == true,
       update_agent_ranges: Keyword.get(opts, :update_agent_ranges, false) == true,
