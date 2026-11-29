@@ -96,7 +96,8 @@ jobs:
         run: ./mvnw -B -P release -Dgpg.skip verify
       # Every module is published, each as its flattened POM, its jar, and
       # its sources and javadoc jars, with the checksums Central asks for.
-      # The parent is not: the flattened POMs stand alone.
+      # The parent is not: the flattened POMs stand alone. The flatten plugin
+      # writes each one into the module's target folder (since 1.10.0).
       - name: Lay out the bundle
         working-directory: packages/java
         run: |
@@ -110,7 +111,7 @@ jobs:
           for artifact in $published; do
             dir="$bundle/sh/runlight/$artifact/$version"
             mkdir -p "$dir"
-            cp "$artifact/.flattened-pom.xml" "$dir/$artifact-$version.pom"
+            cp "$artifact/target/.flattened-pom.xml" "$dir/$artifact-$version.pom"
             for suffix in "" -sources -javadoc; do cp "$artifact/target/$artifact-$version$suffix.jar" "$dir/"; done
           done
           cd "$bundle"

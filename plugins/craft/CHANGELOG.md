@@ -1,5 +1,10 @@
 # Release Notes for Runlight
 
+## Unreleased
+
+### Changed
+- Updated the Runlight library to 0.6.1, a maintenance release for the Java library. Nothing changes in how the Craft plugin works.
+
 ## 0.6.0 - 2026-11-28
 
 ### Added

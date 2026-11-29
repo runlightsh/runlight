@@ -2,6 +2,12 @@
 
 Every notable change to Runlight is listed here, newest first. The library, the standalone server, the package for every other language, and the WordPress, Drupal, and Craft plugins share one version, so each release is one section here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org). The WordPress plugin keeps its changelog in its readme, and the Craft plugin keeps one of its own for the Craft Plugin Store.
 
+## Unreleased
+
+### Fixed
+
+- Java: 0.6.0 did not reach Maven Central, since the release build looked for each module's flattened POM where the flatten plugin, since its 1.10.0, no longer writes it. 0.6.1 is published there, and changes nothing else.
+
 ## 0.6.0 - 2026-11-28
 
 ### Added
