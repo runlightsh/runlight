@@ -1,5 +1,12 @@
 # Release Notes for Runlight
 
+## Unreleased
+
+### Security
+- The AI Assistant drafts an email report only to an address you typed in the chat. Page titles, referrers, and event properties are written by your visitors and reach the assistant as data, so an address that came from them is never used.
+- Test emails and report samples can no longer be used to send mail without end. A site sends at most 20 of them in an hour, and a sample waits a minute for the whole site, not for each report.
+- Revenue from an event property counts only amounts from 0 up to a billion, so a visitor cannot send a negative or huge amount to change a goal's revenue. This covers amounts stored before too.
+
 ## 0.6.1 - 2026-11-28
 
 ### Changed
