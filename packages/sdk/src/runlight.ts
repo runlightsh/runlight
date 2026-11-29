@@ -196,6 +196,21 @@ export const envValue = (name: string): string | undefined => {
   return value?.trim() ? value.trim() : undefined;
 };
 
+/** The shortest a secret or token can be without being worth guessing. */
+export const SHORTEST_SECRET = 32;
+const warnedShort = new Set<string>();
+
+/**
+ * Says once, for each of the secret and the token, when one is short enough to guess. Runlight still runs, since
+ * refusing would stop an install that ran before this was checked.
+ */
+export function warnIfShort(name: "secret" | "token", value: string | null | undefined): void {
+  if (!value || value.length >= SHORTEST_SECRET || warnedShort.has(name)) return;
+  warnedShort.add(name);
+  const does = name === "secret" ? "It signs every session and encrypts the saved mail and assistant keys" : "Anyone who guesses it has the whole API";
+  console.warn(`Runlight: the ${name} is only ${value.length} characters long. ${does}. Use ${SHORTEST_SECRET} or more random characters, such as the output of: openssl rand -hex 32`);
+}
+
 /** A setting refused, such as a site's domain or the assistant's service, as a code the dashboard says in its own words. */
 /** Whether a request carries Do Not Track or Global Privacy Control, the browser's ask not to be tracked. */
 export function asksNotToTrack(request: Request): boolean {
@@ -380,6 +395,7 @@ export class Runlight {
     this.mailServices = offered ? SERVICES.filter((s) => offered.includes(s.id)) : SERVICES;
     this.localInstalls = options.localInstalls ?? false;
     this.secret = options.secret ?? envValue("RUNLIGHT_SECRET") ?? envValue("RUNLIGHT_TOKEN") ?? null;
+    warnIfShort("secret", this.secret);
   }
 
   /**

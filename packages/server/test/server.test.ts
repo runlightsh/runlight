@@ -513,6 +513,24 @@ test("no new link takes a slug that is one of the server's own pages, which a li
   assert.deepEqual([refused.status, ((await refused.json()) as { code: string }).code], [400, "link_reserved"]);
 });
 
+test("an admin kept to one site teaches the server no name, so invitations and sign-in links never point at one they chose", async () => {
+  const token = "t".repeat(40);
+  const { server, handle } = make(token);
+  const names = async () => JSON.parse((await server.runlight.store.setting("server-hosts")) ?? "[]") as string[];
+  // The site, added with the token, which teaches nothing either.
+  await handle(req("/api/sites", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ name: "Blog", hostnames: "blog.example.com" }) }));
+  await server.accounts.setPassword("owner@example.com", "a long password", Date.now());
+  // An admin kept to one site cannot be made today, but one left from an older version, or written by hand, has full access to it.
+  const kept = await server.accounts.setPassword("kept@example.com", "another long one", Date.now());
+  await server.runlight.store.db.run(`UPDATE rl_users SET site = ? WHERE id = ?`, ["blog.example.com", kept.id]);
+  const user = (await server.accounts.byId(kept.id))!;
+  assert.deepEqual([user.role, user.site], ["admin", "blog.example.com"]);
+  const cookie = `runlight_session=${encodeURIComponent(await server.accounts.sessionFor(user, Date.now()))}`;
+  assert.equal((await handle(req("/api/sites", { host: "attacker.example.org", headers: { cookie } }))).status, 200, "they still read their site");
+  await handle(req("/api/sites", { headers: { cookie, "x-forwarded-host": "attacker.example.org" } }));
+  assert.deepEqual(await names(), []);
+});
+
 test("a forwarded host counts only from a proxy the library believes, never from a client straight off the internet", async () => {
   const { server, handle } = make();
   const owner = await server.accounts.setPassword("jon@example.com", "a long password", Date.now());

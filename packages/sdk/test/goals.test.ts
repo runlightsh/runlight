@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
-import { STORES, cleanup, setup as setupFor, type StoreKind } from "./helpers.js";
+import { STORES, cleanup, setup as setupFor, visitsDb, type StoreKind } from "./helpers.js";
 
 after(cleanup);
 
@@ -82,6 +82,33 @@ function suite(kind: StoreKind) {
     const script = await (await t.routes.GET(new Request("https://example.com/runlight/s.js"))).text();
     assert.match(script, /\[\["s",".buy","Buy button"\]\]/);
     assert.ok(!script.includes("__RUNLIGHT_RULES__"));
+  });
+
+  test("an amount sent with an event counts only from 0 up to a billion, whatever a visitor sends", async () => {
+    const t = setup();
+    // Any visitor can send any amount, a negative one or a huge one too, as a number or as text.
+    const amounts: unknown[] = [10, "2.50", 999999999, -3, "-5", "-0.5", 1e9, "1000000000", "1000000000.00", 1e12, "12345678901", "1e3", "+4", " 6"];
+    for (const [i, amount] of amounts.entries()) {
+      await t.send({ k: "pageview", u: "https://example.com/", i: `p${i}` }, { ip: `203.0.113.${i + 1}` });
+      await t.send({ k: "event", u: "https://example.com/", i: `p${i}`, n: "Purchase", p: { revenue: amount } }, { ip: `203.0.113.${i + 1}` });
+    }
+    // The tracker keeps every property as text; amounts kept as JSON numbers, as another writer could, follow the same rule.
+    const [row] = await visitsDb(t.rl.store).all(`SELECT * FROM rl_events WHERE kind = 'event' ORDER BY ts LIMIT 1`);
+    for (const amount of [4, -7, 2e9]) {
+      await t.rl.store.insertEvent({
+        site: String(row!.site), ts: Number(row!.ts) + 1, kind: "event", visitor: String(row!.visitor), session: String(row!.session), pageview: String(row!.pageview ?? ""),
+        path: "/", hostname: "example.com", title: "", name: "Purchase", props: { revenue: amount } as unknown as Record<string, string>, engagedMs: 0, scroll: null, link: "",
+      });
+    }
+    const made = await t.write("POST", "/api/goals", { name: "Purchase", kind: "event", match: "Purchase", valueMode: "prop", valueProp: "revenue", currency: "USD" });
+    const goal = ((await made.json()) as { goal: { id: string } }).goal.id;
+    const report = await t.get("/api/goals?period=today&compare=off");
+    assert.equal(report.goals[0].conversions, amounts.length + 3, "every purchase still counts as a conversion");
+    assert.equal(report.goals[0].revenue, 1000000015.5, "negatives, a billion or more, and anything not plain digits add nothing");
+    const detail = await t.get(`/api/goals/${goal}?period=today&compare=off`);
+    assert.equal(detail.totals.revenue, 1000000015.5);
+    assert.equal(detail.pages[0].revenue, 1000000015.5, "the breakdown sums the same way");
+    assert.equal(detail.series.reduce((a: number, p: { revenue: number }) => a + p.revenue, 0), 1000000015.5, "and so does the chart");
   });
 
   test("goal checks, and what a share can do with goals", async () => {

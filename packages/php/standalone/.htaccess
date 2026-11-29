@@ -7,6 +7,16 @@ DirectoryIndex index.php
     <FilesMatch "^(config\.php|composer\.(json|lock))$">
         Require all denied
     </FilesMatch>
+    # Dotfiles too, such as .env. A dot folder such as .git needs the rules below.
+    <FilesMatch "^\.">
+        Require all denied
+    </FilesMatch>
+</IfModule>
+<IfModule !mod_rewrite.c>
+    <IfModule mod_alias.c>
+        # Files and folders whose names start with a dot, such as .git, apart from .well-known.
+        RedirectMatch 403 /\.(?!well-known(/|$))
+    </IfModule>
 </IfModule>
 
 <IfModule mod_rewrite.c>
@@ -18,6 +28,8 @@ DirectoryIndex index.php
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
     # When this folder is also the project folder, its code, settings, and data stay private.
     RewriteRule ^(vendor|runlight-data|config\.php|composer\.(json|lock))(/|$) - [F,L]
+    # And files and folders whose names start with a dot, such as .git and .env, apart from .well-known.
+    RewriteRule (^|/)\.(?!well-known(/|$)) - [F,L]
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ index.php [L]
 </IfModule>

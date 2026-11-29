@@ -91,6 +91,35 @@ test("two-factor secrets sealed by the server open here, and the other way round
 });
 
 for (const kind of STORES) {
+  test(`${kind}: two setups sent at once with the code make one owner`, async () => {
+    const rl = runlight({ store: freshStore(kind), secret: "k".repeat(64) });
+    const { handler } = rl.routes({ token: "app-token", accounts: true });
+    const setup = (email: string) => handler(req("/runlight/setup", form({ code: "app-token", email, password: "a long password", again: "a long password" })));
+    const answers = await Promise.all([setup("first@example.com"), setup("second@example.com"), setup("third@example.com")]);
+    assert.deepEqual(answers.map((a) => a.headers.get("location")).sort(), ["/runlight/", "/runlight/login", "/runlight/login"], "one signs in, the others are sent to sign in");
+    const { Accounts } = await import("../src/accounts/auth.js");
+    const users = await new Accounts(rl.store, "k".repeat(64)).list();
+    assert.deepEqual(users.map((u) => u.role), ["owner"]);
+  });
+
+  test(`${kind}: a sign-in link opened twice at once, even through two processes, lets one in`, async () => {
+    const store = freshStore(kind);
+    await store.migrate();
+    const { Accounts } = await import("../src/accounts/auth.js");
+    const now = Date.UTC(2026, 9, 14, 12);
+    // Two Accounts on one store, as two processes would be: they do not wait for each other's turns.
+    const one = new Accounts(store, "a server secret long enough");
+    const two = new Accounts(store, "a server secret long enough");
+    const user = await one.setPassword("owner@example.com", "a long password", now);
+    const first = await one.linkFor(user, now);
+    const both = await Promise.all([one.fromLink(first, now), two.fromLink(first, now)]);
+    assert.equal(both.filter(Boolean).length, 1, "the first link, with nothing used before it");
+    const later = await one.linkFor(user, now + 1000);
+    const again = await Promise.all([one.fromLink(later, now), two.fromLink(later, now), one.fromLink(later, now)]);
+    assert.equal(again.filter(Boolean).length, 1, "a later link, once one was used");
+    assert.equal(await two.fromLink(first, now), null, "and the earlier one stays used");
+  });
+
   test(`${kind}: reopening accounts preserves scoped invitations and existing columns`, async () => {
     const store = freshStore(kind);
     const { Accounts } = await import("../src/accounts/auth.js");

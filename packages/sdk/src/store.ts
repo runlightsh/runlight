@@ -396,6 +396,8 @@ const BUCKETS_PER_QUERY = 30;
 const VALUES_PER_QUERY = 50;
 /** The most values one statement binds: D1's 100, less a little. */
 const MAX_PARAMS = 96;
+/** A goal's amount stays under this, a fixed one as it is saved and one sent with an event as it is summed. */
+const MAX_AMOUNT = 1_000_000_000;
 /** The built days inside a range, as a subquery taking (site, from, to). */
 const BUILT_DAYS = "SELECT day FROM rl_rollup_days WHERE site = ? AND start_at >= ? AND end_at <= ?";
 
@@ -2315,43 +2317,51 @@ export class SqlStore {
     return { sql: `e.kind = 'event' AND e.name = ?`, params: [goal.kind === "click" ? goal.name : goal.match] };
   }
 
-  /** A numeric event property for one row, as SQL (0 when it is not a number). Property names are checked before they get here. */
+  /**
+   * A goal's amount from an event property for one row, as SQL: a number from 0 up to, but not including, a billion,
+   * and 0 for anything else. Any visitor can send any amount, so a negative one, or one past what a fixed amount may
+   * be, is left out of the sum at read time, which covers what was stored before too. Property names are checked
+   * before they get here.
+   */
   private propValue(prop: string): { sql: string; params: unknown[] } {
     if (this.db.dialect === "postgres") {
+      // Digits with one optional decimal point: no sign, so nothing below 0. The cast waits for the pattern,
+      // since Postgres may read the two sides of an AND in either order.
+      const value = `(${readableProps("postgres")} ->> ?)`;
       return {
-        sql: `(CASE WHEN (${readableProps("postgres")} ->> ?) ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (${readableProps("postgres")} ->> ?)::numeric ELSE 0 END)`,
-        params: [prop, prop],
+        sql: `(CASE WHEN ${value} ~ '^[0-9]+(\\.[0-9]+)?$' THEN (CASE WHEN ${value}::numeric < ${MAX_AMOUNT} THEN ${value}::numeric ELSE 0 END) ELSE 0 END)`,
+        params: [prop, prop, prop],
       };
     }
     if (this.db.dialect === "clickhouse") {
-      // As Postgres's pattern: a JSON number, or text of digits with an optional sign and one decimal point.
+      // As Postgres: a JSON number in range, or text of digits with one optional decimal point.
       return {
-        sql: `multiIf(JSONType(e.props, ?) IN ('Int64', 'UInt64', 'Double'), JSONExtractFloat(e.props, ?),
-          JSONType(e.props, ?) = 'String' AND match(JSONExtractString(e.props, ?), '^-?[0-9]+([.][0-9]+)?$'), toFloat64OrZero(JSONExtractString(e.props, ?)), 0)`,
-        params: new Array(5).fill(prop),
+        sql: `multiIf(JSONType(e.props, ?) IN ('Int64', 'UInt64', 'Double') AND JSONExtractFloat(e.props, ?) >= 0 AND JSONExtractFloat(e.props, ?) < ${MAX_AMOUNT}, JSONExtractFloat(e.props, ?),
+          JSONType(e.props, ?) = 'String' AND match(JSONExtractString(e.props, ?), '^[0-9]+([.][0-9]+)?$') AND toFloat64OrZero(JSONExtractString(e.props, ?)) < ${MAX_AMOUNT}, toFloat64OrZero(JSONExtractString(e.props, ?)), 0)`,
+        params: new Array(8).fill(prop),
       };
     }
     const path = `$."${prop}"`;
     if (this.db.dialect === "mysql") {
-      // As SQLite: a JSON number as it is, or text of digits with an optional sign and one decimal point.
+      // As SQLite: a JSON number in range, or text of digits with one optional decimal point.
       const value = `JSON_EXTRACT(${readableProps("mysql")}, ?)`;
       return {
         sql: `(CASE
-          WHEN JSON_TYPE(${value}) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') THEN CAST(${value} AS DOUBLE)
-          WHEN JSON_TYPE(${value}) = 'STRING' AND JSON_UNQUOTE(${value}) REGEXP '^-?[0-9]+([.][0-9]+)?$' THEN CAST(JSON_UNQUOTE(${value}) AS DOUBLE)
+          WHEN JSON_TYPE(${value}) IN ('INTEGER', 'UNSIGNED INTEGER', 'DOUBLE', 'DECIMAL') AND CAST(${value} AS DOUBLE) >= 0 AND CAST(${value} AS DOUBLE) < ${MAX_AMOUNT} THEN CAST(${value} AS DOUBLE)
+          WHEN JSON_TYPE(${value}) = 'STRING' AND JSON_UNQUOTE(${value}) REGEXP '^[0-9]+([.][0-9]+)?$' AND CAST(JSON_UNQUOTE(${value}) AS DOUBLE) < ${MAX_AMOUNT} THEN CAST(JSON_UNQUOTE(${value}) AS DOUBLE)
           ELSE 0 END)`,
-        params: new Array(5).fill(path),
+        params: new Array(8).fill(path),
       };
     }
-    // As Postgres's pattern: a JSON number, or text of digits with an optional sign and one decimal point.
+    // As Postgres: a JSON number in range, or text of digits with one optional decimal point. D1 takes at most
+    // 100 parameters a query, so each is spent with care.
     const text = `CAST(json_extract(e.props, ?) AS TEXT)`;
     return {
       sql: `(CASE
-        WHEN json_type(e.props, ?) IN ('integer', 'real') THEN json_extract(e.props, ?)
-        WHEN json_type(e.props, ?) = 'text' AND ${text} GLOB '[0-9]*' AND ${text} NOT GLOB '*[^0-9.]*' AND ${text} NOT GLOB '*.*.*' AND ${text} NOT GLOB '*.' THEN CAST(${text} AS REAL)
-        WHEN json_type(e.props, ?) = 'text' AND ${text} GLOB '-[0-9]*' AND substr(${text}, 2) NOT GLOB '*[^0-9.]*' AND ${text} NOT GLOB '*.*.*' AND ${text} NOT GLOB '*.' THEN CAST(${text} AS REAL)
+        WHEN json_type(e.props, ?) IN ('integer', 'real') AND json_extract(e.props, ?) >= 0 AND json_extract(e.props, ?) < ${MAX_AMOUNT} THEN json_extract(e.props, ?)
+        WHEN json_type(e.props, ?) = 'text' AND ${text} GLOB '[0-9]*' AND ${text} NOT GLOB '*[^0-9.]*' AND ${text} NOT GLOB '*.*.*' AND ${text} NOT GLOB '*.' AND CAST(${text} AS REAL) < ${MAX_AMOUNT} THEN CAST(${text} AS REAL)
         ELSE 0 END)`,
-      params: new Array(14).fill(path),
+      params: new Array(11).fill(path),
     };
   }
 

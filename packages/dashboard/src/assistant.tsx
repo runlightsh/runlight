@@ -1,4 +1,4 @@
-import { actionDraft, chatKey, keptChat, type ChatAction } from "./assistant-action.js";
+import { actionDraft, chatKey, keptChat, typedEmails, type ChatAction } from "./assistant-action.js";
 import { ActionCard } from "./assistant-action-card.js";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -142,8 +142,9 @@ export function AssistantDrawer({ site, view, who, owner, canWrite, canInvite, o
       .ask(site.id, next.filter((m) => !m.error).map(({ role, content, action }) => ({ role, content: content + (action ? `\nDraft: ${JSON.stringify(action.draft)}. Status: ${action.status}.` : "") })), describeView(view), currentLocale())
       .then((r) => {
         if (asked !== chat.current) return;
-        const draft = actionDraft(r.action);
-        setMessages([...next, { role: "assistant", content: draft ? t("assistant.action.ready") : r.action ? t("assistant.action.incomplete") : r.reply || t("assistant.empty"), checked: r.tools.length, ...(draft ? { action: { draft, status: "pending" as const } } : {}) }]);
+        const draft = actionDraft(r.action, typedEmails(next));
+        const content = draft ? t("assistant.action.ready") : r.notice === "email_not_typed" ? t("assistant.action.emailNotTyped") : r.action ? t("assistant.action.incomplete") : r.reply || t("assistant.empty");
+        setMessages([...next, { role: "assistant", content, checked: r.tools.length, ...(draft ? { action: { draft, status: "pending" as const } } : {}) }]);
       })
       .catch((err: Error) => asked === chat.current && setMessages([...next, { role: "assistant", content: err.message, error: true }]))
       .finally(() => asked === chat.current && setBusy(false));

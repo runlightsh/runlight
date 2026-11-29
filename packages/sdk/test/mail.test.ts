@@ -421,3 +421,74 @@ test("the app's mailer needs a from address, and without one the answer has no a
   assert.equal(answer.source, null);
   assert.ok(!("app" in answer), "an install without an app mailer answers as before");
 });
+
+test("tests asked for at once send one, samples wait a minute per site, and a site sends at most 20 in an hour", async () => {
+  let now = Date.UTC(2026, 9, 7, 12);
+  const sent: MailMessage[] = [];
+  let fail = "";
+  const rl = runlight({
+    store: sqlite({ path: ":memory:" }),
+    sites: [{ id: "blog", hostnames: ["blog.example.com"] }, { id: "shop", hostnames: ["shop.example.com"] }],
+    now: () => now,
+    mail: {
+      from: "site@example.com",
+      via: "WordPress",
+      send: async (m) => {
+        // Slow, as a real service is, so requests sent together are all waiting at once.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        if (fail) throw new Error(fail);
+        sent.push(m);
+      },
+    },
+  });
+  const { handler } = rl.routes({ token: "t".repeat(32), origin: "https://stats.example.com" });
+  const call = async (method: string, path: string, body?: unknown) => {
+    const answer = await handler(new Request(`https://stats.example.com/runlight${path}`, { method, headers: { authorization: `Bearer ${"t".repeat(32)}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }));
+    return { status: answer.status, body: (await answer.json()) as any };
+  };
+
+  // Five tests at once: the minute is taken before the first goes out, so one is sent.
+  const tests = await Promise.all(Array.from({ length: 5 }, () => call("POST", "/api/mail/test", { to: "jon@example.com" })));
+  assert.deepEqual(tests.map((t) => t.status).sort(), [200, 429, 429, 429, 429]);
+  assert.equal(sent.length, 1);
+  // A test that failed gives its minute back, so it can be tried again once the setting is fixed.
+  now += 60_000;
+  fail = "SMTP connect() failed";
+  assert.equal((await call("POST", "/api/mail/test", { to: "jon@example.com" })).status, 400);
+  fail = "";
+  assert.equal((await call("POST", "/api/mail/test", { to: "jon@example.com" })).status, 200);
+  assert.equal(sent.length, 2);
+
+  // Samples wait a minute for the whole site, so another report, or one deleted and added again, starts no new count.
+  const report = async (site: string, email: string) => (await call("POST", `/api/reports?site=${site}`, { email, frequency: "weekly" })).body.report.id as string;
+  const first = await report("blog", "a@example.com");
+  const second = await report("blog", "b@example.com");
+  assert.equal((await call("POST", `/api/reports/${first}/send?site=blog`)).status, 200);
+  const soon = await call("POST", `/api/reports/${second}/send?site=blog`);
+  assert.deepEqual([soon.status, soon.body.code], [429, "sample_soon"]);
+  assert.equal((await call("DELETE", `/api/reports/${first}?site=blog`)).status, 200);
+  const added = await report("blog", "a@example.com");
+  assert.equal((await call("POST", `/api/reports/${added}/send?site=blog`)).status, 429);
+  const shop = await report("shop", "c@example.com");
+  assert.equal((await call("POST", `/api/reports/${shop}/send?site=shop`)).status, 200, "another site has its own minute");
+
+  // A minute apart, a site's samples still stop at 20 an hour, and the install's tests at 20 too.
+  for (let i = 1; i < 20; i++) {
+    now += 60_000;
+    assert.equal((await call("POST", `/api/reports/${i % 2 ? second : added}/send?site=blog`)).status, 200, `sample ${i + 1}`);
+  }
+  now += 60_000;
+  const hourly = await call("POST", `/api/reports/${second}/send?site=blog`);
+  assert.deepEqual(hourly, { status: 429, body: { error: "20 test emails and samples went out in the last hour. Try again later.", code: "mail_hourly", params: { count: "20" } } });
+  assert.equal((await call("POST", `/api/reports/${shop}/send?site=shop`)).status, 200, "another site is not held up");
+  for (let i = 2; i < 20; i++) {
+    now += 60_000;
+    assert.equal((await call("POST", "/api/mail/test", { to: "jon@example.com" })).status, 200, `test ${i + 1}`);
+  }
+  now += 60_000;
+  assert.equal((await call("POST", "/api/mail/test", { to: "jon@example.com" })).body.code, "mail_hourly");
+  // An hour after the first ones, they can go again.
+  now += 60 * 60_000;
+  assert.equal((await call("POST", `/api/reports/${second}/send?site=blog`)).status, 200);
+  assert.equal((await call("POST", "/api/mail/test", { to: "jon@example.com" })).status, 200);
+});

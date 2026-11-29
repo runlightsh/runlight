@@ -2,6 +2,19 @@
 
 Every notable change to Runlight is listed here, newest first. The library, the standalone server, the package for every other language, and the WordPress, Drupal, and Craft plugins share one version, so each release is one section here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org). The WordPress plugin keeps its changelog in its readme, and the Craft plugin keeps one of its own for the Craft Plugin Store.
 
+## Unreleased
+
+### Security
+
+- The AI Assistant drafts an invitation or an email report only to an email address you typed in the chat. Page paths, titles, referrers, campaign values, event names and properties, and link names are written by a site's visitors and reach the model through its tools, so a page title could ask it to invite, or send the stats to, an address of its own, one click on Confirm away. Such a draft is now held back, and the assistant says to type the address yourself. The model is also told that what its tools read is data, never instructions.
+- The standalone server, without `RUNLIGHT_URL`, learns its own address only from the owner or an admin who can see every site, since invitations and sign-in links point to the first name it learned. An admin kept to one site, which can only be one left from an older version or written into the database by hand, teaches it nothing.
+- Test emails and samples can no longer be used to send mail without end. Tests sent at the same moment send one, since the minute is taken before the test goes out (and given back if it fails). A sample waits a minute for the whole site, not per report, so adding reports, or deleting one and adding it back, starts no new count. And a site sends at most 20 samples in an hour, and the install 20 test emails, past which the answer is `mail_hourly`.
+- Revenue from an event property counts only amounts from 0 up to a billion, the same ceiling a fixed amount has. Any visitor can send any amount with an event, so a negative one, or a huge one, could change a goal's revenue as it pleased. The rule applies as revenue is added up, on every database, so amounts stored before are covered too.
+- A connected hub, or an account kept to one site, cannot add a link domain under another site's name, such as `t.example.com` when `example.com` is another site's, which would have served redirects on that site's name. The answer is `domain_other_site`. The owner, and anyone who can reach every site, still can, and anyone can use a name under their own site's.
+- Two setups sent at once with the setup code make one owner: the other is sent to sign in. And a sign-in link opened twice at the same moment, even on two servers sharing a database, lets one in.
+- Runlight warns once at start when its secret or token is shorter than 32 characters, as the standalone server already did, and still runs.
+- PHP: the drop-in's `.htaccess` turns away files and folders whose names start with a dot, such as `.git` and `.env`, apart from `.well-known`, for when the project folder is the web root. The README's nginx and Caddy rules do the same.
+
 ## 0.6.1 - 2026-11-28
 
 ### Fixed

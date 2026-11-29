@@ -7,7 +7,7 @@ import { DASHBOARD_CSS, DASHBOARD_HASH, DASHBOARD_JS, LOCALES, LOCALES_HASH, WOR
 import { PICKER, PICK_RELAY, TRACKER, TRACKER_HASH } from "./generated/tracker.js";
 import { hmac, randomId, sha256 } from "./hash.js";
 import { DIMENSIONS, isDimension, isSessionDimension, MAX_FILTERS, parseFilter, type Filter, type Query } from "./query.js";
-import { EMAIL, LINK_DOMAIN_CHECK, RETENTION_MONTHS, envValue as env, type RequestContext, type Runlight } from "./runlight.js";
+import { EMAIL, LINK_DOMAIN_CHECK, RETENTION_MONTHS, envValue as env, warnIfShort, type RequestContext, type Runlight } from "./runlight.js";
 import { mcpResponse } from "./mcp.js";
 import { readablePath, recordedPath } from "./sources.js";
 import { decodePart } from "./path.js";
@@ -193,6 +193,9 @@ export function hostName(value: string): string {
 
 /** The longest email address and domain name there can be. Anything longer is refused before a pattern reads it. */
 const MAX_EMAIL = 320;
+/** The most test emails and samples a site sends in an hour, and test emails the install sends, whoever asks. */
+const MAIL_PER_HOUR = 20;
+const HOUR_MS = 3_600_000;
 const MAX_DOMAIN = 253;
 
 /** A domain name, such as go.example.com. */
@@ -469,6 +472,7 @@ const DASHBOARD_CSP =
 export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): Routes {
   const base = normaliseBase(options.basePath ?? "/runlight");
   const token = options.token === undefined ? env("RUNLIGHT_TOKEN") : options.token;
+  warnIfShort("token", token);
   const cronSecret = options.cronSecret ?? env("CRON_SECRET");
   const observeKey = options.observeKey ?? env("RUNLIGHT_OBSERVE_KEY");
   const origin = options.origin ? new URL(options.origin).origin : null;
@@ -514,8 +518,29 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
     (path === "/api/assistant/models" && method === "POST") ||
     (path === "/api/observe-key/new" && method === "POST") ||
     (/^\/api\/sites\/[^/]+$/.test(path) && method === "DELETE");
-  // When each report's last sample went out, and the last test email.
+  // When each site's last sample went out, and the last test email through each mail service.
   const sampleSent = new Map<string, number>();
+  // When each site's test emails and samples of the last hour went out, and the install's test emails, which belong to no site.
+  const mailSent = new Map<string, number[]>();
+  /**
+   * Takes one of the mails a site may send in an hour, or null when they are used up. A member can add a site's
+   * reports and send each a sample, so the minute between samples alone would still let them send without end.
+   */
+  const takeMail = (key: string): { release(): void } | null => {
+    const now = runlight.now();
+    const sent = (mailSent.get(key) ?? []).filter((at) => now - at < HOUR_MS);
+    mailSent.set(key, sent);
+    if (sent.length >= MAIL_PER_HOUR) return null;
+    sent.push(now);
+    return {
+      release() {
+        const list = mailSent.get(key);
+        const at = list?.indexOf(now) ?? -1;
+        if (at >= 0) list!.splice(at, 1);
+      },
+    };
+  };
+  const mailHourly = () => coded(`${MAIL_PER_HOUR} test emails and samples went out in the last hour. Try again later.`, "mail_hourly", 429, { count: String(MAIL_PER_HOUR) });
   // Each person's questions to the assistant in the last hour, and how many are being answered now.
   const asked = new Map<string, { at: number[]; open: number }>();
 
@@ -665,6 +690,17 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
     const own = [...(origin ? [new URL(origin).host] : []), ...here, ...((await options.ownHosts?.()) ?? [])].map(hostName);
     const taken = new Set([...own, ...runlight.sites.flatMap((s) => s.hostnames), ...runlight.sites.flatMap((s) => runlight.remote(s.id)?.hostnames ?? [])]);
     if (taken.has(domain)) return coded(`${domain} is where this dashboard or one of your sites lives. Use a separate domain or subdomain for short links, such as go.${domain}.`, "domain_in_use", 400, { domain });
+    // A name under another site's, such as t.a.com for a.com or www.a.com, would serve redirects on that site's
+    // name, so only someone who can reach every site adds one: a member of one site on a shared install, or a hub,
+    // cannot. Their own site's names are theirs to use, as go.example.com is for example.com.
+    if (await restricted(request)) {
+      const under = runlight.sites
+        .filter((s) => s.id !== site)
+        .flatMap((s) => [...s.hostnames, ...(runlight.remote(s.id)?.hostnames ?? [])])
+        .map(hostName)
+        .find((host) => domain.endsWith(`.${host}`));
+      if (under) return coded(`${domain} is under ${under}, which belongs to another site. Only someone with access to that site can add it.`, "domain_other_site", 403, { domain, host: under });
+    }
     const owner = (await runlight.store.linkDomains()).find((d) => d.domain === domain);
     if (owner && owner.site !== site) return coded(`${domain} already belongs to another site`, "domain_taken", 409, { domain });
     return domain;
@@ -1025,12 +1061,27 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
         // One test a minute through each mail service, as samples are held, so the button cannot flood an inbox
         // or use up a service's quota; one just set up can be tried at once.
         const tested = `test:${settings.source ?? ""}:${settings.service ?? ""}`;
-        if (runlight.now() - (sampleSent.get(tested) ?? 0) < 60_000) return coded("A test went out a moment ago. Wait a minute and try again.", "test_soon", 429);
+        const before = sampleSent.get(tested);
+        const at = runlight.now();
+        if (at - (before ?? 0) < 60_000) return coded("A test went out a moment ago. Wait a minute and try again.", "test_soon", 429);
+        // Tests belong to no site, so the install's own hour counts them.
+        const hour = takeMail("test");
+        if (!hour) return mailHourly();
+        // The minute is taken before the test goes out, so of tests asked for at once only one is sent.
+        sampleSent.set(tested, at);
         const { t } = translator(String(body.lang ?? "en"));
         const name = settings.source === "app" ? (settings.via ?? "") : (SERVICES.find((x) => x.id === settings.service)?.name ?? "");
-        await runlight.sendMail({ to, subject: t("email.test.subject"), text: t("email.test.body", { service: name }), html: `${emailLogo(`${origin ?? url.origin}${base}`)}<p style="font-family:sans-serif;font-size:15px">${escapeHtml(t("email.test.body", { service: name }))}</p>` });
-        // Counted once it went out, so a test that failed can be tried again as soon as the setting is fixed.
-        sampleSent.set(tested, runlight.now());
+        try {
+          await runlight.sendMail({ to, subject: t("email.test.subject"), text: t("email.test.body", { service: name }), html: `${emailLogo(`${origin ?? url.origin}${base}`)}<p style="font-family:sans-serif;font-size:15px">${escapeHtml(t("email.test.body", { service: name }))}</p>` });
+        } catch (error) {
+          // Given back when it failed, so a test can be tried again as soon as the setting is fixed.
+          if (sampleSent.get(tested) === at) {
+            if (before === undefined) sampleSent.delete(tested);
+            else sampleSent.set(tested, before);
+          }
+          hour.release();
+          throw error;
+        }
         return json({ ok: true });
       }
 
@@ -1079,9 +1130,10 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
       const report = match ? await runlight.store.reportBy("id", match[1]!) : null;
       if (!report || report.site !== site.id) return coded("Unknown report", "unknown_report", 404);
       if (match![2] && request.method === "POST") {
-        // A sample at most once a minute per report, so the send button cannot be used to flood an inbox. A hub
-        // sends one every ten minutes for the whole site, so adding reports again does not start a new count.
-        const key = managed.has(request) ? `site:${site.id}` : report.id;
+        // A sample at most once a minute per site, so the send button cannot be used to flood an inbox, and adding
+        // reports again, or deleting one and adding it back, does not start a new count. A hub sends one every ten
+        // minutes for the whole site.
+        const key = managed.has(request) ? `site:${site.id}` : `sample:${site.id}`;
         const wait = managed.has(request) ? 600_000 : 60_000;
         const last = sampleSent.get(key) ?? 0;
         if (runlight.now() - last < wait) {
@@ -1089,6 +1141,7 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
             ? coded("A connected hub can send one sample every ten minutes. Wait a few minutes and try again.", "sample_soon_hub", 429)
             : coded("A sample went out a moment ago. Wait a minute and try again.", "sample_soon", 429);
         }
+        if (!takeMail(`site:${site.id}`)) return mailHourly();
         sampleSent.set(key, runlight.now());
         await runlight.deliverReport(report, site);
         return json({ ok: true });

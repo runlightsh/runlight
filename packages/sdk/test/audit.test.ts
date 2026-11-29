@@ -53,7 +53,7 @@ function suite(kind: StoreKind) {
     const goals = Object.fromEntries((await t.get("/api/goals?period=today&compare=off")).goals.map((g: any) => [g.name, g]));
     assert.equal(goals.Lower.conversions, 1);
     assert.equal(goals.Upper.conversions, 0, "paths are case-sensitive, as exact goals already were");
-    assert.ok(Math.abs(goals.Paid.revenue - 6.5) < 1e-9, `numbers and plain numeric text count, nothing else (got ${goals.Paid.revenue})`);
+    assert.ok(Math.abs(goals.Paid.revenue - 7.5) < 1e-9, `numbers and plain numeric text from 0 count, nothing else (got ${goals.Paid.revenue})`);
   });
 
   test("the heatmap puts a half-hour timezone's visits in the right local hour", async () => {

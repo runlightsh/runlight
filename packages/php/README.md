@@ -50,12 +50,15 @@ The [PHP guide](https://runlight.sh/docs/php/) has the code for Laravel and Symf
 
 ## Keep the drop-in's data private
 
-The drop-in keeps its SQLite database, its secret, and its setup code in `runlight-data` in the project folder, or wherever `DATA_DIR` points. Best of all, point `DATA_DIR` at a folder outside the web root. On Apache, the `.htaccess` files the drop-in ships turn requests for it away. Other web servers do not read them, so when the data folder sits inside the web root the drop-in refuses to start until the server denies it too. Deny the project's code and settings as well, then set `DATA_DIR_DENIED=true`.
+The drop-in keeps its SQLite database, its secret, and its setup code in `runlight-data` in the project folder, or wherever `DATA_DIR` points. Best of all, point `DATA_DIR` at a folder outside the web root. On Apache, the `.htaccess` files the drop-in ships turn requests for it away, and for files and folders whose names start with a dot, such as `.git` and `.env`, apart from `.well-known`. Other web servers do not read them, so when the data folder sits inside the web root the drop-in refuses to start until the server denies it too. Deny the project's code, settings, and dotfiles as well, then set `DATA_DIR_DENIED=true`.
 
 For nginx, inside the `server` block:
 
 ```nginx
 location ~ ^/(runlight-data|vendor|config\.php|composer\.(json|lock))(/|$) {
+    return 403;
+}
+location ~ /\.(?!well-known(/|$)) {
     return 403;
 }
 location / {
@@ -68,6 +71,11 @@ For Caddy, in the site block:
 ```caddy
 @private path /runlight-data /runlight-data/* /vendor /vendor/* /config.php /composer.json /composer.lock
 respond @private 403
+@dotfiles {
+    path_regexp /\.
+    not path /.well-known/*
+}
+respond @dotfiles 403
 php_fastcgi unix//run/php/php-fpm.sock
 ```
 

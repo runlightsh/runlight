@@ -267,8 +267,10 @@ export function accountsWeb(options: AccountsWebOptions): AccountsWeb {
           return html(setupPage(base, { code: asksForToken ? "" : code, askCode: asksForToken, error: t("auth.mismatch"), email: form.get("email") ?? "" }, lang), 400);
         }
         try {
-          const user = await accounts.setPassword(form.get("email") ?? "", form.get("password") ?? "", now());
+          const user = await accounts.setUp(form.get("email") ?? "", form.get("password") ?? "", now());
           existing = true;
+          // Another setup made the first account a moment before, so this one signs in like anyone else.
+          if (!user) return redirect(`${base}/login`);
           return redirect(home, { "set-cookie": sessionCookie(request, await accounts.sessionFor(user, now()), SESSION_MS / 1000) });
         } catch (error) {
           if (error instanceof RangeError) return html(setupPage(base, { code: asksForToken ? "" : code, askCode: asksForToken, error: reason(error), email: form.get("email") ?? "" }, lang), 400);

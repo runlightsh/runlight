@@ -67,6 +67,21 @@ test("a link domain can never be where the dashboard or a counted site lives", a
   assert.equal((await call("POST", "/api/link-domains?site=blog", "owner", { domain: "go.example.com" })).status, 201);
 });
 
+test("a hub, or anyone kept to one site, adds no link domain under another site's name", async () => {
+  const { call, make } = await app();
+  const manage = await make("manage", "blog");
+  const under = await call("POST", "/api/link-domains?site=blog", manage, { domain: "t.shop.example.com" });
+  assert.deepEqual(under, {
+    status: 403,
+    body: { error: "t.shop.example.com is under shop.example.com, which belongs to another site. Only someone with access to that site can add it.", code: "domain_other_site", params: { domain: "t.shop.example.com", host: "shop.example.com" } },
+  });
+  assert.equal((await call("POST", "/api/link-domains?site=blog", manage, { domain: "https://www.go.links.shop.example.com/" })).body.code, "domain_other_site", "however deep, and written however");
+  assert.equal((await call("POST", "/api/link-domains?site=blog", manage, { domain: "go.blog.example.com" })).status, 201, "its own site's names are its to use");
+  assert.equal((await call("POST", "/api/link-domains?site=blog", manage, { domain: "myshop.example.com" })).status, 201, "a name that only ends the same way is another name");
+  // Someone who can reach every site may, as the owner who runs both.
+  assert.equal((await call("POST", "/api/link-domains?site=blog", "owner", { domain: "t.shop.example.com" })).status, 201);
+});
+
 test("link domains stay off the configured address and the names people signed in from, whatever Host a request names", async () => {
   const rl = runlight({ store: sqlite({ path: ":memory:" }), sites: [{ id: "blog", hostnames: ["blog.example.com"] }] });
   const routes = rl.routes({ token: "owner", origin: "https://stats.example.com", ownHosts: async () => ["dash.example.net:443"] });

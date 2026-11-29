@@ -57,6 +57,22 @@ test("an account kept to one site adds no link domain or report until the app kn
   assert.deepEqual((await known.store.reports()).map((r) => r.origin), ["https://dash.runlight-test.com/runlight"]);
 });
 
+test("an account kept to one site adds no link domain under another site's name", async () => {
+  const sites = [{ id: "alpha", name: "Alpha", hostnames: ["alpha.runlight-test.com"] }, { id: "beta", name: "Beta", hostnames: ["beta.runlight-test.com"] }];
+  const store = sqlite({ path: ":memory:" });
+  const rl = runlight({ store, secret: "k".repeat(64), sites });
+  const { handler } = rl.routes({ token: "app-token", accounts: true, origin: "https://dash.runlight-test.com" });
+  const json = (cookie: string, path: string, body: unknown) =>
+    handler(req(`/runlight${path}`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) }));
+  const owner = cookieOf(await handler(req("/runlight/setup", form({ code: "app-token", email: "owner@example.com", password: "a long password", again: "a long password" }))));
+  const invite = (await (await json(owner, "/api/people", { email: "member@example.com", role: "member", site: "alpha" })).json()) as { link: string };
+  const member = cookieOf(await handler(req("/runlight/invite", form({ code: new URL(invite.link).searchParams.get("code")!, password: "another long password", again: "another long password" }))));
+  const refused = await json(member, "/api/link-domains", { domain: "t.beta.runlight-test.com" });
+  assert.equal(refused.status, 403);
+  assert.equal(((await refused.json()) as { code: string }).code, "domain_other_site");
+  assert.equal((await json(member, "/api/link-domains", { domain: "t.alpha.runlight-test.com" })).status, 201);
+});
+
 test("an account kept to one site gets a picker ticket only for this dashboard", async () => {
   const { json, member, owner } = await install();
   const elsewhere = await json(member, "POST", "/api/pick", { origin: "https://evil.runlight-test.com" });

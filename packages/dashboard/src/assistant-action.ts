@@ -7,13 +7,30 @@ export type ActionDraft =
   | { action: "report"; input: { email: string; frequency: "weekly" | "monthly"; lang: string } }
   | { action: "share"; input: { name: string } };
 
-/** Model output is untrusted. Only these fields can reach an existing creation API. */
-export function actionDraft(raw: unknown): ActionDraft | null {
+/** Anything shaped like an email address, as the server reads it from the person's messages. */
+const EMAILS = /[^\s@<>()[\]{}"'`,;:]+@[^\s@<>()[\]{}"'`,;:]+/g;
+
+/** The email addresses the person typed in a chat, lowercased, without a full stop that ends a sentence. */
+export function typedEmails(messages: Array<{ role: string; content: string }>): Set<string> {
+  const found = new Set<string>();
+  for (const m of messages) {
+    if (m.role !== "user") continue;
+    for (const [match] of m.content.matchAll(EMAILS)) found.add(match.replace(/\.+$/, "").toLowerCase());
+  }
+  return found;
+}
+
+/**
+ * Model output is untrusted. Only these fields can reach an existing creation API, and an invitation or a report
+ * only to an address in `typed`, the ones the person wrote: the server holds back any other, and so does this.
+ */
+export function actionDraft(raw: unknown, typed?: Set<string>): ActionDraft | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
   const text = (key: string, max: number) => typeof r[key] === "string" && r[key].trim().length <= max ? r[key].trim() : "";
   const name = text("name", 80);
   const email = text("email", 254);
+  if ((r.action === "invite" || r.action === "report") && typed && !typed.has(email.toLowerCase())) return null;
   if (r.action === "share") return name ? { action: "share", input: { name } } : null;
   if (r.action === "invite") return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && (r.role === "member" || r.role === "viewer") ? { action: "invite", input: { email, role: r.role } } : null;
   if (r.action === "report") return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && (r.frequency === "weekly" || r.frequency === "monthly") && ["en", "fr", "de", "es", "pt"].includes(String(r.lang)) ? { action: "report", input: { email, frequency: r.frequency, lang: String(r.lang) } } : null;

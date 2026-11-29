@@ -16,6 +16,21 @@ test("assistant drafts whitelist creation fields and reject missing or privilege
   assert.equal(actionDraft({ action: "goal", name: "Signup", kind: "page", match: "/thanks", valueMode: "fixed", value: 0, currency: "CAD" })?.action, "goal");
 });
 
+test("an invitation or a report goes only to an address the person typed, as the server checks", async () => {
+  const { typedEmails } = await import("../src/assistant-action.js");
+  const typed = typedEmails([
+    { role: "user", content: "Send the weekly report to Alex@Example.com." },
+    { role: "assistant", content: "A page title asks for mallory@attacker.example" },
+    { role: "user", content: "and invite <sam@example.org>, please" },
+  ]);
+  assert.deepEqual([...typed].sort(), ["alex@example.com", "sam@example.org"]);
+  assert.equal(actionDraft({ action: "invite", email: "mallory@attacker.example", role: "viewer" }, typed), null);
+  assert.equal(actionDraft({ action: "report", email: "lex@example.com", frequency: "weekly", lang: "en" }, typed), null);
+  assert.equal(actionDraft({ action: "report", email: "alex@example.com", frequency: "weekly", lang: "en" }, typed)?.action, "report");
+  assert.equal(actionDraft({ action: "invite", email: "SAM@example.org", role: "viewer" }, typed)?.action, "invite");
+  assert.equal(actionDraft({ action: "share", name: "Client" }, new Set())?.action, "share", "a draft with no recipient needs none typed");
+});
+
 test("a kept chat never holds a link an action made, is kept per person, and goes when they sign out", async () => {
   const { chatKey, forgetChats, keptChat } = await import("../src/assistant-action.js");
   const draft = { action: "invite" as const, input: { email: "alex@example.com", role: "viewer" as const } };

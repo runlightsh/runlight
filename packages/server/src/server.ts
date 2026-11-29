@@ -79,8 +79,9 @@ export function createServer(options: ServerOptions): RunlightServer {
   const hostOf = (request: Request) => hostName(rl.forwardedHost(request, contexts.get(request)) ?? request.headers.get("host") ?? new URL(request.url).host);
 
   // The names the owner and admins signed in from, kept in the database, so a link domain can never be one of them
-  // even when whoever adds it picks another Host header. Only they teach them, since anyone else could fill the list
-  // with made-up names, and only real domain names. Names that are already link domains are left out.
+  // even when whoever adds it picks another Host header. Only they teach them, and only one who can see every site,
+  // since anyone else could fill the list with made-up names, and without RUNLIGHT_URL the first name is where
+  // invitations and sign-in links point. Only real domain names. Names that are already link domains are left out.
   let ownHosts: Set<string> | null = null;
   const savedHosts = async () => {
     await rl.init();
@@ -113,7 +114,7 @@ export function createServer(options: ServerOptions): RunlightServer {
   });
 
   // Accounts, shared with apps that turn them on. The first one is made with the code the server prints at start,
-  // and emails link to its public address, or else the first name the owner or an admin signed in from.
+  // and emails link to its public address, or else the first name the owner or an admin of every site signed in from.
   const web = accountsWeb({
     runlight: rl,
     secret: options.secret,
@@ -144,7 +145,8 @@ export function createServer(options: ServerOptions): RunlightServer {
         }
       }
       const access = await web.access(request);
-      if (access === true) await learnHost(request);
+      // An admin kept to one site has full access to it, but must not choose the address every email links to.
+      if (access === true && (await web.signedIn(request))?.site === undefined) await learnHost(request);
       return access;
     },
     ...(publicUrl ? { origin: publicUrl.origin } : {}),

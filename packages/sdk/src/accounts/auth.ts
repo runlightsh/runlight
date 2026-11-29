@@ -384,9 +384,12 @@ export class Accounts {
     const expires = Number(value.split(".")[1]);
     return this.turn(async () => {
       const key = `login-link-used:${user.id}`;
-      if (expires <= Number((await this.store.setting(key)) ?? 0)) return null;
-      await this.store.setSetting(key, String(expires));
-      return user;
+      const used = await this.store.setting(key);
+      if (expires <= Number(used ?? 0)) return null;
+      // One write that holds only if nobody used a link since it was read, so of two processes opening it at once,
+      // or two Accounts on one store, which do not wait for each other's turns, one gets in.
+      const won = used === null ? await this.store.addSetting(key, String(expires)) : await this.store.swapSetting(key, used, String(expires));
+      return won ? user : null;
     });
   }
 
@@ -485,6 +488,16 @@ export class Accounts {
       await this.store.db.run(`DELETE FROM rl_invites WHERE invited_by = ?`, [user.email]);
       await this.store.setSetting(`login-link-used:${id}`, null);
     });
+  }
+
+  /**
+   * Makes the first account, the owner, from the setup page, or null when there is one already. It takes a turn,
+   * so two setups sent at once with the code make one owner, and the other finds the account made.
+   */
+  async setUp(email: string, password: string, now: number): Promise<User | null> {
+    // The tables first: making them takes the same lock as a turn.
+    await this.init();
+    return this.turn(async () => ((await this.count()) === 0 ? this.setPassword(email, password, now) : null));
   }
 
   /**
