@@ -1749,7 +1749,8 @@ public sealed class Routes
                 // The minute is taken before the test goes out, so of tests asked for at once only one is sent.
                 if (!await ClaimSettingAsync(tested, before, at, cancellationToken).ConfigureAwait(false))
                 {
-                    await hour(cancellationToken).ConfigureAwait(false);
+                    // Not the request's token: a request cancelled now must still give its hour back.
+                    await hour(CancellationToken.None).ConfigureAwait(false);
                     return Coded("A test went out a moment ago. Wait a minute and try again.", "test_soon", 429);
                 }
                 var t = Messages.Translator(Text(body, "lang", "en"));
@@ -1891,7 +1892,8 @@ public sealed class Routes
                 // Of samples asked for at once, the one whose write holds is sent.
                 if (!await ClaimSettingAsync(key, was, Js.Str(_rl.Now()), cancellationToken).ConfigureAwait(false))
                 {
-                    await hour(cancellationToken).ConfigureAwait(false);
+                    // Not the request's token: a request cancelled now must still give its hour back.
+                    await hour(CancellationToken.None).ConfigureAwait(false);
                     return Soon();
                 }
                 await _rl.DeliverReportAsync(found, site, null, cancellationToken).ConfigureAwait(false);

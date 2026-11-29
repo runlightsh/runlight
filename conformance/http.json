@@ -45268,6 +45268,213 @@
       ]
     },
     {
+      "name": "a link domain under a site another install counts",
+      "site": {
+        "hostnames": [],
+        "timezone": "UTC"
+      },
+      "start": 1791288000000,
+      "token": "conformance",
+      "options": {
+        "managedSites": true,
+        "secret": "conformance-secret",
+        "origin": "https://stats.example.com"
+      },
+      "upstream": [
+        {
+          "url": "https://install.example.net/runlight/api/sites",
+          "body": {
+            "sites": [
+              {
+                "id": "blog",
+                "name": "Blog",
+                "timezone": "Europe/Paris",
+                "hostnames": [
+                  "blog.example.net"
+                ],
+                "lastSeen": null,
+                "retentionMonths": 12
+              }
+            ]
+          }
+        },
+        {
+          "url": "https://install.example.net/runlight/api/token",
+          "body": {
+            "scope": "manage",
+            "site": "blog"
+          }
+        }
+      ],
+      "steps": [
+        {
+          "method": "POST",
+          "path": "/api/sites",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "name": "Example",
+            "hostnames": [
+              "example.com"
+            ]
+          },
+          "expect": {
+            "status": 201,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": {
+                "id": "example.com",
+                "name": "Example",
+                "hostnames": [
+                  "example.com"
+                ],
+                "timezone": "UTC"
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/sites",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "name": "Their blog",
+            "remote": {
+              "url": "https://install.example.net/runlight",
+              "token": "rl_installtoken000000000000"
+            }
+          },
+          "advance": 1000,
+          "expect": {
+            "status": 201,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": {
+                "id": "blog.example.net",
+                "name": "Their blog",
+                "hostnames": [],
+                "timezone": "Europe/Paris"
+              }
+            },
+            "fetched": [
+              {
+                "method": "GET",
+                "url": "https://install.example.net/runlight/api/sites",
+                "headers": {
+                  "authorization": "Bearer <key>"
+                }
+              },
+              {
+                "method": "GET",
+                "url": "https://install.example.net/runlight/api/token",
+                "headers": {
+                  "authorization": "Bearer <key>"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/tokens",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "name": "Hub",
+            "scope": "manage",
+            "site": "example.com"
+          },
+          "capture": {
+            "hub": "secret"
+          },
+          "expect": {
+            "status": 201,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "token": {
+                "id": "<id>",
+                "name": "Hub",
+                "site": "example.com",
+                "scope": "manage",
+                "hint": "<hint>",
+                "createdAt": 1791288001000,
+                "lastUsedAt": null
+              },
+              "secret": "<secret>"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/link-domains?site=example.com",
+          "headers": {
+            "authorization": "Bearer {{hub}}",
+            "content-type": "application/json"
+          },
+          "body": {
+            "domain": "go.blog.example.net"
+          },
+          "expect": {
+            "status": 403,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "go.blog.example.net is under blog.example.net, which belongs to another site. Only someone with access to that site can add it.",
+              "code": "domain_other_site",
+              "params": {
+                "domain": "go.blog.example.net",
+                "host": "blog.example.net"
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/link-domains?site=example.com",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "domain": "go.blog.example.net"
+          },
+          "expect": {
+            "status": 201,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "domain": "go.blog.example.net"
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "sites managed in the dashboard, and sites counted by another install",
       "site": {
         "hostnames": [],

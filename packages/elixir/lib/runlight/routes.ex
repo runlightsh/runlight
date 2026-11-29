@@ -1652,8 +1652,9 @@ defmodule Runlight.Routes do
       {:ok, before, at, hour} ->
         try do
           deliver_test(routes, url, body, to, settings)
-        rescue
-          error ->
+        catch
+          # An exit or a throw from an app's mailer counts as failing too, as any error does in the TypeScript.
+          kind, reason ->
             # Given back when it failed, so a test can be tried again as soon as the setting is fixed.
             mail_claim(routes, fn ->
               if state(routes, tested) == at do
@@ -1664,7 +1665,7 @@ defmodule Runlight.Routes do
             end)
 
             release_mail(routes, hour)
-            reraise error, __STACKTRACE__
+            :erlang.raise(kind, reason, __STACKTRACE__)
         end
     end
   end

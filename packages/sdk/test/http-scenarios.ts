@@ -1533,6 +1533,26 @@ const HUB = "https://hub.example.net/runlight";
 
 const SITES: Scenario[] = [
   {
+    // A connected site's names are another site's too: someone who reaches one site only cannot put short links on them.
+    name: "a link domain under a site another install counts",
+    site: { hostnames: [], timezone: "UTC" },
+    start: Date.UTC(2026, 9, 6, 12, 0),
+    token: "conformance",
+    options: { managedSites: true, secret: "conformance-secret", origin: "https://stats.example.com" },
+    upstream: [
+      { url: `${INSTALL}/api/sites`, body: { sites: [{ id: "blog", name: "Blog", timezone: "Europe/Paris", hostnames: ["blog.example.net"], lastSeen: null, retentionMonths: 12 }] } },
+      { url: `${INSTALL}/api/token`, body: { scope: "manage", site: "blog" } },
+    ],
+    steps: [
+      post("/api/sites", { name: "Example", hostnames: ["example.com"] }),
+      later(1000, post("/api/sites", { name: "Their blog", remote: { url: INSTALL, token: "rl_installtoken000000000000" } })),
+      { ...post("/api/tokens", { name: "Hub", scope: "manage", site: "example.com" }), capture: { hub: "secret" } },
+      post("/api/link-domains?site=example.com", { domain: "go.blog.example.net" }, asJson("{{hub}}")),
+      // The owner reaches every site.
+      post("/api/link-domains?site=example.com", { domain: "go.blog.example.net" }),
+    ],
+  },
+  {
     name: "sites managed in the dashboard, and sites counted by another install",
     site: { hostnames: [], timezone: "UTC" },
     start: Date.UTC(2026, 9, 6, 12, 0),

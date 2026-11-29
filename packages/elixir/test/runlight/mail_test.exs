@@ -539,6 +539,7 @@ defmodule Runlight.MailTest do
 
       case Agent.get(fail, & &1) do
         "" -> Agent.update(sent, &(&1 ++ [m]))
+        "exit" -> exit(:timeout)
         reason -> raise reason
       end
     end
@@ -580,6 +581,9 @@ defmodule Runlight.MailTest do
     tick.(60_000)
     Agent.update(fail, fn _ -> "SMTP connect() failed" end)
     assert test_mail.() == 400
+    # So does one whose mailer exits rather than raising, as a call that timed out does, and its hour comes back too.
+    Agent.update(fail, fn _ -> "exit" end)
+    assert catch_exit(test_mail.()) == :timeout
     Agent.update(fail, fn _ -> "" end)
     assert test_mail.() == 200
     assert length(Agent.get(sent, & &1)) == 2
