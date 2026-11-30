@@ -1,6 +1,6 @@
 # Release Notes for Runlight
 
-## Unreleased
+## 0.6.2 - 2026-11-29
 
 ### Security
 - The AI Assistant drafts an email report only to an address you typed in the chat. Page titles, referrers, and event properties are written by your visitors and reach the assistant as data, so an address that came from them is never used.
