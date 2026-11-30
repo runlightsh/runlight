@@ -207,10 +207,21 @@ module Runlight
       # A connection to the first of the addresses that answers, each tried in the time left.
       def open_socket(targets, wait)
         targets.each_with_index do |target, i|
-          return Socket.tcp(target, @port, connect_timeout: [wait, left].min / 1000.0)
+          return checked(Socket.tcp(target, @port, connect_timeout: [wait, left].min / 1000.0), target)
         rescue SystemCallError, SocketError, IO::TimeoutError
           raise if i == targets.length - 1 || left <= 0
         end
+      end
+
+      # The socket, or the error its connect ended in. With a timeout, Socket.tcp reads EISCONN from a second
+      # connect as success, and on macOS that is what a refused connect answers, so the socket came back
+      # unconnected with the refusal still in SO_ERROR. On Linux SO_ERROR is 0 here.
+      def checked(socket, target)
+        error = socket.getsockopt(Socket::SOL_SOCKET, Socket::SO_ERROR).int
+        return socket if error.zero?
+
+        socket.close
+        raise SystemCallError.new("connect(2) for #{target}:#{@port}", error)
       end
 
       def connect_detail(error, whole_wait)

@@ -2,6 +2,12 @@
 
 Every notable change to Runlight is listed here, newest first. The library, the standalone server, the package for every other language, and the WordPress, Drupal, and Craft plugins share one version, so each release is one section here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org). The WordPress plugin keeps its changelog in its readme, and the Craft plugin keeps one of its own for the Craft Plugin Store.
 
+## Unreleased
+
+### Fixed
+
+- Ruby: on macOS, an SMTP server that refused the connection was reported as one that closed it (`mail_failed`), where every other system says it could not connect (`mail_unreachable`). With a timeout, Ruby's `Socket.tcp` takes the "already connected" that macOS answers a refused connect with for success, so Runlight now reads the socket's own error before using it.
+
 ## 0.6.2 - 2026-11-29
 
 ### Security
