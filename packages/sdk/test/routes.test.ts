@@ -20,6 +20,17 @@ test("the tracker is public, cached, and answers 304 to its etag", async () => {
   assert.equal(again.status, 304);
 });
 
+test("HEAD for the tracker gives GET's headers and no body", async () => {
+  const { handler } = make().routes({ token: "secret" });
+  const get = await handler(req("/runlight/s.js?site=default"));
+  const head = await handler(req("/runlight/s.js?site=default", { method: "HEAD" }));
+  assert.equal(head.status, 200);
+  for (const name of ["content-type", "cache-control", "etag"]) assert.equal(head.headers.get(name), get.headers.get(name));
+  assert.equal(head.body, null);
+  const again = await handler(req("/runlight/s.js?site=default", { method: "HEAD", headers: { "if-none-match": get.headers.get("etag")! } }));
+  assert.equal(again.status, 304);
+});
+
 test("stats need the token, as a bearer or through the cookie", async () => {
   const { GET } = make().routes({ token: "secret" });
   assert.equal((await GET(req("/runlight/api/stats"))).status, 401);

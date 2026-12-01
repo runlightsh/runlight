@@ -4628,7 +4628,9 @@ public final class Routes {
         return answered;
       }
     }
-    if (path.equals("/s.js") && method.equals("GET")) {
+    // HEAD is answered as GET is, with no body, for monitors and link checkers that ask before
+    // fetching.
+    if (path.equals("/s.js") && (method.equals("GET") || method.equals("HEAD"))) {
       Script script = trackerScript(url.searchParams().get("site"));
       Headers headers =
           Headers.of(
@@ -4643,7 +4645,7 @@ public final class Routes {
       if (script.etag().equals(request.headers().get("if-none-match"))) {
         return new Response(new byte[0], 304, headers);
       }
-      return new Response(script.body(), 200, headers);
+      return new Response(method.equals("HEAD") ? "" : script.body(), 200, headers);
     }
 
     if (path.equals("/pick.js") && method.equals("GET")) {

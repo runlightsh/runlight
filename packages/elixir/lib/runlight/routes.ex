@@ -4064,7 +4064,8 @@ defmodule Runlight.Routes do
     share = Regex.run(~r/\A\/share\/([^\/]+)\/?\z/, path)
 
     cond do
-      path == "/s.js" and method == "GET" ->
+      # HEAD is answered as GET is, with no body, for monitors and link checkers that ask before fetching.
+      path == "/s.js" and method in ["GET", "HEAD"] ->
         script = tracker_script(routes, param(url, "site"))
 
         headers = [
@@ -4076,7 +4077,7 @@ defmodule Runlight.Routes do
 
         if Request.header(request, "if-none-match") == script.etag,
           do: Response.new(nil, 304, headers),
-          else: Response.new(script.body, 200, headers)
+          else: Response.new(if(method == "HEAD", do: nil, else: script.body), 200, headers)
 
       path == "/pick.js" and method == "GET" ->
         # The picker sends what it picked only to the dashboard its ticket names, and runs only on that site's pages.

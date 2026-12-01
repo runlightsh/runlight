@@ -2741,7 +2741,8 @@ class Routes:
             answered = self.web.handle(request, path, context)
             if answered:
                 return answered
-        if path == "/s.js" and method == "GET":
+        # HEAD is answered as GET is, with no body, for monitors and link checkers that ask before fetching.
+        if path == "/s.js" and method in ("GET", "HEAD"):
             script = self._tracker_script(url.search_params.get("site"))
             headers = {
                 "content-type": "application/javascript; charset=utf-8",
@@ -2751,7 +2752,7 @@ class Routes:
             }
             if request.headers.get("if-none-match") == script["etag"]:
                 return Response(b"", 304, headers)
-            return Response(script["body"], 200, headers)
+            return Response(b"" if method == "HEAD" else script["body"], 200, headers)
 
         if path == "/pick.js" and method == "GET":
             # The picker sends what it picked only to the dashboard its ticket names; without a good ticket it does

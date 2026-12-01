@@ -2258,7 +2258,8 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
         const answered = await web.handle(request, path, context);
         if (answered) return answered;
       }
-      if (path === "/s.js" && request.method === "GET") {
+      // HEAD is answered as GET is, with no body, for monitors and link checkers that ask before fetching.
+      if (path === "/s.js" && (request.method === "GET" || request.method === "HEAD")) {
         const script = await trackerScript(url.searchParams.get("site"));
         const headers = {
           "content-type": "application/javascript; charset=utf-8",
@@ -2267,7 +2268,7 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
           etag: script.etag,
         };
         if (request.headers.get("if-none-match") === script.etag) return new Response(null, { status: 304, headers });
-        return new Response(script.body, { headers });
+        return new Response(request.method === "HEAD" ? null : script.body, { headers });
       }
 
       if (path === "/pick.js" && request.method === "GET") {

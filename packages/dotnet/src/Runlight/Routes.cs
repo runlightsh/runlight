@@ -3829,7 +3829,8 @@ public sealed class Routes
                 return answered;
             }
         }
-        if (path == "/s.js" && method == "GET")
+        // HEAD is answered as GET is, with no body, for monitors and link checkers that ask before fetching.
+        if (path == "/s.js" && (method == "GET" || method == "HEAD"))
         {
             var script = await TrackerScriptAsync(url.SearchParams.Get("site"), cancellationToken).ConfigureAwait(false);
             var headers = new Headers
@@ -3843,7 +3844,7 @@ public sealed class Routes
             {
                 return new Response("", 304, headers);
             }
-            return new Response(script.Body, 200, headers);
+            return new Response(method == "HEAD" ? "" : script.Body, 200, headers);
         }
 
         if (path == "/pick.js" && method == "GET")

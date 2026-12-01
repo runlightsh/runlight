@@ -458,6 +458,9 @@ const GOALS: Scenario[] = [
       // The tracker carries the click goals for this site, and a recheck with its etag is answered 304.
       { method: "GET", path: "/s.js?site=default", look: ['["s","#buy","Buy button"]', '["h","https://buy.stripe.com/*","Stripe"]', '"shop.example.com"'], capture: { etag: "header:etag" } },
       { method: "GET", path: "/s.js?site=default", headers: { "if-none-match": "{{etag}}" } },
+      // HEAD gets the same answer with no body, and a recheck with the etag is a 304 too.
+      { method: "HEAD", path: "/s.js?site=default", look: ['"shop.example.com"'] },
+      { method: "HEAD", path: "/s.js?site=default", headers: { "if-none-match": "{{etag}}" } },
       { method: "GET", path: "/s.js", look: ['["s","#buy","Buy button"]'] },
       { method: "GET", path: "/s.js?site=nope", look: ['["s","#buy","Buy button"]', "__RUNLIGHT_RULES__"] },
       // Three visitors convert in different ways.

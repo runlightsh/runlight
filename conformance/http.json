@@ -17881,6 +17881,37 @@
           }
         },
         {
+          "method": "HEAD",
+          "path": "/s.js?site=default",
+          "look": [
+            "\"shop.example.com\""
+          ],
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/javascript",
+              "cache-control": "public, max-age=300"
+            },
+            "found": [
+              false
+            ]
+          }
+        },
+        {
+          "method": "HEAD",
+          "path": "/s.js?site=default",
+          "headers": {
+            "if-none-match": "{{etag}}"
+          },
+          "expect": {
+            "status": 304,
+            "headers": {
+              "content-type": "application/javascript",
+              "cache-control": "public, max-age=300"
+            }
+          }
+        },
+        {
           "method": "GET",
           "path": "/s.js",
           "look": [

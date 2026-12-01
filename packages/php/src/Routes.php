@@ -3188,7 +3188,8 @@ final class Routes
                 return $answered;
             }
         }
-        if ($path === '/s.js' && $method === 'GET') {
+        // HEAD is answered as GET is, with no body, for monitors and link checkers that ask before fetching.
+        if ($path === '/s.js' && ($method === 'GET' || $method === 'HEAD')) {
             $script = $this->trackerScript($url->searchParams()->get('site'));
             $headers = [
                 'content-type' => 'application/javascript; charset=utf-8',
@@ -3199,7 +3200,7 @@ final class Routes
             if ($request->headers->get('if-none-match') === $script['etag']) {
                 return new Response('', 304, $headers);
             }
-            return new Response($script['body'], 200, $headers);
+            return new Response($method === 'HEAD' ? '' : $script['body'], 200, $headers);
         }
 
         if ($path === '/pick.js' && $method === 'GET') {

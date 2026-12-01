@@ -1672,7 +1672,8 @@ func (rt *Routes) handle(ctx context.Context, request *Request) (answer *Respons
 			return answered, err
 		}
 	}
-	if path == "/s.js" && request.Method == "GET" {
+	// HEAD is answered as GET is, with no body, for monitors and link checkers that ask before fetching.
+	if path == "/s.js" && (request.Method == "GET" || request.Method == "HEAD") {
 		script, err := rt.trackerScript(ctx, optionalQuery(u, "site"))
 		if err != nil {
 			return nil, err
@@ -1681,6 +1682,9 @@ func (rt *Routes) handle(ctx context.Context, request *Request) (answer *Respons
 		headers := []string{"content-type", "application/javascript; charset=utf-8", "cache-control", "public, max-age=300", "etag", script.etag}
 		if v, has := request.Header.Lookup("if-none-match"); has && v == script.etag {
 			return web.NewResponse(304, nil, headers...), nil
+		}
+		if request.Method == "HEAD" {
+			return web.NewResponse(200, nil, headers...), nil
 		}
 		return web.NewResponse(200, []byte(script.body), headers...), nil
 	}

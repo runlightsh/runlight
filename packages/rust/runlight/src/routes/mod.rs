@@ -1014,7 +1014,8 @@ impl Routes {
         {
             return Ok(answered);
         }
-        if path == "/s.js" && method == "GET" {
+        // HEAD is answered as GET is, with no body, for monitors and link checkers that ask before fetching.
+        if path == "/s.js" && (method == "GET" || method == "HEAD") {
             let (body, etag) = self.tracker_script(url.search_params().get("site").map(str::to_string)).await?;
             let headers = Headers::new()
                 .with("content-type", "application/javascript; charset=utf-8")
@@ -1024,7 +1025,7 @@ impl Routes {
             if request.headers.get("if-none-match").as_deref() == Some(etag.as_str()) {
                 return Ok(Response::new(Vec::new(), 304, headers));
             }
-            return Ok(Response::new(body, 200, headers));
+            return Ok(Response::new(if method == "HEAD" { String::new() } else { body }, 200, headers));
         }
         if path == "/pick.js" && method == "GET" {
             // The picker sends what it picked only to the dashboard its ticket names.

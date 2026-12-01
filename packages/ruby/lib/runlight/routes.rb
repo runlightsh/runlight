@@ -2749,7 +2749,8 @@ module Runlight
         answered = @web.handle(request, path, context)
         return answered unless answered.nil?
       end
-      if path == "/s.js" && method == "GET"
+      # HEAD is answered as GET is, with no body, for monitors and link checkers that ask before fetching.
+      if path == "/s.js" && %w[GET HEAD].include?(method)
         script = tracker_script(url.search_params.get("site"))
         headers = {
           "content-type" => "application/javascript; charset=utf-8",
@@ -2759,7 +2760,7 @@ module Runlight
         }
         return Http::Response.new("", status: 304, headers: headers) if request.headers.get("if-none-match") == script["etag"]
 
-        return Http::Response.new(script["body"], status: 200, headers: headers)
+        return Http::Response.new(method == "HEAD" ? "" : script["body"], status: 200, headers: headers)
       end
 
       if path == "/pick.js" && method == "GET"
