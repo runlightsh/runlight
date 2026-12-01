@@ -88,10 +88,10 @@ def check_everything(rl: Runlight, call: Client, passes_through: bool = True, ob
     assert "javascript" in (script.header("content-type") or "")
     assert len(script.body) > 100
 
-    # The routes answer GET only, as TS's do, so HEAD is their JSON 404, sent with no body.
+    # HEAD gets the script's status and headers, as TS's routes give it, sent with no body.
     head = call("HEAD", "/runlight/s.js")
-    assert head.status == 404
-    assert (head.header("content-type") or "").startswith("application/json")
+    assert head.status == 200
+    assert "javascript" in (head.header("content-type") or "")
     assert head.body == b""
 
     hit = call(

@@ -622,8 +622,9 @@ class RoutesRoutesTest < RoutesTestCase
     text = +""
     body.each { |part| text << part }
     assert_match(/sendBeacon/, text)
-    status, _headers, body = routes.call(env.merge("REQUEST_METHOD" => "HEAD"))
-    assert_equal 404, status, "a HEAD is its own method, as the TypeScript routes see it"
+    status, headers, body = routes.call(env.merge("REQUEST_METHOD" => "HEAD"))
+    assert_equal 200, status, "a HEAD gets the script's status and headers, as the TypeScript routes give it"
+    assert_match(/javascript/, headers["content-type"])
     parts = []
     body.each { |part| parts << part }
     assert_equal [], parts
