@@ -100,7 +100,10 @@ jobs:
         working-directory: packages/elixir
         run: |
           env MIX_ENV=test mix compile --warnings-as-errors
+          # Built from scratch each time: no lock is committed, so a cached copy can hold a dep
+          # older than the one just resolved, which Mix on Elixir 1.18 refuses before rebuilding.
           if [ "${{ matrix.newest }}" = "false" ]; then
+            rm -rf _build/no-optional
             env MIX_ENV=dev MIX_BUILD_ROOT=_build/no-optional mix compile --no-optional-deps --warnings-as-errors
           fi
       # The test alias sets TZ=UTC, as the fixtures are made.
