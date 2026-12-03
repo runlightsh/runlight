@@ -133,9 +133,19 @@ func payloadValue(p *Payload) any {
 	if p.Props != nil {
 		props = js.Stringify(p.Props)
 	}
+	var vitals any
+	if v := p.Vitals; v != nil {
+		vital := func(n *int64) any {
+			if n == nil {
+				return nil
+			}
+			return *n
+		}
+		vitals = js.NewObject("lcp", vital(v.LCP), "inp", vital(v.INP), "cls", vital(v.CLS), "fcp", vital(v.FCP), "ttfb", vital(v.TTFB))
+	}
 	return js.NewObject("kind", p.Kind, "site", p.Site, "url", p.URL.Href(), "referrer", p.Referrer, "title", p.Title,
 		"screenWidth", num(p.ScreenWidth), "screenHeight", num(p.ScreenHeight), "language", p.Language, "name", p.Name,
-		"props", props, "pageviewId", p.PageviewID, "engagedMs", p.EngagedMs, "scroll", num(p.Scroll))
+		"props", props, "pageviewId", p.PageviewID, "engagedMs", p.EngagedMs, "scroll", num(p.Scroll), "vitals", vitals)
 }
 
 func TestPayloads(t *testing.T) {

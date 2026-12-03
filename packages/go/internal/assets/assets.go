@@ -18,8 +18,12 @@ var (
 	DashboardCSS string
 	//go:embed world.json
 	WorldJSON string
+	//go:embed places.json
+	PlacesJSON string
 	//go:embed tracker.js
 	Tracker string
+	//go:embed tracker-vitals.js
+	TrackerVitals string
 	//go:embed picker.js
 	Picker string
 	//go:embed pick-return.js
@@ -32,16 +36,22 @@ var (
 	agentRangesJSON []byte
 )
 
-// Build is what build.json says about the copied files.
+// Build is what build.json says about the copied files. TrackerBytes and
+// TrackerVitalsBytes are how large the tracker is gzipped, plain and with
+// Core Web Vitals.
 var Build struct {
-	Version       string `json:"version"`
-	APIVersion    int    `json:"apiVersion"`
-	DashboardHash string `json:"dashboardHash"`
-	WorldHash     string `json:"worldHash"`
-	LocalesHash   string `json:"localesHash"`
-	TrackerHash   string `json:"trackerHash"`
-	Icon          string `json:"icon"`
-	LogoPNG       string `json:"logoPng"`
+	Version            string `json:"version"`
+	APIVersion         int    `json:"apiVersion"`
+	DashboardHash      string `json:"dashboardHash"`
+	WorldHash          string `json:"worldHash"`
+	PlacesHash         string `json:"placesHash"`
+	LocalesHash        string `json:"localesHash"`
+	TrackerHash        string `json:"trackerHash"`
+	TrackerVitalsHash  string `json:"trackerVitalsHash"`
+	TrackerBytes       int    `json:"trackerBytes"`
+	TrackerVitalsBytes int    `json:"trackerVitalsBytes"`
+	Icon               string `json:"icon"`
+	LogoPNG            string `json:"logoPng"`
 }
 
 // AgentRanges is the address lists AI companies publish for their agents, as

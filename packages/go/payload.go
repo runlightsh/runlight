@@ -9,9 +9,20 @@ import (
 	"runlight.sh/go/internal/whatwg"
 )
 
+// Vitals is a page's Core Web Vitals as they are stored: times in milliseconds and layout shift in thousandths,
+// each rounded (see roundVital), or nil when the browser could not measure it. INP is nil on a page nobody
+// interacted with.
+type Vitals struct {
+	LCP  *int64
+	INP  *int64
+	CLS  *int64
+	FCP  *int64
+	TTFB *int64
+}
+
 // Payload is what the tracker sends, after validation. Anything malformed is dropped.
 type Payload struct {
-	// Kind is pageview, event, or engagement.
+	// Kind is pageview, event, engagement, or vitals.
 	Kind         string
 	Site         string
 	URL          *whatwg.URL
@@ -25,6 +36,8 @@ type Payload struct {
 	PageviewID   string
 	EngagedMs    int64
 	Scroll       *int
+	// Vitals is what a vitals hit measured, nil on any other kind.
+	Vitals *Vitals
 }
 
 // MaxBody is the longest tracker body read, in UTF-16 code units.
@@ -101,6 +114,57 @@ func payloadProps(value any) *js.Object {
 	return out
 }
 
+// maxVitalMs: no page takes a minute to paint; anything longer is a clock that jumped, and is dropped.
+const maxVitalMs = 60_000
+
+// roundVital is a time as it is kept: rounded up to 10 ms, or 100 ms past ten seconds. Up, so a value never
+// grades better than it was: Google's lines all fall on a step, and 2501 ms is kept as 2510, over the 2500
+// line, where rounding to the nearest would keep it as 2500, good. The steps keep the values a report sorts
+// through few.
+func roundVital(ms float64) int64 {
+	step := 10.0
+	if ms > 10_000 {
+		step = 100
+	}
+	return int64(math.Ceil(ms/step) * step)
+}
+
+// roundShift is layout shift in thousandths, rounded up for the same reason: to one thousandth up to 1, then
+// to ten, up to 10. Google's lines (0.1 and 0.25) fall on a step.
+func roundShift(score float64) int64 {
+	// In whole ten-thousandths first, as the tracker sends it, so 0.07 is 700 and not 70.00000000000001 thousandths.
+	tenThousandths := js.Round(math.Min(10, score) * 10_000)
+	if tenThousandths <= 10_000 {
+		return int64(math.Ceil(tenThousandths / 10))
+	}
+	return int64(math.Ceil(tenThousandths/100) * 10)
+}
+
+func payloadVitals(value any) *Vitals {
+	v, ok := value.(*js.Object)
+	if !ok {
+		return nil
+	}
+	time := func(key string) *int64 {
+		x, ok := v.Value(key).(float64)
+		if !ok || math.IsNaN(x) || math.IsInf(x, 0) || x < 0 || x > maxVitalMs {
+			return nil
+		}
+		n := roundVital(x)
+		return &n
+	}
+	var shift *int64
+	if c, ok := v.Value("c").(float64); ok && !math.IsNaN(c) && !math.IsInf(c, 0) && c >= 0 {
+		n := roundShift(c)
+		shift = &n
+	}
+	out := &Vitals{LCP: time("l"), INP: time("i"), CLS: shift, FCP: time("f"), TTFB: time("t")}
+	if out.LCP == nil && out.INP == nil && out.CLS == nil && out.FCP == nil && out.TTFB == nil {
+		return nil
+	}
+	return out
+}
+
 // linkEvents are the events the tracker sends on its own for a link that was followed, each with the link as url.
 var linkEvents = map[string]bool{"Outbound link": true, "File download": true}
 
@@ -134,7 +198,7 @@ func ParsePayload(text string) *Payload {
 		return nil
 	}
 	kind, _ := body.Value("k").(string)
-	if kind != "pageview" && kind != "event" && kind != "engagement" {
+	if kind != "pageview" && kind != "event" && kind != "engagement" && kind != "vitals" {
 		return nil
 	}
 	u, err := whatwg.Parse(payloadStr(body.Value("u"), 2048))
@@ -152,8 +216,14 @@ func ParsePayload(text string) *Payload {
 	if pageviewID != "" && !alphanumeric.MatchString(pageviewID) {
 		return nil
 	}
-	if kind == "engagement" && pageviewID == "" {
+	if (kind == "engagement" || kind == "vitals") && pageviewID == "" {
 		return nil
+	}
+	var measured *Vitals
+	if kind == "vitals" {
+		if measured = payloadVitals(body.Value("v")); measured == nil {
+			return nil
+		}
 	}
 	p := &Payload{
 		Kind:         kind,
@@ -167,6 +237,7 @@ func ParsePayload(text string) *Payload {
 		Name:         name,
 		PageviewID:   pageviewID,
 		Scroll:       payloadInt(body.Value("d"), 0, 100),
+		Vitals:       measured,
 	}
 	if kind == "event" {
 		p.Props = linkProps(name, payloadProps(body.Value("p")))

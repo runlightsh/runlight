@@ -1192,8 +1192,21 @@ func (rt *Routes) trackerScript(ctx context.Context, siteID *string) (trackerScr
 		return trackerScript{}, err
 	}
 	rules := js.Stringify(ClickRules(sites, goals))
-	body := strings.Replace(assets.Tracker, rulesPlaceholder, rules, 1)
-	script := trackerScript{body: body, etag: `"` + assets.Build.TrackerHash + "-" + sha256Hex(rules)[:8] + `"`, at: rt.r.now()}
+	// With Core Web Vitals on, the build that measures them. A script for every site of an app's own install
+	// has them when any of its sites does, and the others' vitals are let go when they come in.
+	tracker, hash := assets.Tracker, assets.Build.TrackerHash
+	for _, s := range sites {
+		on, err := rt.r.Vitals(ctx, s.ID)
+		if err != nil {
+			return trackerScript{}, err
+		}
+		if on {
+			tracker, hash = assets.TrackerVitals, assets.Build.TrackerVitalsHash
+			break
+		}
+	}
+	body := strings.Replace(tracker, rulesPlaceholder, rules, 1)
+	script := trackerScript{body: body, etag: `"` + hash + "-" + sha256Hex(rules)[:8] + `"`, at: rt.r.now()}
 	// One entry per site at most; a query naming no real site gets the empty script without filling the map.
 	if siteID == nil || len(sites) > 0 {
 		rt.mu.Lock()

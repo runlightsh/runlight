@@ -145,6 +145,8 @@ type RemoteInfo struct {
 	RetentionMonthsKnown bool
 	// PrivacySignals is whether the install drops hits that ask not to be tracked; nil when it does not say.
 	PrivacySignals *bool
+	// Vitals is whether the install measures Core Web Vitals for the site; nil when it does not say.
+	Vitals *bool
 	// Connection is ok, refused, or unreachable.
 	Connection string
 	at         int64
@@ -339,6 +341,7 @@ type Runlight struct {
 	remoteOrder []string
 	remoteSeen  map[string]RemoteInfo
 	signals     map[string]signalSetting
+	vitals      map[string]signalSetting
 	routeBases  map[string]bool
 	linkDomains *linkDomainCache
 	salts       map[string]salts
@@ -395,6 +398,7 @@ func New(options Options) (*Runlight, error) {
 		remotes:           map[string]Remote{},
 		remoteSeen:        map[string]RemoteInfo{},
 		signals:           map[string]signalSetting{},
+		vitals:            map[string]signalSetting{},
 		routeBases:        map[string]bool{},
 		salts:             map[string]salts{},
 	}
@@ -846,6 +850,9 @@ func (r *Runlight) RemoteInfo(ctx context.Context, id string) *RemoteInfo {
 						if v, has := o.Get("privacySignals"); has {
 							info.PrivacySignals = ptr(v == true)
 						}
+						if v, has := o.Get("vitals"); has {
+							info.Vitals = ptr(v == true)
+						}
 					}
 					break
 				}
@@ -1117,13 +1124,14 @@ func (r *Runlight) DeleteSite(ctx context.Context, id string) error {
 	if err := r.Store.DeleteSite(ctx, id); err != nil {
 		return err
 	}
-	for _, key := range []string{"retention:", "signals:", "observe-key:", "rollup-zone:", "orphans-swept:"} {
+	for _, key := range []string{"retention:", "signals:", "vitals:", "observe-key:", "rollup-zone:", "orphans-swept:"} {
 		if err := r.Store.SetSetting(ctx, key+id, nil); err != nil {
 			return err
 		}
 	}
 	r.mu.Lock()
 	delete(r.signals, id)
+	delete(r.vitals, id)
 	r.mu.Unlock()
 	// A site made again with the same id starts its Umami import from the beginning.
 	imports, err := r.Store.SettingsStartingWith(ctx, "import:umami-visits:"+id+":")
@@ -1174,6 +1182,8 @@ type SitePatch struct {
 	Retention    *float64
 	// PrivacySignals is true or false; nil leaves it as it is.
 	PrivacySignals any
+	// Vitals is true or false, whether the site measures Core Web Vitals; nil leaves it as it is.
+	Vitals any
 }
 
 // UpdateSite changes a site's name, timezone, or retention from the dashboard.
@@ -1227,6 +1237,11 @@ func (r *Runlight) UpdateSite(ctx context.Context, id string, patch SitePatch) (
 	}
 	if patch.PrivacySignals != nil {
 		if err := r.checkPrivacySignals(id, patch.PrivacySignals); err != nil {
+			return SiteRow{}, err
+		}
+	}
+	if patch.Vitals != nil {
+		if err := r.checkVitals(id, patch.Vitals); err != nil {
 			return SiteRow{}, err
 		}
 	}
@@ -1288,8 +1303,71 @@ func (r *Runlight) UpdateSite(ctx context.Context, id string, patch SitePatch) (
 			return SiteRow{}, err
 		}
 	}
+	if on, ok := patch.Vitals.(bool); ok {
+		if err := r.SetVitals(ctx, id, on); err != nil {
+			return SiteRow{}, err
+		}
+	}
 	site, _ := r.Site(id)
 	return site, nil
+}
+
+// Vitals is whether a site measures Core Web Vitals. Off unless it is turned on: its tracker then has the
+// code that measures them built in, which makes it a little larger (see assets.Build.TrackerVitalsBytes).
+func (r *Runlight) Vitals(ctx context.Context, site string) (bool, error) {
+	value, ok, err := r.Store.Setting(ctx, "vitals:"+site)
+	if err != nil {
+		return false, err
+	}
+	return ok && value == "1", nil
+}
+
+func (r *Runlight) checkVitals(site string, on any) error {
+	_, known := r.Site(site)
+	if _, remote := r.Remote(site); !known || remote {
+		return settingsError("Unknown site", "unknown_site")
+	}
+	if _, ok := on.(bool); !ok {
+		return settingsError("vitals is true or false", "vitals_bad")
+	}
+	return nil
+}
+
+// SetVitals turns measuring Core Web Vitals on or off for a site.
+func (r *Runlight) SetVitals(ctx context.Context, site string, on bool) error {
+	if err := r.checkVitals(site, on); err != nil {
+		return err
+	}
+	var value *string
+	if on {
+		value = ptr("1")
+	}
+	if err := r.Store.SetSetting(ctx, "vitals:"+site, value); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	delete(r.vitals, site)
+	r.mu.Unlock()
+	return nil
+}
+
+// measuresVitals is the setting as vitals hits read it, kept for half a minute so each costs no query.
+func (r *Runlight) measuresVitals(ctx context.Context, site string) (bool, error) {
+	now := r.now()
+	r.mu.Lock()
+	cached, have := r.vitals[site]
+	r.mu.Unlock()
+	if have && now-cached.at < 30_000 {
+		return cached.on, nil
+	}
+	on, err := r.Vitals(ctx, site)
+	if err != nil {
+		return false, err
+	}
+	r.mu.Lock()
+	r.vitals[site] = signalSetting{at: now, on: on}
+	r.mu.Unlock()
+	return on, nil
 }
 
 // PrivacySignals is whether a site drops hits from browsers that ask not to be tracked, with Do Not Track
@@ -2017,6 +2095,9 @@ func (r *Runlight) record(ctx context.Context, payload *Payload, request *Reques
 	if payload.Kind == "engagement" {
 		return r.engagement(ctx, site, payload, now, done)
 	}
+	if payload.Kind == "vitals" {
+		return r.recordVitals(ctx, site, payload, now)
+	}
 	page := ParsePage(payload.URL)
 	session := done.session
 	reopen := true
@@ -2369,6 +2450,26 @@ func (r *Runlight) engagement(ctx context.Context, site SiteRow, payload *Payloa
 	}
 	return r.Store.InsertEvent(ctx, EventRow{Site: site.ID, Ts: now, Kind: "engagement", Visitor: pageview.Visitor, Session: pageview.Session,
 		Pageview: payload.PageviewID, Path: pageview.Path, Hostname: pageview.Hostname, EngagedMs: payload.EngagedMs, Scroll: payload.Scroll})
+}
+
+// recordVitals records a page's Core Web Vitals, on a site that measures them, against the pageview they were
+// measured on. One that names no pageview Runlight recorded, or one from a visit too old for reports to look
+// at, is let go.
+func (r *Runlight) recordVitals(ctx context.Context, site SiteRow, payload *Payload, now int64) error {
+	if payload.Vitals == nil {
+		return nil
+	}
+	if on, err := r.measuresVitals(ctx, site.ID); err != nil || !on {
+		return err
+	}
+	pageview, err := r.Store.Pageview(ctx, site.ID, payload.PageviewID)
+	if err != nil || pageview == nil || now-pageview.StartedAt >= EventTailMs {
+		return err
+	}
+	// At the page load's own time, however late the report came, so a page load counts on the day it happened.
+	v := payload.Vitals
+	return r.Store.InsertVitals(ctx, VitalsRow{Site: site.ID, Ts: pageview.Ts, Session: pageview.Session, Pageview: payload.PageviewID, Path: pageview.Path,
+		LCP: v.LCP, INP: v.INP, CLS: v.CLS, FCP: v.FCP, TTFB: v.TTFB})
 }
 
 var pageExtension = regexp.MustCompile(`\.([A-Za-z0-9]+)$`)

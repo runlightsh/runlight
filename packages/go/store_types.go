@@ -281,6 +281,15 @@ type RecentRow struct {
 	City    string `json:"city"`
 	Source  string `json:"source"`
 	Device  string `json:"device"`
+	Browser string `json:"browser"`
+}
+
+// CityCount is a place, to the city, and how many visitors are there now; "" for what is not known.
+type CityCount struct {
+	Country  string `json:"country"`
+	Region   string `json:"region"`
+	City     string `json:"city"`
+	Visitors int64  `json:"visitors"`
 }
 
 // Realtime is what is happening now.
@@ -289,10 +298,29 @@ type Realtime struct {
 	Pages     []ValueCount `json:"pages"`
 	Sources   []ValueCount `json:"sources"`
 	Countries []ValueCount `json:"countries"`
+	// Devices are desktop, mobile, or tablet, as visits keep them.
+	Devices []ValueCount `json:"devices"`
+	// Cities are where people are, for the live map. Nil leaves them out, as an answer that did not ask for them has.
+	Cities []CityCount `json:"cities,omitempty"`
 	// Minutes are pageviews per minute for the last 30 minutes, oldest first.
 	Minutes []int64 `json:"minutes"`
 	// Recent are the latest pageviews and events, newest first.
 	Recent []RecentRow `json:"recent"`
+}
+
+// VitalsRow is one page load's Core Web Vitals, as rl_vitals keeps them: times in milliseconds and layout
+// shift in thousandths, nil where it was not measured.
+type VitalsRow struct {
+	Site     string
+	Ts       int64
+	Session  string
+	Pageview string
+	Path     string
+	LCP      *int64
+	INP      *int64
+	CLS      *int64
+	FCP      *int64
+	TTFB     *int64
 }
 
 // HourlyRow is the visits that started in one quarter hour since the epoch.

@@ -52,7 +52,7 @@ const isVisit = "(s.pageviews > 0 OR s.events > 0)"
 // duration is engaged time, or for imported visits with none, first to last request.
 const duration = "COALESCE(s.engaged_ms, s.last_at - s.started_at)"
 
-const schemaVersion = 12
+const schemaVersion = 13
 
 // MySQLCollation is MySQL's text collation: UTF-8 compared and sorted by
 // code point, case and trailing spaces included, as SQLite and Postgres's
@@ -194,6 +194,14 @@ func schema(dialect string) []string {
       site ` + site + ` NOT NULL, day ` + strCol(32) + ` NOT NULL, import_id ` + key + ` NOT NULL, start_at BIGINT NOT NULL, end_at BIGINT NOT NULL,
       PRIMARY KEY (site, day))` + table,
 		`CREATE INDEX IF NOT EXISTS rl_import_days_import ON rl_import_days (import_id)`,
+		// Version 13: Core Web Vitals, one row for each page load measured, on a site that turned them on, which
+		// a later report for the same page load replaces. Times in milliseconds and layout shift in thousandths,
+		// rounded up as payload.go says; null when not measured.
+		`CREATE TABLE IF NOT EXISTS rl_vitals (
+      id ` + id + `, site ` + site + ` NOT NULL, ts BIGINT NOT NULL, session ` + text(100) + `, pageview ` + strCol(100) + ` NOT NULL, path ` + text(path) + `,
+      lcp INTEGER, inp INTEGER, cls INTEGER, fcp INTEGER, ttfb INTEGER)` + table,
+		`CREATE INDEX IF NOT EXISTS rl_vitals_site_ts ON rl_vitals (site, ts)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS rl_vitals_pageview ON rl_vitals (` + pick(my, "pageview, site", "site, pageview") + `)`,
 	}
 	if dialect == "sqlite" {
 		// Hostname suggestions seek one pageview per hostname through this, rather than reading every row of a range.

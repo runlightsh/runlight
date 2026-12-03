@@ -7,6 +7,7 @@ import (
 	"math"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -359,7 +360,7 @@ func (s *Store) DeleteSite(ctx context.Context, id string) error {
 		}
 	}
 	return s.Transaction(ctx, func(store *Store) error {
-		for _, table := range []string{"rl_events", "rl_sessions", "rl_links", "rl_link_domains", "rl_shares", "rl_goals", "rl_funnels", "rl_reports", "rl_tokens", "rl_rollups", "rl_rollup_days", "rl_import_days", "rl_imports", "rl_sites"} {
+		for _, table := range []string{"rl_events", "rl_sessions", "rl_vitals", "rl_links", "rl_link_domains", "rl_shares", "rl_goals", "rl_funnels", "rl_reports", "rl_tokens", "rl_rollups", "rl_rollup_days", "rl_import_days", "rl_imports", "rl_sites"} {
 			col := "site"
 			if table == "rl_sites" {
 				col = "id"
@@ -433,6 +434,9 @@ func (s *Store) DropBefore(ctx context.Context, site string, ts int64) error {
 			if err := store.db.Run(ctx, `DELETE FROM rl_events WHERE site = ? AND ts < ?`, site, to); err != nil {
 				return err
 			}
+			if err := store.db.Run(ctx, `DELETE FROM rl_vitals WHERE site = ? AND ts < ?`, site, to); err != nil {
+				return err
+			}
 			return store.db.Run(ctx, `DELETE FROM rl_sessions WHERE site = ? AND started_at < ?`, site, to)
 		})
 		if err != nil {
@@ -441,6 +445,10 @@ func (s *Store) DropBefore(ctx context.Context, site string, ts int64) error {
 		runtime.Gosched()
 	}
 	if err != nil {
+		return err
+	}
+	// Vitals go by their own time, whether or not a visit that old was left to find above.
+	if err := s.db.Run(ctx, `DELETE FROM rl_vitals WHERE site = ? AND ts < ?`, site, ts); err != nil {
 		return err
 	}
 	// A day that lost any of its visits is built again later, from what is left.
@@ -477,6 +485,18 @@ func (s *Store) DropOrphans(ctx context.Context, site string, from, until int64)
 	at, err := s.oldest(ctx, "rl_events", "ts", site, &from)
 	for ; err == nil && at != nil && *at < until; at, err = s.oldest(ctx, "rl_events", "ts", site, i64(*at+piece)) {
 		if err := s.db.Run(ctx, `DELETE FROM rl_events WHERE site = ? AND ts >= ? AND ts < ? AND session <> '' AND NOT EXISTS (SELECT 1 FROM rl_sessions s WHERE s.id = rl_events.session)`,
+			site, *at, *at+piece); err != nil {
+			return err
+		}
+		runtime.Gosched()
+	}
+	if err != nil {
+		return err
+	}
+	// Vitals whose visit is gone go too, a piece at a time like the events.
+	at, err = s.oldest(ctx, "rl_vitals", "ts", site, &from)
+	for ; err == nil && at != nil && *at < until; at, err = s.oldest(ctx, "rl_vitals", "ts", site, i64(*at+piece)) {
+		if err := s.db.Run(ctx, `DELETE FROM rl_vitals WHERE site = ? AND ts >= ? AND ts < ? AND session <> '' AND NOT EXISTS (SELECT 1 FROM rl_sessions s WHERE s.id = rl_vitals.session)`,
 			site, *at, *at+piece); err != nil {
 			return err
 		}
@@ -1326,6 +1346,195 @@ func (s *Store) InsertEvent(ctx context.Context, row EventRow) error {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		row.Site, row.Ts, row.Kind, row.Visitor, row.Session, row.Pageview, fitColumn(row.Path, 1000), fitColumn(row.Hostname, 255), fitColumn(row.Title, 500),
 		fitColumn(row.Name, 255), props, row.EngagedMs, scroll, row.Link)
+}
+
+// VitalMetrics are the Core Web Vitals Runlight keeps, as their columns are named.
+var VitalMetrics = []string{"lcp", "inp", "cls", "fcp", "ttfb"}
+
+// checkMetric: a vital's name goes into SQL as a column, so it is only ever one of VitalMetrics.
+func checkMetric(metric string) error {
+	if slices.Contains(VitalMetrics, metric) {
+		return nil
+	}
+	return fmt.Errorf(`unknown vital "%s"`, metric)
+}
+
+// anys is strings as statement parameters.
+func anys(values []string) []any {
+	out := make([]any, len(values))
+	for i, v := range values {
+		out[i] = v
+	}
+	return out
+}
+
+// nullable is a measurement as a statement takes it: nil, or the number.
+func nullable(v *int64) any {
+	if v == nil {
+		return nil
+	}
+	return *v
+}
+
+// InsertVitals records a page load's Core Web Vitals. A later report for the same page load, sent when the
+// page is hidden again, replaces the measurements and keeps the first's time, so a page load is one row and
+// counts once.
+func (s *Store) InsertVitals(ctx context.Context, row VitalsRow) error {
+	return s.db.Run(ctx, upsert(s.dialect(), "rl_vitals", []string{"site", "ts", "session", "pageview", "path", "lcp", "inp", "cls", "fcp", "ttfb"}, []string{"site", "pageview"}, []string{"lcp", "inp", "cls", "fcp", "ttfb"}),
+		row.Site, row.Ts, row.Session, row.Pageview, fitColumn(row.Path, 1000), nullable(row.LCP), nullable(row.INP), nullable(row.CLS), nullable(row.FCP), nullable(row.TTFB))
+}
+
+// vitalsScope is where a vitals report reads from: the site's rows in the range, and with filters, only
+// those of the visits they pick (see visitScope). A page filter narrows to that page's loads, as it narrows
+// pageviews.
+func (s *Store) vitalsScope(query Query) sqlPart {
+	sql := "e.site = ? AND e.ts >= ? AND e.ts < ?"
+	params := []any{query.Site, query.From, query.To}
+	if len(query.Filters) == 0 {
+		return sqlPart{sql, params}
+	}
+	scope := visitScope(query.Filters, query.Site, query.From-EventTailMs, query.To, s.dialect())
+	rows := rowScope(query.Filters, []string{"page"}, s.dialect())
+	sql += " AND e.session IN (SELECT s.id FROM rl_sessions s WHERE s.site = ? AND s.started_at >= ? AND s.started_at < ? AND " + isVisit + scope.sql + ")" + rows.sql
+	params = append(params, query.Site, query.From-EventTailMs, query.To)
+	params = append(params, scope.params...)
+	params = append(params, rows.params...)
+	return sqlPart{sql, params}
+}
+
+// VitalCount is how many page loads measured one value of a vital: in bucket I, or on the page or in the
+// country Key.
+type VitalCount struct {
+	I     int
+	Key   string
+	Value float64
+	N     int64
+}
+
+// VitalsHistogram is how many page loads in the range measured each value of one vital, in each bucket, as
+// the report needs to find percentiles: the values are rounded when they are stored, so there are few. With
+// paths (not nil), for those pages only, by page instead of by bucket.
+func (s *Store) VitalsHistogram(ctx context.Context, query Query, metric string, buckets []Bucket, paths []string) ([]VitalCount, error) {
+	if err := checkMetric(metric); err != nil {
+		return nil, err
+	}
+	w := s.vitalsScope(query)
+	// The bucket bounds are numbers the code made, so they go into the statement.
+	bucket := "0"
+	if len(buckets) > 1 {
+		var b strings.Builder
+		b.WriteString("CASE")
+		for i, k := range buckets {
+			fmt.Fprintf(&b, " WHEN e.ts < %d THEN %d", k.End, i)
+		}
+		fmt.Fprintf(&b, " ELSE %d END", len(buckets)-1)
+		bucket = b.String()
+	}
+	byPath := paths != nil
+	if byPath && len(paths) == 0 {
+		return []VitalCount{}, nil
+	}
+	group, by, in := bucket, "", ""
+	params := w.params
+	if byPath {
+		group, by = "e.path", "e.path, "
+		in = " AND e.path IN (" + placeholders(len(paths)) + ")"
+		params = append(append([]any{}, params...), anys(paths)...)
+	} else if bucket != "0" {
+		by = bucket + ", "
+	}
+	rows, err := s.db.All(ctx, `SELECT `+group+` AS g, e.`+metric+` AS value, COUNT(*) AS n FROM rl_vitals e
+       WHERE `+w.sql+` AND e.`+metric+` IS NOT NULL`+in+`
+       GROUP BY `+by+`e.`+metric, params...)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]VitalCount, 0, len(rows))
+	for _, r := range rows {
+		c := VitalCount{Value: num(r["value"]), N: numInt(r["n"])}
+		if byPath {
+			c.Key = str(r["g"])
+		} else {
+			c.I = int(numInt(r["g"]))
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// VitalsPassed is the page loads measured in the range, and how many had a good LCP, INP, and CLS all at
+// once. Only loads whose LCP and CLS were both measured count, since other browsers measure neither; one
+// nobody interacted with has no INP, and passes on it.
+func (s *Store) VitalsPassed(ctx context.Context, query Query, bands map[string][2]float64) (loads, measured, passed int64, err error) {
+	w := s.vitalsScope(query)
+	rows, err := s.db.All(ctx, `SELECT COUNT(*) AS loads,
+         SUM(CASE WHEN e.lcp IS NOT NULL AND e.cls IS NOT NULL THEN 1 ELSE 0 END) AS measured,
+         SUM(CASE WHEN e.lcp <= `+js.FormatNumber(bands["lcp"][0])+` AND e.cls <= `+js.FormatNumber(bands["cls"][0])+` AND (e.inp IS NULL OR e.inp <= `+js.FormatNumber(bands["inp"][0])+`) THEN 1 ELSE 0 END) AS passed
+       FROM rl_vitals e WHERE `+w.sql, w.params...)
+	if err != nil || len(rows) == 0 {
+		return 0, 0, 0, err
+	}
+	return numInt(rows[0]["loads"]), numInt(rows[0]["measured"]), numInt(rows[0]["passed"]), nil
+}
+
+// LoadCount is a page or a country and how many page loads it measured.
+type LoadCount struct {
+	Value string
+	Loads int64
+}
+
+// VitalsCountries is the countries with the most measured loads in the range, most first. A load's country
+// is its visit's.
+func (s *Store) VitalsCountries(ctx context.Context, query Query, limit int) ([]LoadCount, error) {
+	w := s.vitalsScope(query)
+	rows, err := s.db.All(ctx, `SELECT s.country AS country, COUNT(*) AS loads FROM rl_vitals e JOIN rl_sessions s ON s.id = e.session
+       WHERE `+w.sql+` AND s.country <> '' GROUP BY s.country ORDER BY loads DESC, s.country`+s.textOrder()+` LIMIT ?`, append(w.params, int64(limit))...)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]LoadCount, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, LoadCount{Value: str(r["country"]), Loads: numInt(r["loads"])})
+	}
+	return out, nil
+}
+
+// VitalsCountryHistogram is how many loads in each of the countries measured each value of a vital, for
+// their percentiles.
+func (s *Store) VitalsCountryHistogram(ctx context.Context, query Query, metric string, countries []string) ([]VitalCount, error) {
+	if err := checkMetric(metric); err != nil {
+		return nil, err
+	}
+	if len(countries) == 0 {
+		return []VitalCount{}, nil
+	}
+	w := s.vitalsScope(query)
+	rows, err := s.db.All(ctx, `SELECT s.country AS country, e.`+metric+` AS value, COUNT(*) AS n FROM rl_vitals e JOIN rl_sessions s ON s.id = e.session
+       WHERE `+w.sql+` AND e.`+metric+` IS NOT NULL AND s.country IN (`+placeholders(len(countries))+`)
+       GROUP BY s.country, e.`+metric, append(append([]any{}, w.params...), anys(countries)...)...)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]VitalCount, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, VitalCount{Key: str(r["country"]), Value: num(r["value"]), N: numInt(r["n"])})
+	}
+	return out, nil
+}
+
+// VitalsPages is the pages with the most measured loads in the range, most first.
+func (s *Store) VitalsPages(ctx context.Context, query Query, limit int) ([]LoadCount, error) {
+	w := s.vitalsScope(query)
+	rows, err := s.db.All(ctx, `SELECT e.path AS path, COUNT(*) AS loads FROM rl_vitals e WHERE `+w.sql+` GROUP BY e.path ORDER BY loads DESC, e.path`+s.textOrder()+` LIMIT ?`,
+		append(w.params, int64(limit))...)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]LoadCount, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, LoadCount{Value: str(r["path"]), Loads: numInt(r["loads"])})
+	}
+	return out, nil
 }
 
 // Links
@@ -2968,18 +3177,32 @@ func (s *Store) Realtime(ctx context.Context, site string, now int64) (Realtime,
 	if err != nil {
 		return Realtime{}, err
 	}
-	recent, err := s.db.All(ctx, `SELECT e.ts, e.kind, e.path, e.name, s.country, s.city, s.source, s.device FROM rl_events e JOIN rl_sessions s ON s.id = e.session
+	cities, err := s.db.All(ctx, `SELECT s.country AS country, s.region AS region, s.city AS city, COUNT(*) AS visitors FROM `+latest+` JOIN rl_sessions s ON s.id = l.session
+       WHERE l.n = 1 AND s.country <> '' GROUP BY s.country, s.region, s.city
+       ORDER BY visitors DESC, s.country`+s.textOrder()+`, s.region`+s.textOrder()+`, s.city`+s.textOrder()+` LIMIT 100`, site, since)
+	if err != nil {
+		return Realtime{}, err
+	}
+	devices, err := s.db.All(ctx, `SELECT s.device AS value, COUNT(*) AS visitors FROM `+latest+` JOIN rl_sessions s ON s.id = l.session
+       WHERE l.n = 1 AND s.device <> '' GROUP BY s.device ORDER BY visitors DESC, s.device`+s.textOrder()+` LIMIT 10`, site, since)
+	if err != nil {
+		return Realtime{}, err
+	}
+	recent, err := s.db.All(ctx, `SELECT e.ts, e.kind, e.path, e.name, s.country, s.city, s.source, s.device, s.browser FROM rl_events e JOIN rl_sessions s ON s.id = e.session
        WHERE e.site = ? AND e.ts >= ? AND e.kind IN ('pageview', 'event') ORDER BY e.ts DESC, e.id DESC LIMIT 20`, site, start)
 	if err != nil {
 		return Realtime{}, err
 	}
-	out := Realtime{Pages: pairs(pages), Sources: pairs(sources), Countries: pairs(countries), Minutes: minutes, Recent: []RecentRow{}}
+	out := Realtime{Pages: pairs(pages), Sources: pairs(sources), Countries: pairs(countries), Devices: pairs(devices), Cities: []CityCount{}, Minutes: minutes, Recent: []RecentRow{}}
 	if len(active) > 0 {
 		out.Visitors = numInt(active[0]["n"])
 	}
+	for _, r := range cities {
+		out.Cities = append(out.Cities, CityCount{Country: str(r["country"]), Region: strOr(r["region"], ""), City: strOr(r["city"], ""), Visitors: numInt(r["visitors"])})
+	}
 	for _, r := range recent {
 		out.Recent = append(out.Recent, RecentRow{Ts: numInt(r["ts"]), Kind: str(r["kind"]), Path: strOr(r["path"], ""), Name: strOr(r["name"], ""),
-			Country: strOr(r["country"], ""), City: strOr(r["city"], ""), Source: strOr(r["source"], ""), Device: strOr(r["device"], "")})
+			Country: strOr(r["country"], ""), City: strOr(r["city"], ""), Source: strOr(r["source"], ""), Device: strOr(r["device"], ""), Browser: strOr(r["browser"], "")})
 	}
 	return out, nil
 }
