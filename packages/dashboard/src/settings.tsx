@@ -341,11 +341,17 @@ function PrivacySignals({ site, onSaved }: { site: Site; onSaved: (site: Site) =
       <div class="field-row">
         <span class="field-label">{t("data.signals")}</span>
         <span class="field-hint">{rich("data.signalsHint", { attr: <code>data-dnt</code> })}</span>
-        <label class="invite-scope">
-          <input type="checkbox" checked={on} disabled={unknown || state === "saving"} onChange={(e) => change(e.currentTarget.checked)} />
-          {t("data.signalsOn")}
-        </label>
       </div>
+      {/* The same card as Core Web Vitals' switch, with a real checkbox underneath. */}
+      <label class={`toggle-card${on ? " on" : ""}${unknown || state === "saving" ? " busy" : ""}`}>
+        <input class="visually-hidden" type="checkbox" checked={on} disabled={unknown || state === "saving"} onChange={(e) => change(e.currentTarget.checked)} />
+        <span class="toggle-mark" aria-hidden="true">
+          <Icon name="check" />
+        </span>
+        <span class="toggle-text">
+          <strong>{t("data.signalsOn")}</strong>
+        </span>
+      </label>
       {unknown && site.remote ? <p class="settings-warning">{t("data.unreachable", { url: site.remote })}</p> : null}
       <div class="settings-actions">
         {error ? <span class="settings-error">{error}</span> : null}

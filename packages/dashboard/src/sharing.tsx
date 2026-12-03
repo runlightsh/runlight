@@ -25,16 +25,34 @@ function ShareRow({ site, share, home, onChanged }: { site: string; share: Share
       })
       .catch((err: Error) => setError(err.message));
   };
+  const cancel = () => {
+    setEditing(false);
+    setName(share.name);
+    setError("");
+  };
+  const form = `share-rename-${share.id}`;
   return (
-    <li>
+    <li class={editing ? "share-editing" : undefined}>
       <div class="domain-main">
         {editing ? (
-          <form class="share-rename" onSubmit={save}>
-            <input class="value" type="text" value={name} maxLength={100} autoFocus onInput={(e) => setName((e.target as HTMLInputElement).value)} />
-            <button type="submit" class="solid">
-              <Icon name="check" />
-              {t("share.save")}
-            </button>
+          <form class="share-rename" id={form} onSubmit={save}>
+            <input
+              class="value"
+              type="text"
+              value={name}
+              maxLength={100}
+              autoFocus
+              aria-label={t("share.rename")}
+              placeholder={t("share.namePlaceholder")}
+              onFocus={(e) => (e.target as HTMLInputElement).select()}
+              onInput={(e) => setName((e.target as HTMLInputElement).value)}
+              onKeyDown={(e) => {
+                // Escape leaves the rename, not the whole Settings sheet.
+                if (e.key !== "Escape") return;
+                e.stopPropagation();
+                cancel();
+              }}
+            />
           </form>
         ) : (
           <span class="share-name">{share.name || t("share.unnamed")}</span>
@@ -44,33 +62,46 @@ function ShareRow({ site, share, home, onChanged }: { site: string; share: Share
         </span>
       </div>
       <div class="domain-actions">
-        <button
-          type="button"
-          class="copy inline"
-          onClick={() =>
-            navigator.clipboard
-              ?.writeText(address(share, home))
-              .then(() => {
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1600);
-              })
-              .catch(() => {})
-          }
-        >
-          <Icon name={copied ? "check" : "copy"} />
-          {copied ? t("install.copied") : t("install.copy")}
-        </button>
-        <a class="copy inline" href={address(share, home)} target="_blank" rel="noopener noreferrer">
-          <Icon name="external" />
-          {t("share.open")}
-        </a>
-        {editing ? null : (
-          <button type="button" class="copy inline" onClick={() => setEditing(true)}>
-            <Icon name="edit" />
-            {t("share.rename")}
-          </button>
+        {editing ? (
+          <>
+            <button type="button" class="copy inline" onClick={cancel}>
+              <Icon name="x" />
+              {t("common.cancel")}
+            </button>
+            <button type="submit" form={form} class="copy inline primary" disabled={name.trim() === share.name}>
+              <Icon name="check" />
+              {t("share.save")}
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              class="copy inline"
+              onClick={() =>
+                navigator.clipboard
+                  ?.writeText(address(share, home))
+                  .then(() => {
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1600);
+                  })
+                  .catch(() => {})
+              }
+            >
+              <Icon name={copied ? "check" : "copy"} />
+              {copied ? t("install.copied") : t("install.copy")}
+            </button>
+            <a class="copy inline" href={address(share, home)} target="_blank" rel="noopener noreferrer">
+              <Icon name="external" />
+              {t("share.open")}
+            </a>
+            <button type="button" class="copy inline" onClick={() => setEditing(true)}>
+              <Icon name="edit" />
+              {t("share.rename")}
+            </button>
+            <DeleteButton name={share.name || t("share.unnamed")} onDelete={() => void api.deleteShare(site, share.id).then(onChanged).catch((err: Error) => setError(err.message))} />
+          </>
         )}
-        <DeleteButton name={share.name || t("share.unnamed")} onDelete={() => void api.deleteShare(site, share.id).then(onChanged).catch((err: Error) => setError(err.message))} />
       </div>
       {error ? <span class="settings-error">{error}</span> : null}
     </li>

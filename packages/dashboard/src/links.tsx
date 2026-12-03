@@ -361,12 +361,12 @@ function LinkTiles({ stats }: { stats: LinkStats }) {
       </div>
       <div>
         <span>{t("links.topSource")}</span>
-        <strong class="link-tile-text">{source ? label("source", source.value) : t("links.noneYet")}</strong>
+        <strong class="link-tile-text">{source ? label("source", source.value) : t("links.nothingYet")}</strong>
         {source ? <em>{tn("links.total", Number(source.events ?? 0), { n: count(Number(source.events ?? 0)) })}</em> : null}
       </div>
       <div>
         <span>{t("links.topCountry")}</span>
-        <strong class="link-tile-text">{country ? `${flag(country.value)} ${countryName(country.value)}` : t("links.noneYet")}</strong>
+        <strong class="link-tile-text">{country ? `${flag(country.value)} ${countryName(country.value)}` : t("links.nothingYet")}</strong>
         {country ? <em>{tn("links.total", Number(country.events ?? 0), { n: count(Number(country.events ?? 0)) })}</em> : null}
       </div>
     </div>
@@ -538,21 +538,26 @@ export function LinkManager({ view, site, readOnly, onClose, onChanged }: { view
                       <span class="link-date">{t("links.createdOn", { date: created(l) })}</span>
                     </button>
                   </td>
-                  <td class="numeric lead">
-                    {count(l.clicks ?? 0)}
-                    <span class="link-unit">{t("links.clicks")}</span>
-                  </td>
-                  <td class="numeric link-actions">
-                    <Copy text={address} small />
-                    {readOnly ? null : (
-                      <>
-                        <button type="button" class="copy inline" onClick={() => setEditing(l)}>
-                          <Icon name="edit" />
-                          {t("links.editButton")}
-                        </button>
-                        <DeleteButton name={l.name} hint={t("links.confirmDelete", { name: l.name })} onDelete={() => api.deleteLink(site, l.id).then(changed, (e: Error) => setMessage({ text: e.message, failures: [] }))} />
-                      </>
-                    )}
+                  {/* The clicks and the buttons share one cell, so a button that grows (Confirm delete) moves only its own row. */}
+                  <td class="numeric link-end">
+                    <div class="link-end-in">
+                      <span class="link-count">
+                        {count(l.clicks ?? 0)}
+                        <span class="link-unit">{t("links.clicks")}</span>
+                      </span>
+                      <span class="link-actions">
+                        <Copy text={address} small />
+                        {readOnly ? null : (
+                          <>
+                            <button type="button" class="copy inline" onClick={() => setEditing(l)}>
+                              <Icon name="edit" />
+                              {t("links.editButton")}
+                            </button>
+                            <DeleteButton name={l.name} hint={t("links.confirmDelete", { name: l.name })} onDelete={() => api.deleteLink(site, l.id).then(changed, (e: Error) => setMessage({ text: e.message, failures: [] }))} />
+                          </>
+                        )}
+                      </span>
+                    </div>
                   </td>
                 </tr>
               );
@@ -639,14 +644,12 @@ export function LinksPanel({ view, site, readOnly }: { view: View; site: string;
           {readOnly ? null : (
             <>
               {links?.length ? (
-                <button type="button" class="box-button" onClick={() => openInTab("links:manage") || setOpen("manage")}>
+                <button type="button" class="tool" title={t("links.manage")} aria-label={t("links.manage")} onClick={() => openInTab("links:manage") || setOpen("manage")}>
                   <Icon name="list" />
-                  {t("links.manage")}
                 </button>
               ) : null}
-              <button type="button" class="box-button solid" onClick={() => openInTab("links:new") || setOpen("new")}>
+              <button type="button" class="tool" title={t("links.new")} aria-label={t("links.new")} onClick={() => openInTab("links:new") || setOpen("new")}>
                 <Icon name="plus" />
-                {t("links.new")}
               </button>
             </>
           )}
