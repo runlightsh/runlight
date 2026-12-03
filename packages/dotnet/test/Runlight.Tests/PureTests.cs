@@ -239,6 +239,7 @@ public sealed class PureTests
                 ["pageviewId"] = p.PageviewId,
                 ["engagedMs"] = p.EngagedMs,
                 ["scroll"] = p.Scroll,
+                ["vitals"] = p.Vitals,
             };
             if (J(got) != J(c.Get("payload")))
             {

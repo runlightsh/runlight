@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Runlight.Http;
 
 namespace Runlight;
@@ -17,7 +18,7 @@ public sealed class Payload
 
     private const int MaxProps = 30;
 
-    /// <summary>"pageview", "event", or "engagement".</summary>
+    /// <summary>"pageview", "event", "engagement", or "vitals".</summary>
     public required string Kind { get; init; }
 
     public required string Site { get; init; }
@@ -44,6 +45,50 @@ public sealed class Payload
     public long EngagedMs { get; init; }
 
     public long? Scroll { get; init; }
+
+    /// <summary>
+    /// A page's Core Web Vitals on a "vitals" hit, as they are stored: { lcp, inp, cls, fcp, ttfb }, times in
+    /// milliseconds and layout shift in thousandths, each rounded (see <see cref="RoundVital"/>), or null when the
+    /// browser could not measure it. INP is null on a page nobody interacted with. Null on every other kind of hit.
+    /// </summary>
+    public JsObject? Vitals { get; init; }
+
+    /// <summary>No page takes a minute to paint; anything longer is a clock that jumped, and is dropped.</summary>
+    private const double MaxVitalMs = 60_000;
+
+    /// <summary>
+    /// A time as it is kept: rounded up to 10 ms, or 100 ms past ten seconds. Up, so a value never grades better
+    /// than it was: Google's lines all fall on a step, and 2501 ms is kept as 2510, over the 2500 line, where
+    /// rounding to the nearest would keep it as 2500, good. The steps keep the values a report sorts through few.
+    /// </summary>
+    public static long RoundVital(double ms)
+    {
+        double step = ms <= 10_000 ? 10 : 100;
+        return (long)(Math.Ceiling(ms / step) * step);
+    }
+
+    /// <summary>
+    /// Layout shift in thousandths, rounded up for the same reason: to one thousandth up to 1, then to ten, up
+    /// to 10. Google's lines (0.1 and 0.25) fall on a step.
+    /// </summary>
+    public static long RoundShift(double score)
+    {
+        // In whole ten-thousandths first, as the tracker sends it, so 0.07 is 700 and not 70.00000000000001 thousandths.
+        double tenThousandths = Js.Round(Math.Min(10, score) * 10_000);
+        return tenThousandths <= 10_000 ? (long)Math.Ceiling(tenThousandths / 10) : (long)(Math.Ceiling(tenThousandths / 100) * 10);
+    }
+
+    private static JsObject? VitalsOf(object? value)
+    {
+        if (value is not JsObject v)
+        {
+            return null;
+        }
+        static object? Ms(object? x) => Json.TryNumberOf(x, out double n) && double.IsFinite(n) && n >= 0 && n <= MaxVitalMs ? RoundVital(n) : null;
+        object? shift = Json.TryNumberOf(v.Get("c"), out double c) && double.IsFinite(c) && c >= 0 ? RoundShift(c) : null;
+        var output = new JsObject { ["lcp"] = Ms(v.Get("l")), ["inp"] = Ms(v.Get("i")), ["cls"] = shift, ["fcp"] = Ms(v.Get("f")), ["ttfb"] = Ms(v.Get("t")) };
+        return output.Any(pair => pair.Value != null) ? output : null;
+    }
 
     /// <summary>A string as it came, cut to <paramref name="max"/> UTF-16 units: for a URL, which the parser then encodes.</summary>
     private static string Str(object? value, int max) => value is string s ? Js.WellFormed(Js.Slice(s, 0, max)) : "";
@@ -165,7 +210,7 @@ public sealed class Payload
         }
 
         object? kind = body.Get("k");
-        if (kind is not ("pageview" or "event" or "engagement"))
+        if (kind is not ("pageview" or "event" or "engagement" or "vitals"))
         {
             return null;
         }
@@ -191,7 +236,12 @@ public sealed class Payload
                 return null;
             }
         }
-        if (k == "engagement" && pageviewId.Length == 0)
+        if ((k == "engagement" || k == "vitals") && pageviewId.Length == 0)
+        {
+            return null;
+        }
+        var measured = k == "vitals" ? VitalsOf(body.Get("v")) : null;
+        if (k == "vitals" && measured == null)
         {
             return null;
         }
@@ -211,6 +261,7 @@ public sealed class Payload
             PageviewId = pageviewId,
             EngagedMs = k == "engagement" ? Int(body.Get("e"), 0, MaxEngagedMs) ?? 0 : 0,
             Scroll = Int(body.Get("d"), 0, 100),
+            Vitals = measured,
         };
     }
 }

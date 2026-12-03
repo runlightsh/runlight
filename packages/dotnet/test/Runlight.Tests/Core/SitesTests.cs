@@ -201,12 +201,14 @@ public sealed class SitesTests : CoreTestCase
         string id = site.Str("id")!;
         await rl.SetRetentionAsync(id, 12);
         await rl.SetPrivacySignalsAsync(id, true);
+        await rl.SetVitalsAsync(id, true);
         await rl.Store.SetSettingAsync("observe-key:" + id, "rlo_x");
         await rl.Store.SetSettingAsync("import:umami-visits:" + id + ":w1", "{}");
         await rl.DeleteSiteAsync(id);
         await rl.IdleAsync();
         Assert.Null(await rl.Store.SettingAsync("retention:" + id));
         Assert.Null(await rl.Store.SettingAsync("signals:" + id));
+        Assert.Null(await rl.Store.SettingAsync("vitals:" + id));
         Assert.Null(await rl.Store.SettingAsync("observe-key:" + id));
         Assert.Null(await rl.Store.SettingAsync("import:umami-visits:" + id + ":w1"));
     }

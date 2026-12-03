@@ -414,7 +414,7 @@ public sealed partial class SqlStore
         }).ToList();
     }
 
-    /// <summary>{ visitors, pages, sources, countries, minutes, recent }.</summary>
+    /// <summary>{ visitors, pages, sources, countries, devices, cities, minutes, recent }.</summary>
     public async Task<JsObject> RealtimeAsync(string site, long now, CancellationToken cancellationToken = default)
     {
         long since = now - 5 * 60_000;
@@ -453,8 +453,16 @@ public sealed partial class SqlStore
             "SELECT s.country AS value, COUNT(*) AS visitors FROM " + latest + " JOIN rl_sessions s ON s.id = l.session\n       WHERE l.n = 1 AND s.country <> '' GROUP BY s.country ORDER BY visitors DESC, s.country" + TextOrder() + " LIMIT 10",
             A(site, since),
             cancellationToken).ConfigureAwait(false);
+        var cities = await Db.AllAsync(
+            "SELECT s.country AS country, s.region AS region, s.city AS city, COUNT(*) AS visitors FROM " + latest + " JOIN rl_sessions s ON s.id = l.session\n       WHERE l.n = 1 AND s.country <> '' GROUP BY s.country, s.region, s.city\n       ORDER BY visitors DESC, s.country" + TextOrder() + ", s.region" + TextOrder() + ", s.city" + TextOrder() + " LIMIT 100",
+            A(site, since),
+            cancellationToken).ConfigureAwait(false);
+        var devices = await Db.AllAsync(
+            "SELECT s.device AS value, COUNT(*) AS visitors FROM " + latest + " JOIN rl_sessions s ON s.id = l.session\n       WHERE l.n = 1 AND s.device <> '' GROUP BY s.device ORDER BY visitors DESC, s.device" + TextOrder() + " LIMIT 10",
+            A(site, since),
+            cancellationToken).ConfigureAwait(false);
         var recent = await Db.AllAsync(
-            "SELECT e.ts, e.kind, e.path, e.name, s.country, s.city, s.source, s.device FROM rl_events e JOIN rl_sessions s ON s.id = e.session\n       WHERE e.site = ? AND e.ts >= ? AND e.kind IN ('pageview', 'event') ORDER BY e.ts DESC, e.id DESC LIMIT 20",
+            "SELECT e.ts, e.kind, e.path, e.name, s.country, s.city, s.source, s.device, s.browser FROM rl_events e JOIN rl_sessions s ON s.id = e.session\n       WHERE e.site = ? AND e.ts >= ? AND e.kind IN ('pageview', 'event') ORDER BY e.ts DESC, e.id DESC LIMIT 20",
             A(site, start),
             cancellationToken).ConfigureAwait(false);
         static List<object?> Pairs(List<JsObject> rows) => [.. rows.Select(row => (object?)new JsObject { ["value"] = Sql.S(row.Get("value")), ["visitors"] = Sql.Num(row.Get("visitors")) })];
@@ -464,6 +472,14 @@ public sealed partial class SqlStore
             ["pages"] = Pairs(pages),
             ["sources"] = Pairs(sources),
             ["countries"] = Pairs(countries),
+            ["devices"] = Pairs(devices),
+            ["cities"] = cities.Select(row => (object?)new JsObject
+            {
+                ["country"] = Sql.S(row.Get("country")),
+                ["region"] = Sql.S(row.Get("region")),
+                ["city"] = Sql.S(row.Get("city")),
+                ["visitors"] = Sql.Num(row.Get("visitors")),
+            }).ToList(),
             ["minutes"] = minutes.Select(m => (object?)m).ToList(),
             ["recent"] = recent.Select(r => (object?)new JsObject
             {
@@ -475,6 +491,7 @@ public sealed partial class SqlStore
                 ["city"] = Sql.S(r.Get("city")),
                 ["source"] = Sql.S(r.Get("source")),
                 ["device"] = Sql.S(r.Get("device")),
+                ["browser"] = Sql.S(r.Get("browser")),
             }).ToList(),
         };
     }

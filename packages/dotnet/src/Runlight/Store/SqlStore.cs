@@ -346,7 +346,7 @@ public sealed partial class SqlStore
         await TransactionAsync(
             async store =>
             {
-                foreach (string table in new[] { "rl_events", "rl_sessions", "rl_links", "rl_link_domains", "rl_shares", "rl_goals", "rl_funnels", "rl_reports", "rl_tokens", "rl_rollups", "rl_rollup_days", "rl_import_days", "rl_imports", "rl_sites" })
+                foreach (string table in new[] { "rl_events", "rl_sessions", "rl_vitals", "rl_links", "rl_link_domains", "rl_shares", "rl_goals", "rl_funnels", "rl_reports", "rl_tokens", "rl_rollups", "rl_rollup_days", "rl_import_days", "rl_imports", "rl_sites" })
                 {
                     await store.Db.RunAsync("DELETE FROM " + table + " WHERE " + (table == "rl_sites" ? "id" : "site") + " = ?", A(id), cancellationToken).ConfigureAwait(false);
                 }
@@ -401,10 +401,13 @@ public sealed partial class SqlStore
                         A(site, start, to + Sql.EventTailMs, site, start, to),
                         cancellationToken).ConfigureAwait(false);
                     await store.Db.RunAsync("DELETE FROM rl_events WHERE site = ? AND ts < ?", A(site, to), cancellationToken).ConfigureAwait(false);
+                    await store.Db.RunAsync("DELETE FROM rl_vitals WHERE site = ? AND ts < ?", A(site, to), cancellationToken).ConfigureAwait(false);
                     await store.Db.RunAsync("DELETE FROM rl_sessions WHERE site = ? AND started_at < ?", A(site, to), cancellationToken).ConfigureAwait(false);
                 },
                 cancellationToken).ConfigureAwait(false);
         }
+        // Vitals go by their own time, whether or not a visit that old was left to find above.
+        await Db.RunAsync("DELETE FROM rl_vitals WHERE site = ? AND ts < ?", A(site, ts), cancellationToken).ConfigureAwait(false);
         // A day that lost any of its visits is built again later, from what is left.
         await ClearRollupsAsync(site, before: ts, cancellationToken: cancellationToken).ConfigureAwait(false);
         // Imported days go as visits do, and an import left with none goes too.
@@ -432,6 +435,14 @@ public sealed partial class SqlStore
         {
             await Db.RunAsync(
                 "DELETE FROM rl_events WHERE site = ? AND ts >= ? AND ts < ? AND session <> '' AND NOT EXISTS (SELECT 1 FROM rl_sessions s WHERE s.id = rl_events.session)",
+                A(site, at, at + piece),
+                cancellationToken).ConfigureAwait(false);
+        }
+        // Vitals whose visit is gone go too, a piece at a time like the events.
+        for (double? at = await OldestAsync("rl_vitals", "ts", site, from, cancellationToken).ConfigureAwait(false); at != null && at < until; at = await OldestAsync("rl_vitals", "ts", site, at + piece, cancellationToken).ConfigureAwait(false))
+        {
+            await Db.RunAsync(
+                "DELETE FROM rl_vitals WHERE site = ? AND ts >= ? AND ts < ? AND session <> '' AND NOT EXISTS (SELECT 1 FROM rl_sessions s WHERE s.id = rl_vitals.session)",
                 A(site, at, at + piece),
                 cancellationToken).ConfigureAwait(false);
         }
