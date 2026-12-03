@@ -3,16 +3,16 @@
    their own steps for dark mode. */
 
 :root {
-  --page: #f4f4f5;
+  --page: #f5f5f6;
   --card: #ffffff;
   --sunk: #fafafa;
-  --ink: #000000;
+  --ink: #0a0a0b;
   /* Both text greys reach WCAG AA's 4.5:1 on every surface they sit on, the faint one too. */
   --muted: #52525b;
   --faint: #6b6b73;
-  --line: #e4e4e7;
-  --bar: #f1f1f3;
-  --bar-hover: #e7e7ea;
+  --line: #e6e6e9;
+  --bar: #f2f2f4;
+  --bar-hover: #e8e8eb;
   --up: #15803d;
   --down: #b91c1c;
   --warn: #b45309;
@@ -31,7 +31,21 @@
   --q5: #256abf;
   --q6: #184f95;
   --fill: 0.14;
-  --shadow: 0 10px 30px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08);
+  --shadow: 0 16px 40px rgba(9, 9, 11, 0.14), 0 2px 6px rgba(9, 9, 11, 0.06);
+  /* Cards sit on the page with a hairline and the softest lift. */
+  --lift: 0 1px 2px rgba(9, 9, 11, 0.04), 0 1px 1px rgba(9, 9, 11, 0.02);
+  --lift-hover: 0 4px 14px rgba(9, 9, 11, 0.07), 0 1px 2px rgba(9, 9, 11, 0.04);
+  --radius: 14px;
+  --radius-sm: 9px;
+  /* Runlight's lamp green, for what is live or on; never for data. */
+  --lamp: #16a34a;
+  /* Google's grades for Core Web Vitals. */
+  --good: #15803d;
+  --improve: #c2410c;
+  --poor: #b91c1c;
+  --good-soft: #dcfce7;
+  --improve-soft: #ffedd5;
+  --poor-soft: #fee2e2;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   color-scheme: light;
@@ -39,18 +53,18 @@
 
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) {
-    --page: #09090b;
-    --card: #141417;
-    --sunk: #1a1a1e;
+    --page: #0a0a0c;
+    --card: #131316;
+    --sunk: #18181c;
     --ink: #ffffff;
     --muted: #a1a1aa;
     --faint: #8a8a94;
-    --line: #27272a;
-    --bar: #1f1f23;
-    --bar-hover: #29292e;
+    --line: #25252b;
+    --bar: #1d1d22;
+    --bar-hover: #27272d;
     --up: #4ade80;
     --down: #f87171;
-  --warn: #fbbf24;
+    --warn: #fbbf24;
     --s1: #3987e5;
     --s2: #d95926;
     --s3: #199e70;
@@ -67,20 +81,29 @@
     --q6: #9ec5f4;
     --fill: 0.2;
     --shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+    --lift: 0 0 0 1px rgba(255, 255, 255, 0.015), 0 1px 2px rgba(0, 0, 0, 0.4);
+    --lift-hover: 0 0 0 1px rgba(255, 255, 255, 0.03), 0 6px 18px rgba(0, 0, 0, 0.45);
+    --lamp: #4ade80;
+    --good: #4ade80;
+    --improve: #fb923c;
+    --poor: #f87171;
+    --good-soft: rgba(74, 222, 128, 0.14);
+    --improve-soft: rgba(251, 146, 60, 0.14);
+    --poor-soft: rgba(248, 113, 113, 0.14);
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --page: #09090b;
-  --card: #141417;
-  --sunk: #1a1a1e;
+  --page: #0a0a0c;
+  --card: #131316;
+  --sunk: #18181c;
   --ink: #ffffff;
   --muted: #a1a1aa;
   --faint: #8a8a94;
-  --line: #27272a;
-  --bar: #1f1f23;
-  --bar-hover: #29292e;
+  --line: #25252b;
+  --bar: #1d1d22;
+  --bar-hover: #27272d;
   --up: #4ade80;
   --down: #f87171;
   --warn: #fbbf24;
@@ -100,6 +123,15 @@
   --q6: #9ec5f4;
   --fill: 0.2;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+  --lift: 0 0 0 1px rgba(255, 255, 255, 0.015), 0 1px 2px rgba(0, 0, 0, 0.4);
+  --lift-hover: 0 0 0 1px rgba(255, 255, 255, 0.03), 0 6px 18px rgba(0, 0, 0, 0.45);
+  --lamp: #4ade80;
+  --good: #4ade80;
+  --improve: #fb923c;
+  --poor: #f87171;
+  --good-soft: rgba(74, 222, 128, 0.14);
+  --improve-soft: rgba(251, 146, 60, 0.14);
+  --poor-soft: rgba(248, 113, 113, 0.14);
   color-scheme: dark;
 }
 
@@ -117,6 +149,8 @@ body {
   color: var(--ink);
   font: 15px/1.45 var(--sans);
   font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 button,
@@ -348,10 +382,23 @@ main {
 .live {
   display: inline-flex;
   align-items: center;
+  align-self: flex-start;
   gap: 7px;
-  font: 12px var(--mono);
+  margin-top: 5px;
+  padding: 2px 9px 2px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--sunk);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font: 500 12.5px var(--sans);
   color: var(--muted);
   white-space: nowrap;
+}
+
+.live:has(.beat.on) {
+  background: color-mix(in srgb, var(--lamp) 10%, var(--card));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lamp) 28%, transparent);
+  color: var(--ink);
 }
 
 .beat {
@@ -362,14 +409,14 @@ main {
 }
 
 .beat.on {
-  background: var(--up);
-  box-shadow: 0 0 0 0 var(--up);
+  background: var(--lamp);
+  box-shadow: 0 0 0 0 var(--lamp);
   animation: beat 2.4s ease-out infinite;
 }
 
 @keyframes beat {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--up) 55%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--lamp) 55%, transparent);
   }
   70%,
   100% {
@@ -413,10 +460,12 @@ main {
   height: 38px;
   padding: 0 12px 0 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--card);
+  box-shadow: var(--lift);
   cursor: pointer;
   white-space: nowrap;
+  transition: box-shadow 0.15s, border-color 0.15s;
 }
 
 .picker-button:hover {
@@ -655,16 +704,24 @@ main {
   color: var(--muted);
 }
 
+/* A drawn X, centred in its square: a typed × sits on the font's baseline, off the middle. */
 .filter button {
+  display: grid;
+  place-items: center;
+  flex: none;
   width: 26px;
   height: 26px;
+  padding: 0;
   border: 0;
   border-radius: 4px;
   background: none;
   cursor: pointer;
   color: var(--muted);
-  font-size: 17px;
-  line-height: 1;
+}
+
+.filter button .icon {
+  width: 12px;
+  height: 12px;
 }
 
 .filter button:hover {
@@ -767,8 +824,8 @@ main {
 .metrics {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 10px;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
 .metric {
@@ -776,35 +833,38 @@ main {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 4px;
-  padding: 14px;
+  padding: 14px 16px 34px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--card);
+  box-shadow: var(--lift);
   text-align: left;
   cursor: pointer;
   overflow: hidden;
-  transition: border-color 0.15s, transform 0.15s;
+  transition: border-color 0.18s, box-shadow 0.18s, background-color 0.18s;
 }
 
 /* A straight-ended strip, inset to where the card's corners begin. */
 .metric::before {
   content: "";
   position: absolute;
-  inset: 0 10px auto;
+  inset: 0 14px auto;
   height: 3px;
+  border-radius: 0 0 3px 3px;
   background: var(--c);
   opacity: 0;
   transition: opacity 0.15s;
 }
 
 .metric:hover {
-  border-color: var(--faint);
+  box-shadow: var(--lift-hover);
 }
 
 .metric.on {
-  border-color: color-mix(in srgb, var(--c) 55%, var(--line));
+  border-color: color-mix(in srgb, var(--c) 45%, var(--line));
+  background: color-mix(in srgb, var(--c) 4%, var(--card));
 }
 
 .metric.on::before {
@@ -814,9 +874,7 @@ main {
 .metric-label {
   display: flex;
   align-items: center;
-  font: 11px var(--mono);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font: 500 12.5px var(--sans);
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -828,10 +886,53 @@ main {
 }
 
 .metric-value {
-  font-size: 27px;
+  font-size: 28px;
   font-weight: 650;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
   line-height: 1.15;
+}
+
+/* The metric's shape through the range, faint along the bottom of its card, stronger once it is charted. */
+.metric-spark {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: 26px;
+  pointer-events: none;
+  opacity: 0.35;
+  transition: opacity 0.18s;
+}
+
+.metric:hover .metric-spark {
+  opacity: 0.6;
+}
+
+.metric-spark-line {
+  fill: none;
+  stroke: var(--faint);
+  stroke-width: 1.4;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+  opacity: 0.5;
+}
+
+.metric-spark-area {
+  fill: var(--faint);
+  opacity: 0.06;
+}
+
+.metric.on .metric-spark {
+  opacity: 1;
+}
+
+.metric.on .metric-spark-line {
+  stroke: var(--c);
+  opacity: 0.7;
+}
+
+.metric.on .metric-spark-area {
+  fill: var(--c);
+  opacity: 0.1;
 }
 
 .metric-foot {
@@ -847,7 +948,7 @@ main {
 }
 
 .delta {
-  font: 12px var(--mono);
+  font: 600 12px var(--sans);
   white-space: nowrap;
 }
 
@@ -876,9 +977,11 @@ main {
 }
 
 .overview > .chart {
+  padding-top: 8px;
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius);
+  box-shadow: var(--lift);
 }
 
 .legend {
@@ -912,12 +1015,23 @@ main {
 
 .axis {
   fill: var(--faint);
-  font: 11px var(--mono);
+  font: 11px var(--sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .series .area {
   fill: var(--c);
-  fill-opacity: var(--fill);
+  fill-opacity: 1;
+}
+
+.series .fade-top {
+  stop-color: var(--c);
+  stop-opacity: calc(var(--fill) * 1.7);
+}
+
+.series .fade-bottom {
+  stop-color: var(--c);
+  stop-opacity: 0.01;
 }
 
 .series .line {
@@ -944,9 +1058,9 @@ main {
   top: 10px;
   min-width: 170px;
   margin-left: 14px;
-  padding: 9px 11px;
+  padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--card);
   font-size: 13px;
   pointer-events: none;
@@ -960,7 +1074,7 @@ main {
 .tip-when {
   display: block;
   margin-bottom: 4px;
-  font: 11px var(--mono);
+  font: 500 12px var(--sans);
   color: var(--muted);
 }
 
@@ -988,10 +1102,15 @@ main {
 .panel {
   grid-column: span 5;
   min-width: 0;
-  padding: 18px 18px 14px;
+  padding: 20px 20px 16px;
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius);
+  box-shadow: var(--lift);
+}
+
+.panel.full {
+  grid-column: 1 / -1;
 }
 
 .panel.wide {
@@ -1000,21 +1119,22 @@ main {
 
 .panel-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-height: 30px;
   margin-bottom: 14px;
 }
 
 .panel h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 650;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
 
 .aside {
-  font: 12px var(--mono);
+  font: 450 12.5px var(--sans);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -1076,25 +1196,51 @@ h2 .aside {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--sunk);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
-.tab {
-  padding: 3px 8px;
+.tab,
+.seg {
+  padding: 4px 10px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 7px;
   background: none;
-  font: 12px var(--mono);
+  font: 500 12.5px var(--sans);
   color: var(--muted);
   cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s, background-color 0.15s, box-shadow 0.15s;
 }
 
-.tab:hover {
+.tab:hover,
+.seg:hover {
   color: var(--ink);
 }
 
-.tab.on {
-  color: var(--card);
-  background: var(--ink);
+.tab.on,
+.seg.on {
+  color: var(--ink);
+  background: var(--card);
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.08), 0 0 0 1px var(--line);
+}
+
+/* Tabs that sit apart from a box's title, as the live view's and a vital's are. */
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--sunk);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.segmented.small .seg {
+  padding: 3px 9px;
+  font-size: 12px;
 }
 
 .mix {
@@ -1178,9 +1324,9 @@ h2 .aside {
 .cols {
   display: flex;
   justify-content: space-between;
-  padding: 0 10px 6px;
-  font: 11px var(--mono);
-  letter-spacing: 0.04em;
+  padding: 0 10px 7px;
+  font: 600 11px var(--sans);
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--faint);
 }
@@ -1207,8 +1353,9 @@ h2 .aside {
 .bar {
   position: absolute;
   inset: 0 auto 0 0;
-  border-radius: 5px;
+  border-radius: 7px;
   background: var(--bar);
+  transition: background-color 0.15s;
 }
 
 .rows li:hover .bar {
@@ -1256,7 +1403,7 @@ button.name:hover {
   min-width: 44px;
   padding-right: 10px;
   text-align: right;
-  font-weight: 550;
+  font-weight: 600;
 }
 
 .empty {
@@ -1615,13 +1762,15 @@ button.name:hover {
   height: 38px;
   padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--card);
+  box-shadow: var(--lift);
   cursor: pointer;
+  transition: box-shadow 0.15s, border-color 0.15s;
 }
 
 .filter-button:hover {
-  border-color: var(--faint);
+  box-shadow: var(--lift-hover);
 }
 
 /* Shown only when the view differs from the default; quieter than the controls beside it. */
@@ -1893,8 +2042,10 @@ body.locked {
 
 .value:focus {
   outline: none;
-  border-color: var(--ink);
+  border-color: color-mix(in srgb, var(--ink) 60%, var(--line));
   background-color: var(--card);
+  /* A soft ring, not a heavy outline, so a focused field reads as active without shouting. */
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 8%, transparent);
 }
 
 /* Dropdowns styled as text boxes: the same drawn chevron as .field, clear of the edge. */
@@ -2259,7 +2410,7 @@ select.value:focus {
   width: min(760px, 100%);
   height: min(calc(82 * var(--vh)), 900px);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 16px;
   background: var(--card);
   box-shadow: var(--shadow);
   animation: fade 0.15s ease-out;
@@ -2267,8 +2418,7 @@ select.value:focus {
 
 .sheet-sub {
   margin-left: 6px;
-  font: 13px var(--mono);
-  font-weight: 400;
+  font: 450 13px var(--sans);
   color: var(--muted);
 }
 
@@ -2587,6 +2737,34 @@ h1 .home:hover {
 .settings-tab:hover {
   color: var(--ink);
   background: var(--bar);
+}
+
+/* The link to the docs sits under the sections, set apart by a rule, with the mark that it opens elsewhere. */
+/* The docs link sits under a divider of its own, with room between, so its hover never meets the line. */
+.settings-docs {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 21px;
+  text-decoration: none;
+}
+
+.settings-docs::before {
+  content: "";
+  position: absolute;
+  top: -11px;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--line);
+  pointer-events: none;
+}
+
+.settings-docs .icon {
+  width: 14px;
+  height: 14px;
+  opacity: 0.7;
 }
 
 .settings-tab.on {
@@ -3772,79 +3950,132 @@ a.copy.inline {
 /* Realtime */
 
 button.live {
-  border: 0;
-  padding: 0;
-  background: none;
-  font: inherit;
-  font-size: 14px;
-  color: inherit;
+  font: 500 12.5px var(--sans);
   cursor: pointer;
+  transition: background-color 0.15s, box-shadow 0.15s;
 }
 
 button.live:hover {
   color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  box-shadow: inset 0 0 0 1px var(--faint);
+}
+
+.live-sheet.list-sheet.wide {
+  width: min(1180px, 100%);
+  height: min(calc(88 * var(--vh)), 860px);
+}
+
+/* The header sits apart from what it heads, as the map runs edge to edge under it. */
+.live-sheet .drawer-head {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
 }
 
 .live-body {
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  padding: 4px 24px 24px;
+  flex: 1;
+  min-height: 0;
+  padding: 0 0 0 16px;
+  overflow: hidden;
+}
+
+.live-layout {
+  display: grid;
+  grid-template-columns: minmax(300px, 360px) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+/* The map across the top of the wider column, the feed of what just happened under it. */
+.live-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--line);
   overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.live-main .feed {
+  padding: 18px 24px 24px;
+}
+
+.live-side {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-height: 0;
+  padding: 20px 24px 24px 8px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 .live-count {
   display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.live-kicker {
+  display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 8px;
   margin: 0;
-  font-size: 22px;
-  letter-spacing: -0.01em;
-}
-
-.live-count .beat {
-  width: 10px;
-  height: 10px;
-}
-
-.live-hint {
-  flex-basis: 100%;
+  font-weight: 600;
   font-size: 13px;
-  letter-spacing: 0;
+  /* The dot keeps the lamp's green; the word takes the darker green, which is readable at this size. */
+  color: var(--good);
+}
+
+.live-caption {
+  max-width: 26ch;
+  margin: 6px 0 0;
+  font-size: 13px;
   color: var(--muted);
 }
 
-.minutes-note {
-  margin: 0 0 8px;
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--muted);
+.live-number {
+  margin: -6px 0 0;
+  font-size: 56px;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.04em;
 }
 
 .minute-bars {
   display: flex;
   align-items: stretch;
   gap: 3px;
-  height: 96px;
-  border-bottom: 1px solid var(--line);
+  height: 64px;
 }
 
 .minute {
   display: flex;
   align-items: flex-end;
   flex: 1;
+  border-radius: 3px;
   cursor: default;
 }
 
 .minute-bar {
   display: block;
   width: 100%;
-  border-radius: 4px 4px 0 0;
+  border-radius: 3px;
   background: var(--s1);
-  opacity: 0.75;
+  opacity: 0.55;
+  transition: opacity 0.12s;
+}
+
+.minute-bar.zero {
+  height: 2px !important;
+  background: var(--line);
+  opacity: 1;
+}
+
+.minute.last .minute-bar:not(.zero) {
+  opacity: 0.9;
 }
 
 .minute.on .minute-bar {
@@ -3853,25 +4084,34 @@ button.live:hover {
 
 .minute.on {
   background: var(--sunk);
-  border-radius: 4px 4px 0 0;
 }
 
 .minute-axis {
   display: flex;
   justify-content: space-between;
-  margin-top: 6px;
-  font-family: var(--mono);
-  font-size: 11px;
+  margin-top: 8px;
+  font-size: 12px;
   color: var(--muted);
 }
 
-.mini-grid.three {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+.live-now {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.live-now .segmented {
+  align-self: flex-start;
+}
+
+.live-rows li {
+  height: 36px;
 }
 
 .feed h3 {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: 14px;
+  font-weight: 650;
 }
 
 .feed ol {
@@ -3880,42 +4120,1485 @@ button.live:hover {
   list-style: none;
 }
 
-.feed li {
+.feed-item {
   display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 9px 0;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 8px;
+  margin: 0 -8px;
+  width: calc(100% + 16px);
+  border: 0;
   border-top: 1px solid var(--line);
-  font-size: 14px;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+
+.feed li:first-child .feed-item {
+  border-top-color: transparent;
+}
+
+.feed-item:hover:not(:disabled),
+.feed-item.on {
+  border-radius: 10px;
+  border-top-color: transparent;
+  background: var(--sunk);
+}
+
+.feed li:has(.feed-item:hover:not(:disabled), .feed-item.on) + li .feed-item {
+  border-top-color: transparent;
+}
+
+.feed-item:disabled {
+  cursor: default;
 }
 
 .feed-flag {
+  display: grid;
   flex: none;
-  width: 20px;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--sunk);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 17px;
 }
 
-.feed-text {
+.feed-item.on .feed-flag {
+  box-shadow: inset 0 0 0 2px var(--lamp);
+}
+
+.feed-main {
+  display: flex;
+  flex-direction: column;
   flex: 1;
+  gap: 2px;
   min-width: 0;
+}
+
+.feed-what {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.feed-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 13.5px var(--mono);
+}
+
+.feed-event {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--s7) 12%, var(--card));
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.feed-event + .feed-path {
+  font-family: var(--sans);
+  font-weight: 400;
   color: var(--muted);
 }
 
-.feed-text strong {
-  font-weight: 600;
-  color: var(--ink);
-  word-break: break-all;
+.feed-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--muted);
 }
 
 .feed-time {
   flex: none;
-  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.live-map {
+  position: relative;
+  flex: none;
+  aspect-ratio: 960 / 470;
+  border-bottom: 1px solid var(--line);
+  background: var(--sunk);
+  overflow: hidden;
+}
+
+.live-map svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 10px 14px;
+}
+
+.live-land {
+  fill: color-mix(in srgb, var(--ink) 9%, var(--sunk));
+  stroke: var(--sunk);
+  stroke-width: 0.6;
+}
+
+.live-land.on {
+  fill: color-mix(in srgb, var(--ink) 14%, var(--sunk));
+}
+
+.live-dot {
+  fill: var(--ink);
+  stroke: var(--sunk);
+  stroke-width: 1.5;
+}
+
+.live-dot.past {
+  fill: var(--faint);
+  opacity: 0.55;
+  stroke-width: 1;
+}
+
+.live-pulse {
+  fill: var(--lamp);
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: live-pulse 2.4s ease-out infinite;
+}
+
+@keyframes live-pulse {
+  0% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(3.2);
+  }
+}
+
+.live-ring {
+  fill: none;
+  stroke: var(--lamp);
+  stroke-width: 2.5;
+  animation: fade 0.2s ease-out;
+}
+
+.live-map-tip {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 18px));
+}
+
+.live-map-tip span {
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-pulse {
+    animation: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .live-body {
+    padding: 0 20px;
+    overflow-y: auto;
+  }
+
+  .live-layout {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .live-side {
+    flex: none;
+    min-height: auto;
+    padding: 0 0 20px;
+    overflow: visible;
+  }
+
+  .live-main {
+    flex: none;
+    min-height: auto;
+    border: 0;
+    overflow: visible;
+  }
+
+  .live-number {
+    font-size: 48px;
+  }
+
+  .live-main .feed {
+    padding: 18px 0 0;
+  }
+
+  .live-map {
+    margin-bottom: 18px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+}
+
+/* Core Web Vitals */
+
+.vitals .panel-head h2 .aside {
+  margin-left: 8px;
+}
+
+.grade-dot {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.vital-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vitals-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* While a new range or device loads, the numbers shown stay but fade, so they are not taken for the new ones. */
+.vitals.refreshing .vital-tiles,
+.vitals.refreshing .vitals-line {
+  opacity: 0.55;
+  transition: opacity 0.2s;
+}
+
+/* Google's verdict on the site, as a badge beside the device switch. */
+.verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px 0 8px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.verdict svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.verdict.good {
+  background: var(--good-soft);
+  color: var(--good);
+}
+
+.verdict.thin {
+  background: var(--sunk);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--muted);
+}
+
+/* The verdict is a button so its note can be reached by keyboard and touch, not only by hovering. */
+button.verdict {
+  border: 0;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: help;
+}
+
+.verdict .hover-tip {
+  width: 260px;
+  max-width: 260px;
+  font-weight: 500;
+}
+
+.verdict.improve {
+  background: var(--improve-soft);
+  color: var(--improve);
+}
+
+.verdict.poor {
+  background: var(--poor-soft);
+  color: var(--poor);
+}
+
+.grade-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.grade-pill.good {
+  background: var(--good-soft);
+  color: var(--good);
+}
+
+.grade-pill.improve {
+  background: var(--improve-soft);
+  color: var(--improve);
+}
+
+.grade-pill.poor {
+  background: var(--poor-soft);
+  color: var(--poor);
+}
+
+.vital-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 2.2fr) minmax(0, 5fr) 170px 16px;
+  align-items: center;
+  gap: 24px;
+  width: 100%;
+  padding: 12px 12px 18px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+
+.vital-rows li:first-child .vital-row {
+  border-top: 0;
+}
+
+.vital-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.vital-name b {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.vital-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.scale {
+  position: relative;
+  display: block;
+  padding-top: 6px;
+}
+
+.scale.small {
+  padding-top: 0;
+}
+
+.scale.small .scale-track {
+  height: 6px;
+}
+
+.scale.small .scale-pin {
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  box-shadow: 0 0 0 2px var(--card);
+}
+
+.scale-track {
+  position: relative;
+  display: block;
+  height: 10px;
+  border-radius: 999px;
+  overflow: visible;
+}
+
+.zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.zone.good {
+  left: 0;
+  border-radius: 999px 0 0 999px;
+  background: color-mix(in srgb, var(--good) 22%, var(--card));
+}
+
+.zone.improve {
+  background: color-mix(in srgb, var(--improve) 22%, var(--card));
+}
+
+.zone.poor {
+  border-radius: 0 999px 999px 0;
+  background: color-mix(in srgb, var(--poor) 22%, var(--card));
+}
+
+.scale-range {
+  position: absolute;
+  top: 3px;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 45%, transparent);
+}
+
+.scale-pin {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 2.5px var(--card), 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: left 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.scale-pin.good {
+  background: var(--good);
+}
+
+.scale-pin.improve {
+  background: var(--improve);
+}
+
+.scale-pin.poor {
+  background: var(--poor);
+}
+
+.scale-ticks {
+  position: absolute;
+  top: 22px;
+  left: 0;
+  right: 0;
+  height: 14px;
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.scale-ticks span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.vital-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.vital-figure .vital-value {
+  font-size: 22px;
+}
+
+.vital-figure-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The share that passed all three, said as a sentence in the dashboard's own voice. */
+.vitals-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0 0 16px;
+  font-size: 20px;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--muted);
+}
+
+.vitals-line strong {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.vitals-line .mix-help {
+  position: relative;
+  top: 2px;
+  margin: 0;
+}
+
+.vitals-was {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.vitals-was.up {
+  color: var(--up);
+}
+
+.vitals-was.down {
+  color: var(--down);
+}
+
+.split {
+  height: 100%;
+}
+
+/* A hairline of the card's colour between the grades, so they read as parts of one bar. */
+.split + .split {
+  box-shadow: inset 2px 0 0 var(--card);
+}
+
+.split.good {
+  background: var(--good);
+}
+
+.split.improve {
+  background: var(--improve);
+}
+
+.split.poor {
+  background: var(--poor);
+}
+
+/* The five vitals as tiles: the three Google grades first, then the two that explain a slow LCP. */
+.vital-tiles {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.vital-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  overflow: hidden;
+  transition: box-shadow 0.18s, transform 0.18s, border-color 0.18s;
+}
+
+.vital-tile:hover {
+  box-shadow: var(--lift-hover);
+  transform: translateY(-1px);
+}
+
+/* The grade as a soft glow from the tile's top edge. */
+.vital-tile::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 40px;
+  background: linear-gradient(180deg, var(--tile-glow, transparent), transparent);
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+.vital-tile.good {
+  --tile-glow: var(--good-soft);
+}
+
+.vital-tile.improve {
+  --tile-glow: var(--improve-soft);
+}
+
+.vital-tile.poor {
+  --tile-glow: var(--poor-soft);
+}
+
+.vital-tile > * {
+  position: relative;
+}
+
+.vital-tile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vital-tile-head b {
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+.vital-tile .vital-value {
+  font-size: 28px;
+}
+
+.vital-tile-foot {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  min-height: 36px;
+}
+
+.vital-tile-foot .delta {
+  flex: none;
+  padding-bottom: 2px;
+}
+
+.tile-trend {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+}
+
+.tile-good {
+  stroke: var(--good);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  opacity: 0.6;
+  vector-effect: non-scaling-stroke;
+}
+
+.tile-line {
+  fill: none;
+  stroke: var(--faint);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.tile-trend.good .tile-line {
+  stroke: var(--good);
+}
+
+.tile-trend.improve .tile-line {
+  stroke: var(--improve);
+}
+
+.tile-trend.poor .tile-line {
+  stroke: var(--poor);
+}
+
+.tile-fade-top {
+  stop-color: var(--faint);
+  stop-opacity: 0.12;
+}
+
+.tile-trend.good .tile-fade-top {
+  stop-color: var(--good);
+}
+
+.tile-trend.improve .tile-fade-top {
+  stop-color: var(--improve);
+}
+
+.tile-trend.poor .tile-fade-top {
+  stop-color: var(--poor);
+}
+
+.tile-fade-bottom {
+  stop-color: var(--card);
+  stop-opacity: 0;
+}
+
+/* How the vital's page loads split across the grades, along the bottom of its tile. */
+.tile-split {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.tile-split-bar {
+  display: flex;
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  overflow: hidden;
+}
+
+.tile-split-share {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.vital-value {
+  font-size: 28px;
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+
+.vital-value.none,
+.vital-value.big.none,
+.vital-tile .vital-value.none {
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--faint);
+}
+
+.vital-value.big {
+  font-size: 48px;
+}
+
+.vital-unit {
+  margin-left: 3px;
+  font-size: 0.6em;
+  font-weight: 550;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+.vital-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px 24px 24px;
+  overflow-y: auto;
+}
+
+/* The sheet scrolls; its parts keep their height rather than squeezing to fit. */
+.vital-sheet-body > * {
+  flex: none;
+}
+
+/* The scoreboard across the top of the sheet: every vital's score, and the one shown. */
+.scoreboard {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.score-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 14px 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--sunk);
+  text-align: left;
+  font: inherit;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s, color 0.15s;
+}
+
+.score-tab:hover {
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.score-tab.on {
+  border-color: var(--line);
+  background: var(--card);
+  box-shadow: var(--lift-hover);
+  color: var(--ink);
+}
+
+/* The chosen one is underlined in the colour of its grade. */
+.score-tab.on::after {
+  content: "";
+  position: absolute;
+  inset: auto 14px -1px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--ink);
+}
+
+.score-tab.on.good::after {
+  background: var(--good);
+}
+
+.score-tab.on.improve::after {
+  background: var(--improve);
+}
+
+.score-tab.on.poor::after {
+  background: var(--poor);
+}
+
+.score-tab-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+.score-tab.good .grade-dot {
+  color: var(--good);
+}
+
+.score-tab.improve .grade-dot {
+  color: var(--improve);
+}
+
+.score-tab.poor .grade-dot {
+  color: var(--poor);
+}
+
+.score-tab-value {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.score-tab-value.none {
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 25px;
+  color: var(--faint);
+}
+
+.vital-tile-wait {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--faint);
+}
+
+.vital-hero-name {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.vital-hero-name span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--faint);
+}
+
+.vital-hero-score {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.vital-few {
+  margin: 4px 0 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--warn) 10%, var(--card));
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--warn);
+}
+
+.vital-hero-empty {
+  display: grid;
+  place-items: center;
+  min-height: 240px;
+}
+
+/* What the vital measures and what usually helps, side by side under the top. */
+.vital-notes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* In a vital's sheet, the device switch sits at the right of the header, beside the close button. */
+.vital-sheet .sheet-heading-actions {
+  flex: 1;
+  justify-content: space-between;
+  margin-right: 12px;
+}
+
+.vital-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+/* What usually helps is the one to act on, so it carries a touch of the lamp's green. */
+.vital-note.helps {
+  border-color: color-mix(in srgb, var(--lamp) 25%, var(--line));
+  background: color-mix(in srgb, var(--lamp) 5%, var(--card));
+}
+
+.vital-note svg {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 6px;
+  border-radius: 9px;
+  background: var(--sunk);
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.vital-note.helps svg {
+  background: color-mix(in srgb, var(--lamp) 14%, var(--card));
+  stroke: var(--lamp);
+}
+
+.vital-note h4 {
+  margin: 1px 0 3px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.vital-note p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.trend-key {
+  display: flex;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   font-size: 12px;
   color: var(--muted);
 }
 
-@media (max-width: 720px) {
-  .mini-grid.three {
-    grid-template-columns: 1fr;
+.trend-key li::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-radius: 2px;
+}
+
+.trend-key .line::before {
+  height: 2.5px;
+  background: var(--muted);
+}
+
+.trend-key .band::before {
+  height: 8px;
+  background: color-mix(in srgb, var(--muted) 22%, transparent);
+}
+
+.vital-trend {
+  --trend: var(--good);
+}
+
+.vital-trend.improve {
+  --trend: var(--improve);
+}
+
+.vital-trend.poor {
+  --trend: var(--poor);
+}
+
+.trend-fade-top {
+  stop-color: var(--trend);
+  stop-opacity: 0.28;
+}
+
+.trend-fade-bottom {
+  stop-color: var(--trend);
+  stop-opacity: 0.08;
+}
+
+.trend-p75 {
+  fill: none;
+  stroke: var(--trend);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.trend-line-good line,
+.trend-line-poor line {
+  stroke-width: 1.25;
+  stroke-dasharray: 4 4;
+}
+
+.trend-line-good line {
+  stroke: color-mix(in srgb, var(--good) 70%, transparent);
+}
+
+.trend-line-poor line {
+  stroke: color-mix(in srgb, var(--poor) 70%, transparent);
+}
+
+.trend-line-good text,
+.trend-line-poor text {
+  font-weight: 600;
+}
+
+.trend-line-good .axis {
+  fill: var(--good);
+}
+
+.trend-line-poor .axis {
+  fill: var(--poor);
+}
+
+.trend-end {
+  fill: var(--trend);
+  stroke: var(--sunk);
+  stroke-width: 2.5;
+}
+
+.trend-end-label {
+  font: 650 12px var(--sans);
+  fill: var(--ink);
+}
+
+.trend-dot {
+  fill: var(--trend);
+  stroke: var(--sunk);
+  stroke-width: 2;
+}
+
+.trend-dot.faint {
+  fill: color-mix(in srgb, var(--trend) 55%, var(--sunk));
+}
+
+.trend-dot.good {
+  fill: var(--good);
+}
+
+.trend-dot.improve {
+  fill: var(--improve);
+}
+
+.trend-dot.poor {
+  fill: var(--poor);
+}
+
+.tip-grade {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tip-grade.good {
+  color: var(--good);
+}
+
+.tip-grade.improve {
+  color: var(--improve);
+}
+
+.tip-grade.poor {
+  color: var(--poor);
+}
+
+.tip-row.strong .tip-label {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* The top of a vital's sheet: its p75 and what it means beside the scale drawn large, with the spread under it. */
+.vital-hero {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 36px;
+  padding: 22px 24px 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--sunk);
+}
+
+.vital-hero-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.vital-stat-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.vital-value.big {
+  font-size: 44px;
+}
+
+.vital-value.small {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.vital-says {
+  margin: 8px 0 0;
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--ink);
+}
+
+.vital-says.improve {
+  color: var(--improve);
+}
+
+.vital-says.poor {
+  color: var(--poor);
+}
+
+.vital-hero-chart {
+  position: relative;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.big-scale {
+  padding-top: 26px;
+}
+
+.big-scale .scale-track {
+  height: 14px;
+}
+
+.big-scale .scale-range {
+  top: 4.5px;
+  height: 5px;
+}
+
+.big-scale .scale-pin {
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  box-shadow: 0 0 0 3px var(--sunk), 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+.big-scale .scale {
+  padding-bottom: 22px;
+}
+
+.big-scale .scale-ticks {
+  bottom: 2px;
+  top: auto;
+}
+
+.big-scale-marks {
+  position: relative;
+  height: 0;
+}
+
+.big-mark {
+  position: absolute;
+  bottom: 6px;
+  transform: translateX(-50%);
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.big-mark b {
+  font-weight: 650;
+}
+
+.big-mark.p75 {
+  z-index: 1;
+  bottom: 8px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--card);
+}
+
+.big-mark.p75::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  border: 4px solid transparent;
+  border-top-color: var(--ink);
+  transform: translateX(-50%);
+}
+
+/*
+ * The good and poor lines run from just under the scale's labels (26px above the track, the 14px track, and
+ * the 22px of labels under it, plus a little room) down to the histogram's baseline, over the split line
+ * (about 35px) under it.
+ */
+.big-scale-lines span {
+  position: absolute;
+  top: 72px;
+  bottom: 37px;
+  width: 0;
+  border-left: 1px dashed color-mix(in srgb, var(--ink) 18%, transparent);
+  pointer-events: none;
+}
+
+.vital-hero .histogram {
+  margin-top: 2px;
+}
+
+.hist-p75 {
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.vital-hero-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.vital-hero-split b {
+  font-weight: 650;
+}
+
+.vital-hero-split .good b {
+  color: var(--good);
+}
+
+.vital-hero-split .improve b {
+  color: var(--improve);
+}
+
+.vital-hero-split .poor b {
+  color: var(--poor);
+}
+
+.vital-hero-n {
+  margin-left: auto;
+}
+
+.vital-row.static {
+  cursor: default;
+}
+
+.vital-rows.pages .vital-row {
+  grid-template-columns: minmax(150px, 2fr) minmax(0, 4fr) 170px;
+  padding: 10px 4px 12px;
+}
+
+.vital-rows.pages .vital-name b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.vital-rows.pages .vital-row {
+  align-items: center;
+}
+
+/* Every page shares one scale, so the range values sit once in the key rather than on each row. */
+.vital-rows.pages .scale.small .scale-track {
+  height: 8px;
+}
+
+.vital-others {
+  display: flex;
+  gap: 20px;
+  margin: 10px 0 0;
+}
+
+.vital-others div {
+  display: flex;
+  flex-direction: column;
+}
+
+.vital-others dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.vital-others dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.vital-section {
+  min-width: 0;
+}
+
+.vital-section-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+/* A section set apart from the notes above it by a rule that runs the sheet's full width. */
+.vital-section.ruled {
+  margin: 0 -24px;
+  padding: 20px 24px 0;
+  border-top: 1px solid var(--line);
+}
+
+/* The chart through the period, in a box like the sheet's top. */
+.vital-section.boxed {
+  padding: 18px 22px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--sunk);
+}
+
+.vital-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 10px;
+}
+
+.vital-section h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.histogram,
+.vital-trend {
+  position: relative;
+  min-width: 0;
+}
+
+.histogram svg,
+.vital-trend svg {
+  display: block;
+}
+
+.bin {
+  transition: opacity 0.12s;
+}
+
+.bin.good {
+  fill: color-mix(in srgb, var(--good) 55%, var(--card));
+}
+
+.bin.improve {
+  fill: color-mix(in srgb, var(--improve) 55%, var(--card));
+}
+
+.bin.poor {
+  fill: color-mix(in srgb, var(--poor) 55%, var(--card));
+}
+
+.bin.on.good {
+  fill: var(--good);
+}
+
+.bin.on.improve {
+  fill: var(--improve);
+}
+
+.bin.on.poor {
+  fill: var(--poor);
+}
+
+@media (max-width: 1100px) {
+  .vital-tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .vital-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .vital-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 16px;
+    padding-bottom: 26px;
+  }
+
+  .vital-row .scale {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .vital-hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    padding: 18px;
+  }
+
+  .vital-rows.pages .vital-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .scoreboard {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .vital-notes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vitals .panel-head {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 760px) {
+  .vitals-line {
+    font-size: 17px;
   }
 }
 
@@ -4960,147 +6643,7 @@ a.ghost {
   place-items: center;
 }
 
-/* Journeys: a column per step, page boxes, and the flows between them drawn behind. */
-.journeys {
-  min-width: 0;
-  overflow-x: hidden;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.journey-controls {
-  display: grid;
-  grid-template-columns: 140px minmax(0, 1fr) minmax(0, 1fr);
-  gap: 12px;
-}
-
-.journey-following {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0;
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.journey-scroll {
-  min-width: 0;
-  max-width: 100%;
-  flex-shrink: 0;
-  overflow-x: auto;
-  padding-bottom: 6px;
-}
-
-.journey-grid {
-  width: 100%;
-  position: relative;
-  display: grid;
-  gap: 36px;
-  min-width: min-content;
-}
-
-.journey-links {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  pointer-events: none;
-}
-
-.journey-links path {
-  fill: none;
-  stroke: var(--bar-hover);
-  stroke-linecap: round;
-  opacity: 0.9;
-}
-
-.journey-links path.lit {
-  stroke: var(--s1);
-  opacity: 0.55;
-}
-
-.journey-column {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.journey-step {
-  display: flex;
-  justify-content: space-between;
-  margin: 0 0 4px;
-  font: 11px var(--mono);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--faint);
-}
-
-.journey-page {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 9px 11px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--card);
-  text-align: left;
-  cursor: pointer;
-}
-
-.journey-page:hover:not(:disabled) {
-  border-color: var(--muted);
-}
-
-.journey-page.on {
-  border-color: var(--s1);
-  box-shadow: 0 0 0 1px var(--s1);
-}
-
-.journey-page.other {
-  cursor: default;
-  background: var(--sunk);
-  color: var(--muted);
-}
-
-.journey-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-  color: var(--ink);
-}
-
-.journey-page.other .journey-name {
-  color: var(--muted);
-}
-
-.journey-count {
-  display: flex;
-  justify-content: space-between;
-  font: 12px var(--mono);
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.journey-share {
-  font-weight: 400;
-  color: var(--faint);
-}
-
-.journey-left {
-  margin: 2px 0 0;
-  font-size: 12px;
-  color: var(--faint);
-}
-
-@media (max-width: 720px) {
-  .journey-controls {
-    grid-template-columns: 1fr;
-  }
-}
+/* Journeys: styled with the other sheets, at the end of this file. */
 
 /* Wide enough that "Same period last year" stays on one line. */
 .compare-flyout .presets {
@@ -5427,10 +6970,6 @@ a.ghost {
   padding: 32px 0;
 }
 
-.journey-controls .field-row, .journey-controls .value {
-  min-width: 0;
-  max-width: 100%;
-}
 
 .plugin-keys {
   display: flex;
@@ -5443,7 +6982,6 @@ a.ghost {
 .plugin-keys-note {
   margin: 2px 0 0;
 }
-
 
 .site-search {
   position: sticky;
@@ -5472,7 +7010,6 @@ a.ghost {
   color: var(--muted);
   font-size: 13px;
 }
-
 
 .list-sheet:has(.live-empty) {
   height: auto;
@@ -5574,15 +7111,11 @@ button.empty-setup { padding: 0; border: 0; background: none; font: inherit; fon
 .welcome-lead strong { display: block; margin-bottom: 4px; color: var(--ink); font-size: 16px; }
 .welcome-lead .beat { margin-top: 6px; background: var(--s1); flex: none; }
 /* Grid items must shrink to fit long page paths instead of widening the dialog. */
-.live-body, .live-body .mini, .live-body .minutes, .live-body .mini-grid { min-width: 0; }
-.live-body .mini-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-/* A long page path wraps onto more lines, the row growing with it, rather than running past the dialog's edge. */
-.live-body .rows li { height: auto; min-height: 32px; }
+.live-body,
+.live-body .minutes { min-width: 0; }
 .live-body .name { min-width: 0; padding-block: 6px; }
 .live-body .name-text { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 @media (max-width: 720px) {
-  .live-body { padding: 4px 16px 20px; }
-  .live-body .mini-grid.three { grid-template-columns: minmax(0, 1fr); }
   .list-sheet .drawer-head h2 { min-width: 0; }
   .sheet-sub { display: block; margin: 4px 0 0; }
   .settings-toolbar { padding: 12px 16px; gap: 10px; flex-wrap: wrap; }
@@ -5618,3 +7151,1294 @@ button.empty-setup { padding: 0; border: 0; background: none; font: inherit; fon
   .loading-row span, .metric-placeholder, .rhythm-loading .cell, .headline-placeholder, .live-placeholder { animation: none; background: var(--line); }
 }
 .rhythm-loading .cell { pointer-events: none; }
+
+/* ------------------------------------------------------------------------------------------------------------
+ * Sheets: the full lists, links, goals, events, and journeys, in the look the live view and vitals have. The
+ * header sits apart from the body on a hairline, the subtitle is a quiet pill, and tools use the page's own type.
+ * ------------------------------------------------------------------------------------------------------------ */
+
+.list-sheet > .drawer-head {
+  gap: 12px;
+  padding: 18px 18px 16px 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.list-sheet > .drawer-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 21px;
+}
+
+.list-sheet .sheet-sub {
+  flex: none;
+  margin: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--sunk);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font: 500 12px/1.3 var(--sans);
+  letter-spacing: 0;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* What follows the header starts clear of its line. */
+.list-sheet > .drawer-head + .sheet-body {
+  padding-top: 20px;
+}
+
+.list-sheet > .drawer-head + .sheet-search {
+  padding-top: 16px;
+}
+
+.list-sheet > .drawer-head + .sheet-search .sheet-tools {
+  top: 16px;
+}
+
+/* A close button focused on opening shows a quiet fill, not a hard box. */
+.remove:focus-visible {
+  outline: none;
+  background: var(--bar);
+  color: var(--ink);
+}
+
+/* Buttons in a sheet's header and rows speak the page's type, not code's. */
+.list-sheet .drawer-head .copy.inline,
+.link-actions .copy,
+.journey-following .copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px;
+  font: 500 12.5px var(--sans);
+  color: var(--ink);
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.list-sheet .drawer-head .copy.inline:hover,
+.link-actions .copy:hover {
+  background: var(--sunk);
+  border-color: color-mix(in srgb, var(--ink) 18%, var(--line));
+}
+
+/* Search: a magnifier at the start, the count as a small pill at the end. */
+.sheet-search {
+  --search-top: 4px;
+}
+
+.list-sheet > .drawer-head + .sheet-search {
+  --search-top: 16px;
+}
+
+.sheet-search::before {
+  content: "";
+  position: absolute;
+  top: calc(var(--search-top) + 12px);
+  left: 37px;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  background: var(--faint);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='7' cy='7' r='4.5' fill='none' stroke='black' stroke-width='1.6'/%3E%3Cpath d='M10.4 10.4L13.5 13.5' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='7' cy='7' r='4.5' fill='none' stroke='black' stroke-width='1.6'/%3E%3Cpath d='M10.4 10.4L13.5 13.5' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  pointer-events: none;
+}
+
+.sheet-search .value[type="search"] {
+  padding-left: 38px;
+}
+
+.sheet-count:not(:empty) {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bar);
+  font: 500 11.5px var(--sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+/* Full lists: a hairline under the headings, whole rows that answer the pointer, and figures that line up. */
+.sheet-table th {
+  padding-top: 8px;
+  padding-bottom: 9px;
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+
+.sheet-table thead + tbody tr:first-child td {
+  border-top: 6px solid transparent;
+  background-clip: padding-box;
+}
+
+.sheet-table .numeric {
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-table td.numeric:last-child {
+  color: var(--faint);
+}
+
+.sheet-table tbody tr td {
+  transition: background-color 0.12s;
+}
+
+.sheet-table:not(.links-table) tbody tr:hover td.numeric {
+  background: var(--sunk);
+}
+
+.sheet-table:not(.links-table) tbody tr:hover td.numeric:last-child {
+  border-radius: 0 8px 8px 0;
+}
+
+.sheet-name .bar {
+  border-radius: 8px;
+}
+
+/* Links: each row a card on hover, the short address in a chip, the destination after an arrow. */
+.links-table td {
+  vertical-align: middle;
+}
+
+.links-table tbody tr:hover td {
+  background: var(--sunk);
+}
+
+.links-table tbody tr:hover td:first-child {
+  border-radius: 10px 0 0 10px;
+}
+
+.links-table tbody tr:hover td:last-child {
+  border-radius: 0 10px 10px 0;
+}
+
+.link-cell {
+  gap: 4px;
+  padding: 14px 12px;
+}
+
+.link-name {
+  font-size: 15px;
+}
+
+.link-short {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 12px;
+}
+
+.link-dest::before {
+  content: "\2192\00a0";
+  color: var(--faint);
+}
+
+.link-date {
+  font: 12px var(--sans);
+}
+
+.links-table td.numeric.lead {
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+/* Copy, edit, and delete as one joined group. */
+.link-actions {
+  padding-right: 12px;
+}
+
+.link-actions .copy + .copy {
+  margin-left: -1px;
+}
+
+/* Positioned in place, so a hovered button can rise over its neighbour's border without moving. */
+.link-actions .copy {
+  position: relative;
+  top: auto;
+  right: auto;
+  border-radius: 0;
+}
+
+.link-actions .copy:first-child {
+  border-radius: 8px 0 0 8px;
+}
+
+.link-actions .copy:last-child {
+  border-radius: 0 8px 8px 0;
+}
+
+.link-actions .copy:only-child {
+  border-radius: 8px;
+}
+
+.link-actions .copy:hover,
+.link-actions .copy:focus-visible,
+.link-actions .copy.armed {
+  z-index: 1;
+}
+
+/* A small form's buttons sit in a footer of their own, along the sheet's bottom edge. */
+.list-sheet.small .link-form {
+  gap: 18px;
+  padding-bottom: 28px;
+}
+
+/* Only a form that ends in its buttons runs them to the bottom edge; any other keeps room below. */
+.list-sheet.small .link-form:has(> .settings-actions:last-child) {
+  padding-bottom: 0;
+}
+
+.list-sheet.small .link-form > .settings-actions:last-child {
+  margin: 4px -24px 0;
+  padding: 14px 24px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 16px 16px;
+  background: var(--sunk);
+}
+
+.list-sheet.small .link-form .field-row {
+  gap: 7px;
+}
+
+/* Goals: the tiles read as the dashboard's own metric cards, and the chart sits in a box. */
+.list-sheet .goal-tiles {
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.list-sheet .goal-tiles div {
+  gap: 6px;
+  padding: 14px 16px 15px;
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--lift);
+}
+
+.list-sheet .goal-tiles span {
+  font: 500 12.5px var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+
+.list-sheet .goal-tiles strong {
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.list-sheet .mini-title,
+.list-sheet .mini h3 {
+  margin-bottom: 10px;
+  font: 600 13.5px var(--sans);
+  letter-spacing: -0.005em;
+  text-transform: none;
+  color: var(--ink);
+}
+
+.list-sheet .link-chart {
+  margin: 0 0 26px;
+  padding: 14px 14px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+/* Empty sheets: a framed mark in soft rings, the words, and faint rows of what will fill the space. */
+.empty-ghost {
+  display: none;
+}
+
+/* Centred in the sheet's body, with room above for the mark's rings. */
+.list-sheet .sheet-body:has(> .empty-state:not(.line):not(.card)) {
+  display: flex;
+  flex-direction: column;
+}
+
+.list-sheet .empty-state:not(.line):not(.card) {
+  flex: 1;
+  gap: 6px;
+  min-height: 360px;
+  padding: 72px 24px 40px;
+}
+
+.list-sheet .empty-state:not(.line):not(.card) .empty-mark {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 22px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, var(--card), var(--sunk));
+  box-shadow: var(--lift-hover), inset 0 0 0 1px var(--line);
+  color: var(--ink);
+}
+
+.list-sheet .empty-state:not(.line):not(.card) .empty-mark::before,
+.list-sheet .empty-state:not(.line):not(.card) .empty-mark::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.list-sheet .empty-state:not(.line):not(.card) .empty-mark::before {
+  inset: -22px;
+  border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+}
+
+.list-sheet .empty-state:not(.line):not(.card) .empty-mark::after {
+  inset: -46px;
+  border: 1px dashed color-mix(in srgb, var(--line) 70%, transparent);
+}
+
+.list-sheet .empty-state:not(.line):not(.card) .empty-mark .icon {
+  width: 26px;
+  height: 26px;
+  stroke-width: 1.4;
+}
+
+.list-sheet .empty-state:not(.line):not(.card) .empty-title {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.list-sheet .empty-state:not(.line):not(.card) .empty-hint {
+  max-width: 44ch;
+  font-size: 13.5px;
+}
+
+.list-sheet .empty-state:not(.line):not(.card) .empty-ghost {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(340px, 100%);
+  margin-top: 26px;
+  -webkit-mask-image: linear-gradient(180deg, #000 10%, transparent);
+  mask-image: linear-gradient(180deg, #000 10%, transparent);
+}
+
+/* Each row a bar and, at its end, a short figure: drawn as two rounded pieces. */
+.empty-ghost i {
+  position: relative;
+  display: block;
+  height: 26px;
+}
+
+.empty-ghost i::before,
+.empty-ghost i::after {
+  content: "";
+  position: absolute;
+  border-radius: 8px;
+  background: var(--bar);
+}
+
+.empty-ghost i::before {
+  inset: 0 auto 0 0;
+  width: var(--w, 80%);
+}
+
+.empty-ghost i::after {
+  top: 9px;
+  right: 2px;
+  width: 30px;
+  height: 8px;
+  border-radius: 4px;
+}
+
+.empty-ghost i:nth-child(2) {
+  --w: 58%;
+}
+
+.empty-ghost i:nth-child(3) {
+  --w: 36%;
+}
+
+/* Journeys: a band of tools, then a column per step with the flows behind, then the commonest whole paths. */
+.journey-bar {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--line);
+  background: var(--sunk);
+}
+
+.journey-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.journey-pick.grow {
+  flex: 1 1 220px;
+}
+
+.journey-pick .value {
+  height: 36px;
+  width: 100%;
+  min-width: 0;
+  background-color: var(--card);
+}
+
+/* As tall as the dropdowns beside it, so the three labels line up. */
+.journey-pick .segmented {
+  align-items: center;
+  height: 36px;
+  padding: 3px;
+  background: var(--card);
+}
+
+.journey-pick .segmented .seg {
+  min-width: 30px;
+  padding: 7px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.journey-pick .segmented .seg.on {
+  background: var(--ink);
+  color: var(--card);
+  box-shadow: none;
+}
+
+.journey-pick-label {
+  font: 500 12px var(--sans);
+  color: var(--muted);
+}
+
+.list-sheet > .drawer-head + .journey-bar + .sheet-body {
+  padding-top: 16px;
+}
+
+.journeys {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.journey-intro {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.journey-following {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+  padding: 8px 8px 8px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--s1) 9%, var(--card));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--s1) 30%, var(--line));
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.journey-scroll {
+  flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 2px 2px 8px;
+}
+
+.journey-grid {
+  position: relative;
+  display: grid;
+  gap: 56px;
+  width: 100%;
+  min-width: min-content;
+}
+
+.journey-links {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.journey-links path {
+  fill: none;
+  stroke: var(--s1);
+  stroke-linecap: butt;
+  opacity: 0.14;
+  transition: opacity 0.15s;
+}
+
+.journey-grid.focused .journey-links path {
+  opacity: 0.05;
+}
+
+.journey-grid.focused .journey-links path.lit {
+  opacity: 0.5;
+}
+
+.journey-column {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.journey-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.journey-step-n {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--card);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.journey-step-visits {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.journey-page {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition: opacity 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+/* How much of the step went through this page, as a tint across the box. */
+.journey-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: color-mix(in srgb, var(--s1) 11%, transparent);
+  pointer-events: none;
+}
+
+.journey-page:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--s1) 55%, var(--line));
+  box-shadow: var(--lift-hover);
+}
+
+.journey-page.on {
+  border-color: var(--s1);
+  box-shadow: 0 0 0 1px var(--s1);
+}
+
+.journey-page.dim {
+  opacity: 0.38;
+}
+
+.journey-page.other {
+  border-style: dashed;
+  background: var(--sunk);
+  cursor: default;
+}
+
+.journey-page.other .journey-fill {
+  background: var(--bar);
+}
+
+.journey-name {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.journey-page.other .journey-name {
+  color: var(--muted);
+}
+
+.journey-count {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.journey-share {
+  font-size: 11.5px;
+  font-weight: 450;
+  color: var(--faint);
+}
+
+.journey-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.journey-left .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.journey-paths {
+  margin-top: 10px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.journey-paths-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}
+
+.journey-paths-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.journey-path-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.journey-path {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 42px;
+  padding: 5px 12px 5px 10px;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.journey-path:hover {
+  background: var(--sunk);
+}
+
+.journey-path-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--s1) 8%, transparent);
+  pointer-events: none;
+}
+
+.journey-path-rank {
+  position: relative;
+  flex: none;
+  width: 22px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--faint);
+}
+
+.journey-path-pages {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.journey-path-pages .icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--faint);
+}
+
+.journey-chip {
+  max-width: 260px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font: 13px var(--sans);
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.journey-chip:hover {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--s1) 55%, var(--line));
+}
+
+.journey-chip.on {
+  box-shadow: inset 0 0 0 1.5px var(--s1);
+}
+
+.journey-path-end {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-left: 4px;
+  border-radius: 6px;
+  color: var(--faint);
+}
+
+.journey-path-end .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.journey-path-count {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: none;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .journey-bar {
+    padding: 12px 16px;
+  }
+
+  .journey-pick.grow {
+    flex-basis: 100%;
+  }
+}
+
+/* Full lists: the whole row answers the pointer, each row carries its rank, and the share has a meter. */
+.sheet-table:not(.links-table) tbody tr:hover td {
+  background: var(--sunk);
+}
+
+.sheet-table:not(.links-table) tbody tr:hover td:first-child {
+  border-radius: 8px 0 0 8px;
+}
+
+.sheet-table:not(.links-table) tbody tr:hover td:last-child {
+  border-radius: 0 8px 8px 0;
+}
+
+.sheet-name .name {
+  position: relative;
+}
+
+.sheet-rank {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  z-index: 1;
+  width: 30px;
+  font-size: 11.5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--faint);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.sheet-name:has(.sheet-rank) .name {
+  padding-left: 32px;
+}
+
+/* Around the world: the same header as the sheets, the map on a stage of its own, and a ranked list beside it
+   that outlines its country on the map, as the map lights its row. */
+.map-sheet {
+  border-radius: 16px;
+}
+
+.map-sheet > .drawer-head {
+  gap: 12px;
+  padding: 18px 18px 16px 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.map-sheet > .drawer-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 21px;
+}
+
+.map-sheet .sheet-sub {
+  margin: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--sunk);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font: 500 12px/1.3 var(--sans);
+  color: var(--muted);
+}
+
+.map-sheet-body {
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 20px;
+  padding: 20px 24px 24px;
+}
+
+.map-stage {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding: 18px 20px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: radial-gradient(120% 90% at 50% 40%, var(--card), var(--sunk));
+}
+
+.map-stage .land {
+  stroke: var(--sunk);
+  transition: fill 0.15s;
+}
+
+.map-stage .land.hot {
+  stroke: var(--ink);
+  stroke-width: 1.4;
+}
+
+.map-stage .map-scale {
+  width: fit-content;
+  margin: 12px 0 0 auto;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font: 500 11.5px var(--sans);
+}
+
+.map-tip {
+  gap: 2px;
+  padding: 8px 11px;
+  border-radius: 10px;
+}
+
+.map-tip span {
+  font: 12.5px var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.map-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.map-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 8px;
+  padding: 0 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.map-list-head span {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bar);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.map-list-head span:empty {
+  display: none;
+}
+
+.map-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 600px;
+}
+
+.map-list button {
+  position: relative;
+  gap: 8px;
+  padding: 8px 10px 12px;
+  border-radius: 10px;
+  color: inherit;
+  transition: background-color 0.12s;
+}
+
+.map-list button:hover,
+.map-list button.on {
+  background: var(--sunk);
+}
+
+.map-list-rank {
+  flex: none;
+  width: 18px;
+  font-size: 11.5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+
+.map-list-share {
+  font: 500 12px var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.map-list b {
+  min-width: 48px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* A thin bar under each country, its visitors against the first's. */
+.map-list-bar {
+  position: absolute;
+  right: 10px;
+  bottom: 5px;
+  left: 36px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--bar);
+  overflow: hidden;
+}
+
+.map-list-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--q4);
+}
+
+/* A switch focused on a sheet's opening shows a soft ring, not a hard black box. */
+.seg:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ink) 22%, transparent);
+}
+
+.seg.on:focus-visible {
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.08), 0 0 0 1px var(--line), 0 0 0 3px color-mix(in srgb, var(--ink) 16%, transparent);
+}
+
+/* A word that changes in place, such as Copy to Copied: both laid over each other, the unused one invisible. */
+.swap {
+  display: inline-grid;
+}
+
+.swap > span {
+  grid-area: 1 / 1;
+}
+
+.swap > span[aria-hidden="true"] {
+  visibility: hidden;
+}
+
+/* Under the links' tools: which dates their clicks cover. */
+.links-range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 24px 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.links-range .icon {
+  width: 13px;
+  height: 13px;
+  color: var(--faint);
+}
+
+/* The subtitle pill sits a touch low, on the title's optical middle rather than its box's. */
+.list-sheet .sheet-sub,
+.map-sheet .sheet-sub {
+  position: relative;
+  top: 1.5px;
+}
+
+/* A link's sheet opens with the link itself: a mark, the short address, where it goes, and its tools. */
+.link-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 14px 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, var(--card), var(--sunk));
+  box-shadow: var(--lift);
+}
+
+.link-hero-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--s1) 12%, var(--card));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--s1) 22%, var(--line));
+  color: var(--s1);
+}
+
+.link-hero-mark .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.link-hero-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.link-hero-short {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.link-hero-short:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.link-hero-dest {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--faint);
+}
+
+.link-hero-dest a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.link-hero-dest a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.link-hero-tools {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+
+.link-hero-tools .copy {
+  position: relative;
+  top: auto;
+  right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  font: 500 12.5px var(--sans);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.link-hero-tools .copy:hover {
+  background: var(--sunk);
+}
+
+.link-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 20px;
+}
+
+.link-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--sunk);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.link-chip .icon {
+  width: 12px;
+  height: 12px;
+  color: var(--faint);
+}
+
+.list-sheet .link-tiles em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.list-sheet .link-tiles .link-tile-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 19px;
+  line-height: 1.5;
+}
+
+@media (max-width: 720px) {
+  .link-hero {
+    flex-wrap: wrap;
+  }
+
+  .link-hero-tools {
+    width: 100%;
+  }
+}
+
+/* The first tab, focused as Settings opens, shows a soft ring rather than a hard box. */
+.settings-tab:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.settings-tab.on:focus-visible {
+  box-shadow: 0 0 0 1px var(--line), 0 0 0 4px color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
+/* A setting switched by a whole card: a round mark that fills with a check, its name, and what it costs. */
+.toggle-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-top: 6px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--lift);
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s;
+}
+
+.toggle-card:hover {
+  border-color: color-mix(in srgb, var(--ink) 22%, var(--line));
+  box-shadow: var(--lift-hover);
+}
+
+.toggle-card:has(input:focus-visible) {
+  box-shadow: var(--lift), 0 0 0 3px color-mix(in srgb, var(--ink) 14%, transparent);
+}
+
+.toggle-card.busy {
+  cursor: progress;
+  opacity: 0.75;
+}
+
+.toggle-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+  border: 1.5px solid color-mix(in srgb, var(--ink) 28%, var(--line));
+  border-radius: 50%;
+  background: var(--card);
+  color: transparent;
+  transition: background-color 0.18s, border-color 0.18s, color 0.18s, transform 0.18s;
+}
+
+.toggle-mark .icon {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.2;
+}
+
+.toggle-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.toggle-text strong {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.toggle-text span {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* On: the card takes the lamp's soft green, and the mark fills with a white check. */
+.toggle-card.on {
+  border-color: color-mix(in srgb, var(--lamp) 45%, var(--line));
+  background: color-mix(in srgb, var(--lamp) 6%, var(--card));
+}
+
+.toggle-card.on .toggle-mark {
+  border-color: var(--lamp);
+  background: var(--lamp);
+  color: #fff;
+  transform: scale(1.04);
+}

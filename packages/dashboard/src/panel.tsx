@@ -1,5 +1,5 @@
 import { Loading } from "./loading.js";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { api, download, geoCredit, viewParams, type Row, type Site, type View } from "./api.js";
 import { count, countryName, duration, flag, hourLabel, percent, readablePath, weekdays } from "./format.js";
 import type { RhythmCell } from "./api.js";
@@ -199,7 +199,8 @@ function sheetColumns(tab: Tab): SheetColumn[] {
   return [n("column.visitors", "visitors")];
 }
 
-function SheetTable({ rows, tab, onFilter }: { rows: Row[]; tab: Tab; onFilter: (dimension: string, value: string) => void }) {
+/** `ranks` gives each row its place in the whole list, by the box's own number, so a search keeps the places. */
+function SheetTable({ rows, tab, ranks, onFilter }: { rows: Row[]; tab: Tab; ranks?: Map<string, number>; onFilter: (dimension: string, value: string) => void }) {
   const column = tab.column ?? "visitors";
   const columns = sheetColumns(tab);
   const total = rows.reduce((sum, r) => sum + Number(r[column] ?? 0), 0);
@@ -242,6 +243,7 @@ function SheetTable({ rows, tab, onFilter }: { rows: Row[]; tab: Tab; onFilter: 
             <tr>
               <td class="sheet-name">
                 <span class="bar" style={{ width: `${(Number(row[column] ?? 0) / top) * 100}%` }} />
+                {ranks?.has(row.value) ? <span class="sheet-rank">{ranks.get(row.value)}</span> : null}
                 {tab.filterable ? (
                   <button type="button" class="name" title={t("panel.filterBy", { name: text })} onClick={() => onFilter(tab.dimension, row.value)}>
                     <span class="name-text">{text}</span>
@@ -285,6 +287,8 @@ function AllRows({ title, tab, view, onFilter, onClose }: { title: Key; tab: Tab
   }, []);
   const needle = query.trim().toLowerCase();
   const shown = (rows ?? []).filter((r) => !needle || rowLabel(tab.dimension, r).toLowerCase().includes(needle));
+  // Rows come most first, so a row's place in the answer is its rank.
+  const ranks = useMemo(() => new Map((rows ?? []).map((r, i) => [r.value, i + 1])), [rows]);
   return (
     <div class="scrim center" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div class={sheetColumns(tab).length > 3 ? "list-sheet wide" : "list-sheet"} role="dialog" aria-modal="true" aria-label={`${t(title)}: ${t(tab.label)}`} ref={dialog}>
@@ -347,6 +351,7 @@ function AllRows({ title, tab, view, onFilter, onClose }: { title: Key; tab: Tab
             <SheetTable
               rows={shown}
               tab={tab}
+              ranks={ranks}
               onFilter={(d, v) => {
                 onFilter(d, v);
                 onClose();

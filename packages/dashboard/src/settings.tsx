@@ -22,10 +22,11 @@ import { setTheme, themeChoice, type ThemeChoice } from "./theme.js";
 import { useDialogFocus } from "./focus.js";
 import { day } from "./format.js";
 
-export type Section = "general" | "install" | "goals" | "funnels" | "email" | "mail" | "sharing" | "api" | "links" | "import" | "people" | "data" | "assistant";
+export type Section = "general" | "install" | "vitals" | "goals" | "funnels" | "email" | "mail" | "sharing" | "api" | "links" | "import" | "people" | "data" | "assistant";
 const SECTIONS: Array<[Section, Key]> = [
   ["general", "settings.general"],
   ["install", "settings.install"],
+  ["vitals", "settings.vitals"],
   ["goals", "settings.goals"],
   ["funnels", "settings.funnels"],
   ["mail", "settings.mail"],
@@ -326,7 +327,7 @@ function PrivacySignals({ site, onSaved }: { site: Site; onSaved: (site: Site) =
     api
       .updateSite(site.id, { privacySignals: next })
       .then((r) => {
-        onSaved({ ...r.site, retentionMonths: site.retentionMonths, privacySignals: next });
+        onSaved({ ...site, ...r.site, privacySignals: next });
         setState("saved");
       })
       .catch((err: Error) => {
@@ -349,6 +350,68 @@ function PrivacySignals({ site, onSaved }: { site: Site; onSaved: (site: Site) =
       <div class="settings-actions">
         {error ? <span class="settings-error">{error}</span> : null}
         {state === "saved" ? <span class="settings-ok">{t("settings.saved")}</span> : null}
+      </div>
+    </div>
+  );
+}
+
+/** Runlight's docs in the dashboard's language: English at the root of runlight.sh, the others under their code. */
+function docsUrl(): string {
+  const lang = currentLocale();
+  return lang === "en" || !LANGUAGES.some(([code]) => code === lang) ? "https://runlight.sh/docs/" : `https://runlight.sh/${lang}/docs/`;
+}
+
+/** Kilobytes, to one decimal, in the dashboard's language. */
+function kilobytes(bytes: number): string {
+  return new Intl.NumberFormat(intlLocale(), { style: "unit", unit: "kilobyte", maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(bytes / 1024);
+}
+
+/**
+ * Whether the site measures Core Web Vitals. Its tracker then has the code that measures them built in, so
+ * the setting says how much larger that makes it. Saved as soon as it changes.
+ */
+function VitalsSetting({ site, onSaved }: { site: Site; onSaved: (site: Site) => void }) {
+  // A connected install that could not be reached, or is older, does not say; it is left alone then.
+  const unknown = site.vitals === undefined;
+  const [on, setOn] = useState(site.vitals === true);
+  const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
+  const [error, setError] = useState("");
+  const sizes = install.tracker;
+  const change = (next: boolean) => {
+    setOn(next);
+    setState("saving");
+    setError("");
+    api
+      .updateSite(site.id, { vitals: next })
+      .then((r) => {
+        onSaved({ ...site, ...r.site, vitals: next });
+        setState("saved");
+      })
+      .catch((err: Error) => {
+        setOn(!next);
+        setError(err.message);
+        setState("idle");
+      });
+  };
+  return (
+    <div class="settings-group">
+      <p class="settings-text">{t("vitals.settingHint")}</p>
+      {/* The switch as a card: a round mark that fills with a check when on, the size it costs beneath its name.
+          A real checkbox underneath, so keys and screen readers work as they do on any checkbox. */}
+      <label class={`toggle-card${on ? " on" : ""}${unknown || state === "saving" ? " busy" : ""}`}>
+        <input class="visually-hidden" type="checkbox" checked={on} disabled={unknown || state === "saving"} onChange={(e) => change(e.currentTarget.checked)} />
+        <span class="toggle-mark" aria-hidden="true">
+          <Icon name="check" />
+        </span>
+        <span class="toggle-text">
+          <strong>{t("vitals.settingOn")}</strong>
+          {sizes ? <span>{t("vitals.settingSize", { extra: kilobytes(sizes.vitalsBytes - sizes.bytes), plain: kilobytes(sizes.bytes), vitals: kilobytes(sizes.vitalsBytes) })}</span> : null}
+        </span>
+      </label>
+      {unknown && site.remote ? <p class="settings-warning">{t("data.unreachable", { url: site.remote })}</p> : null}
+      <div class="settings-actions">
+        {error ? <span class="settings-error">{error}</span> : null}
+        {state === "saved" ? <span class="settings-ok">{t(on ? "vitals.settingSavedOn" : "settings.saved")}</span> : null}
       </div>
     </div>
   );
@@ -377,7 +440,7 @@ function Data({ site, onSaved }: { site: Site; onSaved: (site: Site) => void }) 
     api
       .updateSite(site.id, { retentionMonths: months })
       .then((r) => {
-        onSaved({ ...r.site, retentionMonths: months, privacySignals: site.privacySignals });
+        onSaved({ ...site, ...r.site, retentionMonths: months });
         setState("saved");
       })
       .catch((err: Error) => {
@@ -1105,7 +1168,7 @@ export function SettingsModal({ site, sites, view, start, onClose, onSaved, onLa
   // People are this server's, whichever site is open, so they show for a connected site too.
   const own: Array<[Section, Key]> = site.remote
     ? site.manage
-      ? SECTIONS.filter(([id]) => ["general", "goals", "funnels", "mail", "email", "sharing", "links", "data", "assistant"].includes(id))
+      ? SECTIONS.filter(([id]) => ["general", "vitals", "goals", "funnels", "mail", "email", "sharing", "links", "data", "assistant"].includes(id))
       : [["general", "settings.general"], ["assistant", "settings.assistant"]]
     : SECTIONS;
   const sections: Array<[Section, Key]> = me && admin ? [...own, ["people", "settings.people"]] : own;
@@ -1140,6 +1203,11 @@ export function SettingsModal({ site, sites, view, start, onClose, onSaved, onLa
               {t(label)}
             </button>
           ))}
+          {/* The docs on runlight.sh, in the dashboard's language, in a tab of their own. */}
+          <a class="settings-tab settings-docs" href={docsUrl()} target="_blank" rel="noopener">
+            {t("settings.docs")}
+            <Icon name="external" />
+          </a>
           <SettingsSignOut />
         </nav>
         <div class="settings-body">
@@ -1152,6 +1220,8 @@ export function SettingsModal({ site, sites, view, start, onClose, onSaved, onLa
               <General site={site} admin={admin} requirePassword={Boolean(me)} onSaved={onSaved} onLanguage={onLanguage} onDeleted={onDeleted} />
             ) : section === "install" ? (
               <Install site={site} sites={sites} canAddDomain />
+            ) : section === "vitals" ? (
+              <VitalsSetting site={site} onSaved={onSaved} />
             ) : section === "goals" ? (
               <Goals site={site} view={view} />
             ) : section === "funnels" ? (

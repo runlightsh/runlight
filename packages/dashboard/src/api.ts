@@ -20,6 +20,37 @@ export interface Site {
   retentionMonths?: number | null;
   /** Whether visits that ask not to be tracked (Do Not Track, Global Privacy Control) are dropped. */
   privacySignals?: boolean;
+  /** Whether the site measures Core Web Vitals, which makes its tracker a little larger. */
+  vitals?: boolean;
+}
+
+export type VitalMetric = "lcp" | "inp" | "cls" | "fcp" | "ttfb";
+
+export interface VitalSummary {
+  n: number;
+  p50: number | null;
+  p75: number | null;
+  p90: number | null;
+  good: number;
+  improve: number;
+  poor: number;
+  bins: Array<{ to: number; n: number }>;
+  series: { p50: Array<number | null>; p75: Array<number | null>; p90: Array<number | null> };
+  previous?: number | null;
+}
+
+/** Core Web Vitals for a range: times in milliseconds, layout shift in thousandths. */
+export interface VitalsReport {
+  range: Range;
+  starts: number[];
+  measuring: boolean;
+  loads: number;
+  passed: { measured: number; passed: number };
+  previousPassed?: { measured: number; passed: number };
+  metrics: Record<VitalMetric, VitalSummary>;
+  pages: Array<{ path: string; loads: number } & Record<VitalMetric, number | null>>;
+  /** Missing from an install older than 0.7. */
+  countries?: Array<{ country: string; loads: number } & Record<VitalMetric, number | null>>;
 }
 
 /** An import of daily totals from another service, such as Plausible: in review until it is kept. */
@@ -114,8 +145,12 @@ export interface Realtime {
   pages: Array<{ value: string; visitors: number }>;
   sources: Array<{ value: string; visitors: number }>;
   countries: Array<{ value: string; visitors: number }>;
+  /** Missing from an install older than 0.7. */
+  devices?: Array<{ value: string; visitors: number }>;
+  /** Where people are, to the city; missing from an older install and from a share link. */
+  cities?: Array<{ country: string; region: string; city: string; visitors: number }>;
   minutes: number[];
-  recent: Array<{ ts: number; kind: string; path: string; name: string; country: string; city: string; source: string; device: string }>;
+  recent: Array<{ ts: number; kind: string; path: string; name: string; country: string; city: string; source: string; device: string; browser?: string }>;
 }
 
 export interface Filter {
@@ -229,7 +264,11 @@ export const geoCredit = document.getElementById("app")?.dataset.geoCredit !== u
 /** The CMS that adds the script to every page, when Runlight runs inside one, such as WordPress. */
 export const cms = document.getElementById("app")?.dataset.cms ?? "";
 /** How this install is run, learned from the sites list: sites managed in the dashboard (the standalone server) or set in code. */
-export const install = { managed: false };
+/**
+ * What the install says about itself with its sites: whether it manages them, and how large its tracker is
+ * gzipped, plain and with Core Web Vitals, for the setting that says what measuring them costs.
+ */
+export const install: { managed: boolean; tracker?: { bytes: number; vitalsBytes: number } } = { managed: false };
 
 export interface Goal {
   id: string;
@@ -569,7 +608,7 @@ export const api = {
   checkLinkDomain: (site: string, domain: string) =>
     get<{ domain: string; working: boolean; reason: string; code?: string; params?: Record<string, string>; target?: { host: string; addresses: string[] } }>(`link-domains/${encodeURIComponent(domain)}/check`, new URLSearchParams(site ? { site } : {})),
   removeLinkDomain: (site: string, domain: string) => del(`link-domains/${encodeURIComponent(domain)}${siteQuery(site)}`),
-  updateSite: (id: string, patch: { name?: string; timezone?: string; hostnames?: string; retentionMonths?: number | null; privacySignals?: boolean }) => send<{ site: Site }>("PATCH", `sites/${encodeURIComponent(id)}`, patch),
+  updateSite: (id: string, patch: { name?: string; timezone?: string; hostnames?: string; retentionMonths?: number | null; privacySignals?: boolean; vitals?: boolean }) => send<{ site: Site }>("PATCH", `sites/${encodeURIComponent(id)}`, patch),
   /** The install's own version, as GET <base>/api reports it. */
   about: async () => {
     const response = await reach(`${base}/api`, { credentials: "same-origin" });
@@ -577,8 +616,9 @@ export const api = {
     return (await response.json()) as { name: string; version: string; api: number };
   },
   sites: () =>
-    get<{ sites: Site[]; managed?: boolean; moving?: { through: number } }>("sites", new URLSearchParams()).then((r) => {
+    get<{ sites: Site[]; managed?: boolean; tracker?: { bytes: number; vitalsBytes: number }; moving?: { through: number } }>("sites", new URLSearchParams()).then((r) => {
       install.managed = Boolean(r.managed);
+      if (r.tracker) install.tracker = r.tracker;
       return r;
     }),
   addSite: (site: { name: string; hostnames?: string; timezone?: string; remote?: { url: string; token: string } }) => send<{ site: Site }>("POST", "sites", site),
@@ -608,5 +648,7 @@ export const api = {
     if (options.through) params.set("through", `${options.through.step}:${options.through.value}`);
     return get<JourneyAnswer>("journeys", params);
   },
-  realtime: (site: string) => get<Realtime>("realtime", new URLSearchParams(site ? { site } : {})),
+  // Cities for the live map, which the install sends only when asked; a share link gets none either way.
+  realtime: (site: string) => get<Realtime>("realtime", new URLSearchParams(site ? { site, cities: "1" } : { cities: "1" })),
+  vitals: (view: View) => get<VitalsReport>("vitals", viewParams(view)),
 };

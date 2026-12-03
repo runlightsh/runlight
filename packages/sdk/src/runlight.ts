@@ -3,7 +3,7 @@ import { randomId, randomSalt, visitorHash } from "./hash.js";
 import { seal, unseal } from "./mail/secret.js";
 import { MailError, SERVICES, checkConfig, send, type MailConfig, type Message } from "./mail/transports.js";
 import { buildReport, lastPeriod } from "./reports.js";
-import { parsePayload, MAX_BODY, type Payload } from "./payload.js";
+import { parsePayload, MAX_BODY, type Payload, type Vitals } from "./payload.js";
 import { Links } from "./links.js";
 import { PROVIDERS, type AssistantSettings } from "./assistant.js";
 import { readJsonCapped, readTextCapped } from "./body.js";
@@ -151,6 +151,7 @@ export interface RemoteInfo {
   retentionMonths: number | null | undefined;
   /** Whether the install drops hits that ask not to be tracked; undefined when it does not say. */
   privacySignals: boolean | undefined;
+  vitals?: boolean | undefined;
   connection: "ok" | "refused" | "unreachable";
 }
 
@@ -246,6 +247,8 @@ interface Hit {
   props: Record<string, string> | null;
   engagedMs: number;
   scroll: number | null;
+  /** A page's Core Web Vitals, on a "vitals" hit. Optional, as a hit kept for ClickHouse by an older version has none. */
+  vitals?: Vitals | null;
 }
 
 /** What a new visit is attributed to: where it came from, and its place and device. */
@@ -602,13 +605,13 @@ export class Runlight {
     if (!remote) return null;
     const cached = this.remoteSeen.get(id);
     if (cached && this.now() - cached.at < 60_000) return cached;
-    let info: RemoteInfo = { lastSeen: cached?.lastSeen ?? null, retentionMonths: undefined, privacySignals: undefined, connection: "unreachable" };
+    let info: RemoteInfo = { lastSeen: cached?.lastSeen ?? null, retentionMonths: undefined, privacySignals: undefined, vitals: undefined, connection: "unreachable" };
     try {
       const answer = await installFetch(`${remote.url}/api/sites`, { headers: { authorization: `Bearer ${remote.token}` }, timeoutMs: 8000, local: this.localInstalls });
       if (answer.status === 401 || answer.status === 403) info = { ...info, connection: "refused" };
-      const body = (await readJsonCapped(answer, REMOTE_MAX_BYTES).catch(() => null)) as { sites?: Array<{ id: string; lastSeen: number | null; retentionMonths?: number | null; privacySignals?: boolean }> } | null;
+      const body = (await readJsonCapped(answer, REMOTE_MAX_BYTES).catch(() => null)) as { sites?: Array<{ id: string; lastSeen: number | null; retentionMonths?: number | null; privacySignals?: boolean; vitals?: boolean }> } | null;
       const there = body?.sites?.find((s) => s.id === remote.site);
-      if (there) info = { lastSeen: there.lastSeen ?? null, retentionMonths: there.retentionMonths ?? null, privacySignals: there.privacySignals === undefined ? undefined : there.privacySignals === true, connection: "ok" };
+      if (there) info = { lastSeen: there.lastSeen ?? null, retentionMonths: there.retentionMonths ?? null, privacySignals: there.privacySignals === undefined ? undefined : there.privacySignals === true, vitals: there.vitals === undefined ? undefined : there.vitals === true, connection: "ok" };
     } catch {}
     this.remoteSeen.set(id, { at: this.now(), ...info });
     return info;
@@ -712,6 +715,8 @@ export class Runlight {
     await this.store.setSetting(`retention:${id}`, null);
     await this.store.setSetting(`signals:${id}`, null);
     this.signalCache.delete(id);
+    await this.store.setSetting(`vitals:${id}`, null);
+    this.vitalsCache.delete(id);
     await this.store.setSetting(`observe-key:${id}`, null);
     await this.store.setSetting(`rollup-zone:${id}`, null);
     await this.store.setSetting(`orphans-swept:${id}`, null);
@@ -735,7 +740,7 @@ export class Runlight {
    * Every field is checked before anything changes, since a new timezone clears the
    * built days and a shorter retention deletes visits, and pruning starts only once saved.
    */
-  async updateSite(id: string, patch: SiteOverrides & { hostnames?: unknown; retentionMonths?: number | null; privacySignals?: boolean }): Promise<SiteRow> {
+  async updateSite(id: string, patch: SiteOverrides & { hostnames?: unknown; retentionMonths?: number | null; privacySignals?: boolean; vitals?: boolean }): Promise<SiteRow> {
     await this.init();
     const current = this.configured.find((site) => site.id === id);
     if (!current) throw new SettingsError("Unknown site", "unknown_site");
@@ -749,6 +754,7 @@ export class Runlight {
     const hostnames = this.managedSites && patch.hostnames !== undefined && !this.remotes.has(id) ? this.hostnamesFor(patch.hostnames, id) : undefined;
     if (patch.retentionMonths !== undefined) this.checkRetention(id, patch.retentionMonths);
     if (patch.privacySignals !== undefined) this.checkPrivacySignals(id, patch.privacySignals);
+    if (patch.vitals !== undefined) this.checkVitals(id, patch.vitals);
     if (timezone !== undefined && timezone !== this.site(id)?.timezone) await this.zoneChanged(id, timezone);
     if (this.managedSites) {
       const next: SiteRow = { ...current, ...(name !== undefined ? { name } : {}), ...(timezone !== undefined ? { timezone } : {}), ...(hostnames ? { hostnames } : {}) };
@@ -761,7 +767,38 @@ export class Runlight {
     }
     if (patch.retentionMonths !== undefined) await this.setRetention(id, patch.retentionMonths);
     if (patch.privacySignals !== undefined) await this.setPrivacySignals(id, patch.privacySignals);
+    if (patch.vitals !== undefined) await this.setVitals(id, patch.vitals);
     return this.site(id)!;
+  }
+
+  /**
+   * Whether a site measures Core Web Vitals. Off unless it is turned on: its tracker then has the code that
+   * measures them built in, which makes it a little larger (see TRACKER_VITALS_BYTES).
+   */
+  async vitals(site: string): Promise<boolean> {
+    return (await this.store.setting(`vitals:${site}`)) === "1";
+  }
+
+  private checkVitals(site: string, on: unknown): void {
+    if (!this.site(site) || this.remotes.has(site)) throw new SettingsError("Unknown site", "unknown_site");
+    if (typeof on !== "boolean") throw new SettingsError("vitals is true or false", "vitals_bad");
+  }
+
+  async setVitals(site: string, on: boolean): Promise<void> {
+    this.checkVitals(site, on);
+    await this.store.setSetting(`vitals:${site}`, on ? "1" : null);
+    this.vitalsCache.delete(site);
+  }
+
+  /** The setting as vitals hits read it, kept for half a minute so each costs no query. */
+  private readonly vitalsCache = new Map<string, { at: number; on: boolean }>();
+  private async measuresVitals(site: string): Promise<boolean> {
+    const now = this.now();
+    const cached = this.vitalsCache.get(site);
+    if (cached && now - cached.at < 30_000) return cached.on;
+    const on = await this.vitals(site);
+    this.vitalsCache.set(site, { at: now, on });
+    return on;
   }
 
   /**
@@ -1177,6 +1214,7 @@ export class Runlight {
       props: payload.props,
       engagedMs: payload.engagedMs,
       scroll: payload.scroll ?? null,
+      vitals: payload.vitals,
     };
     const sender = this.sender(site, request, context, page, payload.referrer, now, {
       screenWidth: payload.screenWidth,
@@ -1188,7 +1226,7 @@ export class Runlight {
 
   /** Keeps a hit to send once ClickHouse can take it, or throws `error` when too many wait already. */
   private async keep(hit: Hit, sender: Sender, done: Progress, error?: unknown): Promise<void> {
-    const visit = hit.kind === "engagement" || done.session ? null : await sender.visit();
+    const visit = hit.kind === "engagement" || hit.kind === "vitals" || done.session ? null : await sender.visit();
     const kept = await this.waiting!.add(hit.at, { hit, visitors: await sender.visitors(), visit, ...(Object.keys(done).length ? { done } : {}) });
     if (!kept) throw error ?? new Error("Runlight: too many hits are waiting for ClickHouse, so this one was dropped");
   }
@@ -1221,6 +1259,7 @@ export class Runlight {
 
   private async record(site: SiteRow, hit: Hit, sender: Sender, done: Progress = {}): Promise<void> {
     if (hit.kind === "engagement") return this.engagement(site, hit, done);
+    if (hit.kind === "vitals") return this.recordVitals(site, hit);
     const now = hit.at;
     let session: { id: string; visitor: string } | null = done.session ?? null;
     let reopen = true;
@@ -1490,6 +1529,19 @@ export class Runlight {
       scroll: hit.scroll,
       link: "",
     });
+  }
+
+  /**
+   * Records a page's Core Web Vitals, on a site that measures them, against the pageview they were measured on.
+   * One that names no pageview Runlight recorded, or one from a visit too old for reports to look at, is let go.
+   */
+  private async recordVitals(site: SiteRow, hit: Hit): Promise<void> {
+    if (!hit.vitals || !(await this.measuresVitals(site.id))) return;
+    const now = hit.at;
+    const pageview = await this.store.pageview(site.id, hit.pageviewId, now - EVENT_TAIL_MS);
+    if (!pageview || now - pageview.startedAt >= EVENT_TAIL_MS) return;
+    // At the page load's own time, however late the report came, so a page load counts on the day it happened.
+    await this.store.insertVitals({ site: site.id, ts: pageview.ts, session: pageview.session, pageview: hit.pageviewId, path: pageview.path, ...hit.vitals });
   }
 
   /**

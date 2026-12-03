@@ -196,7 +196,7 @@ export function FilterChips({ filters, onChange }: { filters: Filter[]; onChange
           <span class="filter-dim">{fieldName(f.dimension)}</span>
           {opName(f.op)} <strong>{label(f.dimension, f.value)}</strong>
           <button type="button" aria-label={t("filter.remove")} onClick={() => onChange(filters.filter((x) => x !== f))}>
-            ×
+            <Icon name="x" />
           </button>
         </span>
       ))}

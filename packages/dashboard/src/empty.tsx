@@ -15,6 +15,14 @@ export function Empty({ icon, title, hint, size, children }: { icon: IconName; t
       <p class="empty-title">{title}</p>
       {hint ? <p class="empty-hint">{hint}</p> : null}
       {children}
+      {/* Faint rows of what will fill the space, drawn only where there is room for them, as in a sheet. */}
+      {size ? null : (
+        <span class="empty-ghost" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+      )}
     </div>
   );
 }

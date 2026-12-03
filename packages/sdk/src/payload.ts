@@ -1,6 +1,18 @@
+/**
+ * A page's Core Web Vitals as they are stored: times in milliseconds and layout shift in thousandths, each rounded
+ * (see `roundVital`), or null when the browser could not measure it. INP is null on a page nobody interacted with.
+ */
+export interface Vitals {
+  lcp: number | null;
+  inp: number | null;
+  cls: number | null;
+  fcp: number | null;
+  ttfb: number | null;
+}
+
 /** What the tracker sends, after validation. Anything malformed is dropped. */
 export interface Payload {
-  kind: "pageview" | "event" | "engagement";
+  kind: "pageview" | "event" | "engagement" | "vitals";
   site: string;
   url: URL;
   referrer: string;
@@ -13,6 +25,7 @@ export interface Payload {
   pageviewId: string;
   engagedMs: number;
   scroll: number | undefined;
+  vitals: Vitals | null;
 }
 
 export const MAX_BODY = 8 * 1024;
@@ -65,6 +78,38 @@ function props(value: unknown): Record<string, string> | null {
   return count > 0 ? out : null;
 }
 
+/** No page takes a minute to paint; anything longer is a clock that jumped, and is dropped. */
+const MAX_VITAL_MS = 60_000;
+
+/**
+ * A time as it is kept: rounded up to 10 ms, or 100 ms past ten seconds. Up, so a value never grades better
+ * than it was: Google's lines all fall on a step, and 2501 ms is kept as 2510, over the 2500 line, where
+ * rounding to the nearest would keep it as 2500, good. The steps keep the values a report sorts through few.
+ */
+export function roundVital(ms: number): number {
+  const step = ms <= 10_000 ? 10 : 100;
+  return Math.ceil(ms / step) * step;
+}
+
+/**
+ * Layout shift in thousandths, rounded up for the same reason: to one thousandth up to 1, then to ten, up
+ * to 10. Google's lines (0.1 and 0.25) fall on a step.
+ */
+export function roundShift(score: number): number {
+  // In whole ten-thousandths first, as the tracker sends it, so 0.07 is 700 and not 70.00000000000001 thousandths.
+  const tenThousandths = Math.round(Math.min(10, score) * 10_000);
+  return tenThousandths <= 10_000 ? Math.ceil(tenThousandths / 10) : Math.ceil(tenThousandths / 100) * 10;
+}
+
+function vitals(value: unknown): Vitals | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const time = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= MAX_VITAL_MS ? roundVital(x) : null);
+  const shift = typeof v.c === "number" && Number.isFinite(v.c) && v.c >= 0 ? roundShift(v.c) : null;
+  const out: Vitals = { lcp: time(v.l), inp: time(v.i), cls: shift, fcp: time(v.f), ttfb: time(v.t) };
+  return Object.values(out).some((x) => x !== null) ? out : null;
+}
+
 /** The events the tracker sends on its own for a link that was followed, each with the link as `url`. */
 const LINK_EVENTS = new Set(["Outbound link", "File download"]);
 
@@ -91,7 +136,7 @@ export function parsePayload(text: string): Payload | null {
   }
 
   const kind = body.k;
-  if (kind !== "pageview" && kind !== "event" && kind !== "engagement") return null;
+  if (kind !== "pageview" && kind !== "event" && kind !== "engagement" && kind !== "vitals") return null;
 
   let url: URL;
   try {
@@ -106,7 +151,9 @@ export function parsePayload(text: string): Payload | null {
 
   const pageviewId = str(body.i, 32);
   if (pageviewId && !/^[a-z0-9]+$/i.test(pageviewId)) return null;
-  if (kind === "engagement" && !pageviewId) return null;
+  if ((kind === "engagement" || kind === "vitals") && !pageviewId) return null;
+  const measured = kind === "vitals" ? vitals(body.v) : null;
+  if (kind === "vitals" && !measured) return null;
 
   return {
     kind,
@@ -122,5 +169,6 @@ export function parsePayload(text: string): Payload | null {
     pageviewId,
     engagedMs: kind === "engagement" ? int(body.e, 0, MAX_ENGAGED_MS) ?? 0 : 0,
     scroll: int(body.d, 0, 100),
+    vitals: measured,
   };
 }

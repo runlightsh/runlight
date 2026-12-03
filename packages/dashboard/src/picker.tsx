@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { day as dayText, monthTitle, weekdays } from "./format.js";
 import { t, type Key } from "./i18n.js";
+import type { View } from "./api.js";
 
 export const PERIODS = ["today", "yesterday", "7d", "30d", "90d", "month", "last_month", "year", "12mo", "all"] as const;
 export const DEFAULT_PERIOD = "30d";
@@ -10,6 +11,12 @@ export const periodLabel = (period: string): string =>
 
 function iso(y: number, m: number, d: number): string {
   return new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
+}
+
+/** The view's dates as words that follow a count, such as "in the last 30 days" or "from Nov 3 to Nov 30". */
+export function whenText(view: View): string {
+  if (!view.from) return t(`when.${(PERIODS as readonly string[]).includes(view.period) ? view.period : DEFAULT_PERIOD}` as Key);
+  return view.from === view.to ? t("when.day", { day: rangeText(view.from, view.to!) }) : t("when.range", { range: rangeText(view.from, view.to!) });
 }
 
 export function rangeText(from: string, to: string): string {
