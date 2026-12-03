@@ -304,7 +304,7 @@ async fn rust_reads_a_database_the_typescript_sdk_wrote_and_answers_the_same() {
     store.migrate().await.unwrap();
     assert_answers(&store, "sqlite").await;
     let rows = store.db().all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'", vec![]).await.unwrap();
-    assert_eq!(rows[0].text("value"), "12");
+    assert_eq!(rows[0].text("value"), "13");
     store.close().await;
 }
 

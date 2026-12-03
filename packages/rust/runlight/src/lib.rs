@@ -53,6 +53,7 @@ pub mod store;
 pub mod time;
 pub mod ua;
 pub mod version;
+pub mod vitals;
 pub mod zip;
 
 /// A boxed future that can be sent between threads, as the crate's traits

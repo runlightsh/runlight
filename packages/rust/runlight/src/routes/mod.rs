@@ -9,7 +9,9 @@ mod wired;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use crate::assets::{self, BUILD_INFO, DASHBOARD_CSS, DASHBOARD_JS, PICK_RELAY, PICKER, TRACKER, WORLD_JSON};
+use crate::assets::{
+    self, BUILD_INFO, DASHBOARD_CSS, DASHBOARD_JS, PICK_RELAY, PICKER, PLACES_JSON, TRACKER, TRACKER_VITALS, WORLD_JSON,
+};
 use crate::goals::{CodedError, click_rules};
 use crate::hash::{hmac, random_id, sha256};
 use crate::http::{Headers, Request, Response, Url};
@@ -389,13 +391,14 @@ fn dashboard_page(
 <link rel=\"stylesheet\" href=\"{b}/assets/app.{hash}.css\">
 </head>
 <body>
-<div id=\"app\" data-base=\"{b}\"{attrs} data-world=\"{b}/assets/world.{}.json\" data-locales=\"{}\"></div>
+<div id=\"app\" data-base=\"{b}\"{attrs} data-world=\"{b}/assets/world.{}.json\" data-places=\"{b}/assets/places.{}.json\" data-locales=\"{}\"></div>
 <script type=\"module\" src=\"{b}/assets/app.{hash}.js\"></script>
 </body>
 </html>
 ",
         crate::brand::RUNLIGHT_ICON,
         BUILD_INFO.world_hash,
+        BUILD_INFO.places_hash,
         escape_attr(&locale_urls(base))
     )
 }
@@ -436,6 +439,7 @@ pub(crate) fn shared_path(path: &str) -> bool {
             | "/api/export"
             | "/api/funnels"
             | "/api/journeys"
+            | "/api/vitals"
     ) || test(js_re!(r"^/api/goals/[a-f0-9]{24}$"), path)
 }
 
@@ -950,8 +954,18 @@ impl Routes {
             None => self.rl().sites(),
         };
         let rules = click_rules(&sites, &self.rl().store().goals(None).await?).to_json();
-        let body = TRACKER.replacen(RULES_PLACEHOLDER, &rules, 1);
-        let etag = format!("\"{}-{}\"", BUILD_INFO.tracker_hash, &sha256(&rules)[..8]);
+        // With Core Web Vitals on, the build that measures them. A script for every site of an app's own install
+        // has them when any of its sites does, and the others' vitals are let go when they come in.
+        let mut vitals = false;
+        for site in &sites {
+            if self.rl().vitals(&site.id).await? {
+                vitals = true;
+                break;
+            }
+        }
+        let body = if vitals { TRACKER_VITALS } else { TRACKER }.replacen(RULES_PLACEHOLDER, &rules, 1);
+        let hash = if vitals { &BUILD_INFO.tracker_vitals_hash } else { &BUILD_INFO.tracker_hash };
+        let etag = format!("\"{hash}-{}\"", &sha256(&rules)[..8]);
         // One entry per site at most; a query naming no real site gets the empty script without filling the map.
         if site_id.is_none() || !sites.is_empty() {
             self.0
@@ -1083,6 +1097,15 @@ impl Routes {
         if path == format!("/assets/world.{}.json", BUILD_INFO.world_hash) && method == "GET" {
             return Ok(Response::new(
                 WORLD_JSON,
+                200,
+                Headers::new()
+                    .with("content-type", "application/json; charset=utf-8")
+                    .with("cache-control", "public, max-age=31536000, immutable"),
+            ));
+        }
+        if path == format!("/assets/places.{}.json", BUILD_INFO.places_hash) && method == "GET" {
+            return Ok(Response::new(
+                PLACES_JSON,
                 200,
                 Headers::new()
                     .with("content-type", "application/json; charset=utf-8")

@@ -381,6 +381,26 @@ pub struct PageviewInfo {
     pub last_at: i64,
 }
 
+/// The Core Web Vitals Runlight keeps, as their columns are named.
+pub const VITAL_METRICS: [&str; 5] = ["lcp", "inp", "cls", "fcp", "ttfb"];
+
+/// One page load's Core Web Vitals, as rl_vitals keeps them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VitalsRow {
+    /// The site.
+    pub site: String,
+    /// When its pageview was.
+    pub ts: i64,
+    /// Its visit.
+    pub session: String,
+    /// Its pageview's id.
+    pub pageview: String,
+    /// The page.
+    pub path: String,
+    /// What was measured.
+    pub vitals: crate::payload::Vitals,
+}
+
 /// An import of daily totals from another service: in review until it is kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportRow {

@@ -21,6 +21,11 @@ fn clip(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
 }
 
+/// A vital's name goes into SQL as a column, so it is only ever one of these.
+fn check_metric(metric: &str) -> R<()> {
+    if VITAL_METRICS.contains(&metric) { Ok(()) } else { Err(DbError(format!("Unknown vital \"{metric}\""))) }
+}
+
 /// Lets other work run between the pieces of a long job.
 async fn pause() {
     tokio::task::yield_now().await;
@@ -390,6 +395,7 @@ impl SqlStore {
             for table in [
                 "rl_events",
                 "rl_sessions",
+                "rl_vitals",
                 "rl_links",
                 "rl_link_domains",
                 "rl_shares",
@@ -462,6 +468,7 @@ impl SqlStore {
                     )
                     .await?;
                 store.run("DELETE FROM rl_events WHERE site = ? AND ts < ?", params![&s, to]).await?;
+                store.run("DELETE FROM rl_vitals WHERE site = ? AND ts < ?", params![&s, to]).await?;
                 store.run("DELETE FROM rl_sessions WHERE site = ? AND started_at < ?", params![&s, to]).await?;
                 Ok(())
             })
@@ -469,6 +476,8 @@ impl SqlStore {
             pause().await;
             from = next(Some((f + piece).min(ts))).await?;
         }
+        // Vitals go by their own time, whether or not a visit that old was left to find above.
+        self.run("DELETE FROM rl_vitals WHERE site = ? AND ts < ?", params![site, ts]).await?;
         // A day that lost any of its visits is built again later, from what is left.
         self.clear_rollups(site, Some(ts), None).await?;
         // Imported days go as visits do, and an import left with none goes too.
@@ -508,6 +517,20 @@ impl SqlStore {
             .await?;
             pause().await;
             at = self.oldest("rl_events", "ts", site, Some(a + piece)).await?;
+        }
+        // Vitals whose visit is gone go too, a piece at a time like the events.
+        let mut at = self.oldest("rl_vitals", "ts", site, Some(from)).await?;
+        while let Some(a) = at {
+            if a >= until {
+                break;
+            }
+            self.run(
+                "DELETE FROM rl_vitals WHERE site = ? AND ts >= ? AND ts < ? AND session <> '' AND NOT EXISTS (SELECT 1 FROM rl_sessions s WHERE s.id = rl_vitals.session)",
+                params![site, a, a + piece],
+            )
+            .await?;
+            pause().await;
+            at = self.oldest("rl_vitals", "ts", site, Some(a + piece)).await?;
         }
         Ok(())
     }
@@ -1357,6 +1380,212 @@ impl SqlStore {
         )
         .await?;
         Ok(())
+    }
+
+    // Core Web Vitals
+
+    /// A page load's Core Web Vitals. A later report for the same page load, sent when the page is hidden again,
+    /// replaces the measurements and keeps the first's time, so a page load is one row and counts once.
+    pub async fn insert_vitals(&self, row: &VitalsRow) -> R<()> {
+        let v = &row.vitals;
+        self.run(
+            &upsert(
+                self.dialect(),
+                "rl_vitals",
+                &["site", "ts", "session", "pageview", "path", "lcp", "inp", "cls", "fcp", "ttfb"],
+                &["site", "pageview"],
+                &VITAL_METRICS,
+            ),
+            params![
+                &row.site,
+                row.ts,
+                &row.session,
+                &row.pageview,
+                clip(&row.path, 1000),
+                v.lcp,
+                v.inp,
+                v.cls,
+                v.fcp,
+                v.ttfb
+            ],
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Where a vitals report reads from: the site's rows in the range, and with filters, only those of the visits
+    /// they pick (see visit_scope). A page filter narrows to that page's loads, as it narrows pageviews.
+    fn vitals_scope(&self, query: &Query) -> Frag {
+        let mut sql = "e.site = ? AND e.ts >= ? AND e.ts < ?".to_string();
+        let mut params = params![&query.site, query.from, query.to];
+        if query.filters.is_empty() {
+            return Frag { sql, params };
+        }
+        let dialect = self.dialect();
+        let scope = visit_scope(&query.filters, &query.site, query.from - EVENT_TAIL_MS, query.to, dialect);
+        let rows = row_scope(&query.filters, &["page"], dialect);
+        sql.push_str(&format!(
+            " AND e.session IN (SELECT s.id FROM rl_sessions s WHERE s.site = ? AND s.started_at >= ? AND s.started_at < ? AND {IS_VISIT}{}){}",
+            scope.sql, rows.sql
+        ));
+        params.extend(params![&query.site, query.from - EVENT_TAIL_MS, query.to]);
+        params.extend(scope.params);
+        params.extend(rows.params);
+        Frag { sql, params }
+    }
+
+    /// How many page loads in the range measured each value of one vital, in each bucket, as the report needs to
+    /// find percentiles: the values are rounded when they are stored, so there are few. With `paths`, for those
+    /// pages only, by page instead of by bucket. Each row is (bucket, path, value, loads).
+    pub async fn vitals_histogram(
+        &self,
+        query: &Query,
+        metric: &str,
+        buckets: Option<&[Bucket]>,
+        paths: Option<&[String]>,
+    ) -> R<Vec<(usize, String, f64, f64)>> {
+        check_metric(metric)?;
+        let w = self.vitals_scope(query);
+        // The bucket bounds are numbers the code made, so they go into the statement, which keeps D1's 100 values for filters.
+        let bucket = match buckets {
+            Some(b) if b.len() > 1 => format!(
+                "CASE {} ELSE {} END",
+                b.iter()
+                    .enumerate()
+                    .map(|(i, b)| format!("WHEN e.ts < {} THEN {i}", b.end))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                b.len() - 1
+            ),
+            _ => "0".to_string(),
+        };
+        if paths.is_some_and(<[String]>::is_empty) {
+            return Ok(Vec::new());
+        }
+        let group = match paths {
+            Some(_) => "e.path, ".to_string(),
+            None if bucket == "0" => String::new(),
+            None => format!("{bucket}, "),
+        };
+        let mut params = w.params;
+        let mut among = String::new();
+        if let Some(paths) = paths {
+            among = format!(" AND e.path IN ({})", paths.iter().map(|_| "?").collect::<Vec<_>>().join(", "));
+            params.extend(paths.iter().map(Param::from));
+        }
+        let rows = self
+            .all(
+                &format!(
+                    "SELECT {} AS g, e.{metric} AS value, COUNT(*) AS n FROM rl_vitals e
+       WHERE {} AND e.{metric} IS NOT NULL{among}
+       GROUP BY {group}e.{metric}",
+                    if paths.is_some() { "e.path" } else { &bucket },
+                    w.sql
+                ),
+                params,
+            )
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|r| {
+                if paths.is_some() {
+                    (0, r.text("g"), r.num("value"), r.num("n"))
+                } else {
+                    (r.num("g") as usize, String::new(), r.num("value"), r.num("n"))
+                }
+            })
+            .collect())
+    }
+
+    /// Page loads measured in the range, and how many had a good LCP, INP, and CLS all at once, as (loads,
+    /// measured, passed). Only loads whose LCP and CLS were both measured count, since other browsers measure
+    /// neither; one nobody interacted with has no INP, and passes on it. `good` is each vital's good line.
+    pub async fn vitals_passed(&self, query: &Query, good: impl Fn(&str) -> i64) -> R<(f64, f64, f64)> {
+        let w = self.vitals_scope(query);
+        let row = self
+            .first(
+                &format!(
+                    "SELECT COUNT(*) AS loads,
+         SUM(CASE WHEN e.lcp IS NOT NULL AND e.cls IS NOT NULL THEN 1 ELSE 0 END) AS measured,
+         SUM(CASE WHEN e.lcp <= {} AND e.cls <= {} AND (e.inp IS NULL OR e.inp <= {}) THEN 1 ELSE 0 END) AS passed
+       FROM rl_vitals e WHERE {}",
+                    good("lcp"),
+                    good("cls"),
+                    good("inp"),
+                    w.sql
+                ),
+                w.params,
+            )
+            .await?
+            .unwrap_or_default();
+        Ok((row.num("loads"), row.num("measured"), row.num("passed")))
+    }
+
+    /// The countries with the most measured loads in the range, most first. A load's country is its visit's.
+    pub async fn vitals_countries(&self, query: &Query, limit: i64) -> R<Vec<(String, f64)>> {
+        let w = self.vitals_scope(query);
+        let mut params = w.params;
+        params.push(Param::Int(limit));
+        let rows = self
+            .all(
+                &format!(
+                    "SELECT s.country AS country, COUNT(*) AS loads FROM rl_vitals e JOIN rl_sessions s ON s.id = e.session
+       WHERE {} AND s.country <> '' GROUP BY s.country ORDER BY loads DESC, s.country{} LIMIT ?",
+                    w.sql,
+                    self.text_order()
+                ),
+                params,
+            )
+            .await?;
+        Ok(rows.iter().map(|r| (r.text("country"), r.num("loads"))).collect())
+    }
+
+    /// How many loads in each of the given countries measured each value of `metric`, for their percentiles,
+    /// as (country, value, loads).
+    pub async fn vitals_country_histogram(
+        &self,
+        query: &Query,
+        metric: &str,
+        countries: &[String],
+    ) -> R<Vec<(String, f64, f64)>> {
+        check_metric(metric)?;
+        if countries.is_empty() {
+            return Ok(Vec::new());
+        }
+        let w = self.vitals_scope(query);
+        let mut params = w.params;
+        params.extend(countries.iter().map(Param::from));
+        let rows = self
+            .all(
+                &format!(
+                    "SELECT s.country AS country, e.{metric} AS value, COUNT(*) AS n FROM rl_vitals e JOIN rl_sessions s ON s.id = e.session
+       WHERE {} AND e.{metric} IS NOT NULL AND s.country IN ({})
+       GROUP BY s.country, e.{metric}",
+                    w.sql,
+                    countries.iter().map(|_| "?").collect::<Vec<_>>().join(", ")
+                ),
+                params,
+            )
+            .await?;
+        Ok(rows.iter().map(|r| (r.text("country"), r.num("value"), r.num("n"))).collect())
+    }
+
+    /// The pages with the most measured loads in the range, most first.
+    pub async fn vitals_pages(&self, query: &Query, limit: i64) -> R<Vec<(String, f64)>> {
+        let w = self.vitals_scope(query);
+        let mut params = w.params;
+        params.push(Param::Int(limit));
+        let rows = self
+            .all(
+                &format!(
+                    "SELECT e.path AS path, COUNT(*) AS loads FROM rl_vitals e WHERE {} GROUP BY e.path ORDER BY loads DESC, e.path{} LIMIT ?",
+                    w.sql,
+                    self.text_order()
+                ),
+                params,
+            )
+            .await?;
+        Ok(rows.iter().map(|r| (r.text("path"), r.num("loads"))).collect())
     }
 
     // Links
@@ -3060,9 +3289,28 @@ impl SqlStore {
                 params![site, since],
             )
             .await?;
+        let cities = self
+            .all(
+                &format!(
+                    "SELECT s.country AS country, s.region AS region, s.city AS city, COUNT(*) AS visitors FROM {latest} JOIN rl_sessions s ON s.id = l.session
+       WHERE l.n = 1 AND s.country <> '' GROUP BY s.country, s.region, s.city
+       ORDER BY visitors DESC, s.country{order}, s.region{order}, s.city{order} LIMIT 100"
+                ),
+                params![site, since],
+            )
+            .await?;
+        let devices = self
+            .all(
+                &format!(
+                    "SELECT s.device AS value, COUNT(*) AS visitors FROM {latest} JOIN rl_sessions s ON s.id = l.session
+       WHERE l.n = 1 AND s.device <> '' GROUP BY s.device ORDER BY visitors DESC, s.device{order} LIMIT 10"
+                ),
+                params![site, since],
+            )
+            .await?;
         let recent = self
             .all(
-                "SELECT e.ts, e.kind, e.path, e.name, s.country, s.city, s.source, s.device FROM rl_events e JOIN rl_sessions s ON s.id = e.session
+                "SELECT e.ts, e.kind, e.path, e.name, s.country, s.city, s.source, s.device, s.browser FROM rl_events e JOIN rl_sessions s ON s.id = e.session
        WHERE e.site = ? AND e.ts >= ? AND e.kind IN ('pageview', 'event') ORDER BY e.ts DESC, e.id DESC LIMIT 20",
                 params![site, start],
             )
@@ -3077,6 +3325,13 @@ impl SqlStore {
             "pages" => pairs(&pages),
             "sources" => pairs(&sources),
             "countries" => pairs(&countries),
+            "devices" => pairs(&devices),
+            "cities" => Value::Array(cities.iter().map(|r| obj! {
+                "country" => r.text("country"),
+                "region" => r.text_or("region", ""),
+                "city" => r.text_or("city", ""),
+                "visitors" => r.num("visitors"),
+            }).collect()),
             "minutes" => Value::Array(minutes.iter().map(|m| Value::Number(*m)).collect()),
             "recent" => Value::Array(recent.iter().map(|r| obj! {
                 "ts" => r.num("ts"),
@@ -3087,6 +3342,7 @@ impl SqlStore {
                 "city" => r.text_or("city", ""),
                 "source" => r.text_or("source", ""),
                 "device" => r.text_or("device", ""),
+                "browser" => r.text_or("browser", ""),
             }).collect()),
         })
     }

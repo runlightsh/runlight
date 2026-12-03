@@ -40,7 +40,7 @@ pub(crate) const LIVE_VIEWS: &str = "SUM(CASE WHEN e.pageview <> '' THEN 1 ELSE 
 pub(crate) const IS_VISIT: &str = "(s.pageviews > 0 OR s.events > 0)";
 /// Engaged time, or for imported visits with none, first to last request.
 pub(crate) const DURATION: &str = "COALESCE(s.engaged_ms, s.last_at - s.started_at)";
-pub(crate) const SCHEMA_VERSION: i64 = 12;
+pub(crate) const SCHEMA_VERSION: i64 = 13;
 
 /// MySQL's text collation: UTF-8 compared and sorted by code point, case and trailing spaces
 /// included, as SQLite and Postgres's "C" collation do. MariaDB has it too, from 11.4.
@@ -272,6 +272,22 @@ pub(crate) fn schema(dialect: Dialect) -> Vec<String> {
             str_(32)
         ),
         "CREATE INDEX IF NOT EXISTS rl_import_days_import ON rl_import_days (import_id)".to_string(),
+        // Version 13: Core Web Vitals, one row for each page load measured, on a site that turned them on, which
+        // a later report for the same page load replaces. Times in milliseconds and layout shift in thousandths,
+        // rounded up as payload.rs says; null when not measured.
+        format!(
+            "CREATE TABLE IF NOT EXISTS rl_vitals (
+      id {id}, site {site} NOT NULL, ts BIGINT NOT NULL, session {}, pageview {} NOT NULL, path {},
+      lcp INTEGER, inp INTEGER, cls INTEGER, fcp INTEGER, ttfb INTEGER){table}",
+            text(100),
+            str_(100),
+            text(path)
+        ),
+        "CREATE INDEX IF NOT EXISTS rl_vitals_site_ts ON rl_vitals (site, ts)".to_string(),
+        format!(
+            "CREATE UNIQUE INDEX IF NOT EXISTS rl_vitals_pageview ON rl_vitals ({})",
+            if my { "pageview, site" } else { "site, pageview" }
+        ),
     ];
     if dialect == Dialect::Sqlite {
         // Hostname suggestions seek one hostname at a time through this.
