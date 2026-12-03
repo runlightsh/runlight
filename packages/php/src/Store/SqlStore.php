@@ -311,7 +311,7 @@ final class SqlStore
             }
         }
         $this->transaction(function (SqlStore $store) use ($id): void {
-            foreach (['rl_events', 'rl_sessions', 'rl_links', 'rl_link_domains', 'rl_shares', 'rl_goals', 'rl_funnels', 'rl_reports', 'rl_tokens', 'rl_rollups', 'rl_rollup_days', 'rl_import_days', 'rl_imports', 'rl_sites'] as $table) {
+            foreach (['rl_events', 'rl_sessions', 'rl_vitals', 'rl_links', 'rl_link_domains', 'rl_shares', 'rl_goals', 'rl_funnels', 'rl_reports', 'rl_tokens', 'rl_rollups', 'rl_rollup_days', 'rl_import_days', 'rl_imports', 'rl_sites'] as $table) {
                 $store->db->run("DELETE FROM $table WHERE " . ($table === 'rl_sites' ? 'id' : 'site') . ' = ?', [$id]);
             }
         });
@@ -348,9 +348,12 @@ final class SqlStore
                     [$site, $from, $to + Sql::EVENT_TAIL_MS, $site, $from, $to],
                 );
                 $store->db->run('DELETE FROM rl_events WHERE site = ? AND ts < ?', [$site, $to]);
+                $store->db->run('DELETE FROM rl_vitals WHERE site = ? AND ts < ?', [$site, $to]);
                 $store->db->run('DELETE FROM rl_sessions WHERE site = ? AND started_at < ?', [$site, $to]);
             });
         }
+        // Vitals go by their own time, whether or not a visit that old was left to find above.
+        $this->db->run('DELETE FROM rl_vitals WHERE site = ? AND ts < ?', [$site, $ts]);
         // A day that lost any of its visits is built again later, from what is left.
         $this->clearRollups($site, ['before' => $ts]);
         // Imported days go as visits do, and an import left with none goes too.
@@ -371,6 +374,13 @@ final class SqlStore
         for ($at = $this->oldest('rl_events', 'ts', $site, $from); $at !== null && $at < $until; $at = $this->oldest('rl_events', 'ts', $site, $at + $piece)) {
             $this->db->run(
                 "DELETE FROM rl_events WHERE site = ? AND ts >= ? AND ts < ? AND session <> '' AND NOT EXISTS (SELECT 1 FROM rl_sessions s WHERE s.id = rl_events.session)",
+                [$site, $at, $at + $piece],
+            );
+        }
+        // Vitals whose visit is gone go too, a piece at a time like the events.
+        for ($at = $this->oldest('rl_vitals', 'ts', $site, $from); $at !== null && $at < $until; $at = $this->oldest('rl_vitals', 'ts', $site, $at + $piece)) {
+            $this->db->run(
+                "DELETE FROM rl_vitals WHERE site = ? AND ts >= ? AND ts < ? AND session <> '' AND NOT EXISTS (SELECT 1 FROM rl_sessions s WHERE s.id = rl_vitals.session)",
                 [$site, $at, $at + $piece],
             );
         }
@@ -1084,6 +1094,167 @@ final class SqlStore
                 self::clip($row['name'], 255), $props === null ? null : Json::encode(is_array($props) ? Json::object($props) : $props), $row['engagedMs'], $row['scroll'] ?? null, $row['link'],
             ],
         );
+    }
+
+    /** The Core Web Vitals Runlight keeps, as their columns are named. */
+    public const VITAL_METRICS = ['lcp', 'inp', 'cls', 'fcp', 'ttfb'];
+
+    /** A vital's name goes into SQL as a column, so it is only ever one of these. */
+    private static function checkMetric(string $metric): void
+    {
+        if (!in_array($metric, self::VITAL_METRICS, true)) {
+            throw new \RangeException("Unknown vital \"$metric\"");
+        }
+    }
+
+    /**
+     * A page load's Core Web Vitals. A later report for the same page load, sent when the page is hidden again,
+     * replaces the measurements and keeps the first's time, so a page load is one row and counts once.
+     *
+     * @param array{site: string, ts: int|float, session: string, pageview: string, path: string, lcp: ?int, inp: ?int, cls: ?int, fcp: ?int, ttfb: ?int} $row
+     */
+    public function insertVitals(array $row): void
+    {
+        $this->db->run(
+            Sql::upsert($this->db->dialect(), 'rl_vitals', ['site', 'ts', 'session', 'pageview', 'path', 'lcp', 'inp', 'cls', 'fcp', 'ttfb'], ['site', 'pageview'], ['lcp', 'inp', 'cls', 'fcp', 'ttfb']),
+            [$row['site'], $row['ts'], $row['session'], $row['pageview'], self::clip($row['path'], 1000), $row['lcp'], $row['inp'], $row['cls'], $row['fcp'], $row['ttfb']],
+        );
+    }
+
+    /**
+     * Where a vitals report reads from: the site's rows in the range, and with filters, only those of the visits
+     * they pick (see Sql::visitScope). A page filter narrows to that page's loads, as it narrows pageviews.
+     *
+     * @param array{site: string, from: int, to: int, filters: list<array{dimension: string, op: string, value: string}>} $query
+     * @return array{sql: string, params: list<mixed>}
+     */
+    private function vitalsScope(array $query): array
+    {
+        $sql = 'e.site = ? AND e.ts >= ? AND e.ts < ?';
+        $params = [$query['site'], $query['from'], $query['to']];
+        if (!$query['filters']) {
+            return ['sql' => $sql, 'params' => $params];
+        }
+        $dialect = $this->db->dialect();
+        $scope = Sql::visitScope($query['filters'], $query['site'], $query['from'] - Sql::EVENT_TAIL_MS, $query['to'], $dialect);
+        $rows = Sql::rowScope($query['filters'], ['page'], $dialect);
+        $sql .= ' AND e.session IN (SELECT s.id FROM rl_sessions s WHERE s.site = ? AND s.started_at >= ? AND s.started_at < ? AND ' . Sql::IS_VISIT . $scope['sql'] . ')' . $rows['sql'];
+        array_push($params, $query['site'], $query['from'] - Sql::EVENT_TAIL_MS, $query['to'], ...$scope['params'], ...$rows['params']);
+        return ['sql' => $sql, 'params' => $params];
+    }
+
+    /**
+     * How many page loads in the range measured each value of one vital, in each bucket, as the report needs to
+     * find percentiles: the values are rounded when they are stored, so there are few. With `$paths`, for those
+     * pages only, by page instead of by bucket.
+     *
+     * @param array{site: string, from: int, to: int, filters: list<array{dimension: string, op: string, value: string}>} $query
+     * @param list<array{start: int|float, end: int|float}>|null $buckets
+     * @param list<string>|null $paths
+     * @return list<array{i: int, path: string, value: int|float, n: int|float}>
+     */
+    public function vitalsHistogram(array $query, string $metric, ?array $buckets, ?array $paths = null): array
+    {
+        self::checkMetric($metric);
+        $w = $this->vitalsScope($query);
+        // The bucket bounds are numbers the code made, so they go into the statement, which keeps D1's 100 values for filters.
+        $bucket = $buckets !== null && count($buckets) > 1
+            ? 'CASE ' . implode(' ', array_map(static fn (array $b, int $i): string => 'WHEN e.ts < ' . (int) $b['end'] . " THEN $i", $buckets, array_keys($buckets))) . ' ELSE ' . (count($buckets) - 1) . ' END'
+            : '0';
+        $byPath = $paths !== null;
+        if ($byPath && !$paths) {
+            return [];
+        }
+        $rows = $this->db->all(
+            'SELECT ' . ($byPath ? 'e.path' : $bucket) . " AS g, e.$metric AS value, COUNT(*) AS n FROM rl_vitals e
+       WHERE {$w['sql']} AND e.$metric IS NOT NULL" . ($byPath ? ' AND e.path IN (' . implode(', ', array_fill(0, count($paths), '?')) . ')' : '') . '
+       GROUP BY ' . ($byPath ? 'e.path, ' : ($bucket === '0' ? '' : "$bucket, ")) . "e.$metric",
+            [...$w['params'], ...($byPath ? $paths : [])],
+        );
+        return array_map(static fn (array $r): array => [
+            'i' => $byPath ? 0 : (int) Sql::num($r['g']),
+            'path' => $byPath ? (string) $r['g'] : '',
+            'value' => Sql::num($r['value']),
+            'n' => Sql::num($r['n']),
+        ], $rows);
+    }
+
+    /**
+     * Page loads measured in the range, and how many had a good LCP, INP, and CLS all at once. Only loads whose
+     * LCP and CLS were both measured count, since other browsers measure neither; one nobody interacted with
+     * has no INP, and passes on it.
+     *
+     * @param array{site: string, from: int, to: int, filters: list<array{dimension: string, op: string, value: string}>} $query
+     * @param array<string, array{int, int}> $bands
+     * @return array{loads: int|float, measured: int|float, passed: int|float}
+     */
+    public function vitalsPassed(array $query, array $bands): array
+    {
+        $w = $this->vitalsScope($query);
+        $row = $this->db->all(
+            "SELECT COUNT(*) AS loads,
+         SUM(CASE WHEN e.lcp IS NOT NULL AND e.cls IS NOT NULL THEN 1 ELSE 0 END) AS measured,
+         SUM(CASE WHEN e.lcp <= {$bands['lcp'][0]} AND e.cls <= {$bands['cls'][0]} AND (e.inp IS NULL OR e.inp <= {$bands['inp'][0]}) THEN 1 ELSE 0 END) AS passed
+       FROM rl_vitals e WHERE {$w['sql']}",
+            $w['params'],
+        )[0] ?? null;
+        return ['loads' => Sql::num($row['loads'] ?? null), 'measured' => Sql::num($row['measured'] ?? null), 'passed' => Sql::num($row['passed'] ?? null)];
+    }
+
+    /**
+     * The countries with the most measured loads in the range, most first. A load's country is its visit's.
+     *
+     * @param array{site: string, from: int, to: int, filters: list<array{dimension: string, op: string, value: string}>} $query
+     * @return list<array{country: string, loads: int|float}>
+     */
+    public function vitalsCountries(array $query, int $limit): array
+    {
+        $w = $this->vitalsScope($query);
+        $rows = $this->db->all(
+            "SELECT s.country AS country, COUNT(*) AS loads FROM rl_vitals e JOIN rl_sessions s ON s.id = e.session
+       WHERE {$w['sql']} AND s.country <> '' GROUP BY s.country ORDER BY loads DESC, s.country{$this->textOrder()} LIMIT ?",
+            [...$w['params'], $limit],
+        );
+        return array_map(static fn (array $r): array => ['country' => (string) $r['country'], 'loads' => Sql::num($r['loads'])], $rows);
+    }
+
+    /**
+     * How many loads in each of `$countries` measured each value of `$metric`, for their percentiles.
+     *
+     * @param array{site: string, from: int, to: int, filters: list<array{dimension: string, op: string, value: string}>} $query
+     * @param list<string> $countries
+     * @return list<array{country: string, value: int|float, n: int|float}>
+     */
+    public function vitalsCountryHistogram(array $query, string $metric, array $countries): array
+    {
+        self::checkMetric($metric);
+        if (!$countries) {
+            return [];
+        }
+        $w = $this->vitalsScope($query);
+        $rows = $this->db->all(
+            "SELECT s.country AS country, e.$metric AS value, COUNT(*) AS n FROM rl_vitals e JOIN rl_sessions s ON s.id = e.session
+       WHERE {$w['sql']} AND e.$metric IS NOT NULL AND s.country IN (" . implode(', ', array_fill(0, count($countries), '?')) . ")
+       GROUP BY s.country, e.$metric",
+            [...$w['params'], ...$countries],
+        );
+        return array_map(static fn (array $r): array => ['country' => (string) $r['country'], 'value' => Sql::num($r['value']), 'n' => Sql::num($r['n'])], $rows);
+    }
+
+    /**
+     * The pages with the most measured loads in the range, most first.
+     *
+     * @param array{site: string, from: int, to: int, filters: list<array{dimension: string, op: string, value: string}>} $query
+     * @return list<array{path: string, loads: int|float}>
+     */
+    public function vitalsPages(array $query, int $limit): array
+    {
+        $w = $this->vitalsScope($query);
+        $rows = $this->db->all(
+            "SELECT e.path AS path, COUNT(*) AS loads FROM rl_vitals e WHERE {$w['sql']} GROUP BY e.path ORDER BY loads DESC, e.path{$this->textOrder()} LIMIT ?",
+            [...$w['params'], $limit],
+        );
+        return array_map(static fn (array $r): array => ['path' => (string) $r['path'], 'loads' => Sql::num($r['loads'])], $rows);
     }
 
     // Links
@@ -2494,7 +2665,12 @@ final class SqlStore
         ], $rows);
     }
 
-    /** @return array{visitors: int, pages: list<array{value: string, visitors: int}>, sources: list<array{value: string, visitors: int}>, countries: list<array{value: string, visitors: int}>, minutes: list<int>, recent: list<array<string, mixed>>} */
+    /**
+     * `devices` is desktop, mobile, or tablet, as visits keep them, and `cities` where people are, to the city, for the
+     * live map, with "" for what is not known.
+     *
+     * @return array{visitors: int, pages: list<array{value: string, visitors: int}>, sources: list<array{value: string, visitors: int}>, countries: list<array{value: string, visitors: int}>, devices: list<array{value: string, visitors: int}>, cities: list<array{country: string, region: string, city: string, visitors: int}>, minutes: list<int>, recent: list<array<string, mixed>>}
+     */
     public function realtime(string $site, int $now): array
     {
         $since = $now - 5 * 60_000;
@@ -2538,8 +2714,19 @@ final class SqlStore
        WHERE l.n = 1 AND s.country <> '' GROUP BY s.country ORDER BY visitors DESC, s.country{$this->textOrder()} LIMIT 10",
             [$site, $since],
         );
+        $cities = $this->db->all(
+            "SELECT s.country AS country, s.region AS region, s.city AS city, COUNT(*) AS visitors FROM {$latest} JOIN rl_sessions s ON s.id = l.session
+       WHERE l.n = 1 AND s.country <> '' GROUP BY s.country, s.region, s.city
+       ORDER BY visitors DESC, s.country{$this->textOrder()}, s.region{$this->textOrder()}, s.city{$this->textOrder()} LIMIT 100",
+            [$site, $since],
+        );
+        $devices = $this->db->all(
+            "SELECT s.device AS value, COUNT(*) AS visitors FROM {$latest} JOIN rl_sessions s ON s.id = l.session
+       WHERE l.n = 1 AND s.device <> '' GROUP BY s.device ORDER BY visitors DESC, s.device{$this->textOrder()} LIMIT 10",
+            [$site, $since],
+        );
         $recent = $this->db->all(
-            "SELECT e.ts, e.kind, e.path, e.name, s.country, s.city, s.source, s.device FROM rl_events e JOIN rl_sessions s ON s.id = e.session
+            "SELECT e.ts, e.kind, e.path, e.name, s.country, s.city, s.source, s.device, s.browser FROM rl_events e JOIN rl_sessions s ON s.id = e.session
        WHERE e.site = ? AND e.ts >= ? AND e.kind IN ('pageview', 'event') ORDER BY e.ts DESC, e.id DESC LIMIT 20",
             [$site, $start],
         );
@@ -2549,6 +2736,13 @@ final class SqlStore
             'pages' => $pairs($pages),
             'sources' => $pairs($sources),
             'countries' => $pairs($countries),
+            'devices' => $pairs($devices),
+            'cities' => array_map(static fn (array $row): array => [
+                'country' => (string) $row['country'],
+                'region' => (string) ($row['region'] ?? ''),
+                'city' => (string) ($row['city'] ?? ''),
+                'visitors' => Sql::num($row['visitors']),
+            ], $cities),
             'minutes' => $minutes,
             'recent' => array_map(static fn (array $r): array => [
                 'ts' => Sql::num($r['ts']),
@@ -2559,6 +2753,7 @@ final class SqlStore
                 'city' => (string) ($r['city'] ?? ''),
                 'source' => (string) ($r['source'] ?? ''),
                 'device' => (string) ($r['device'] ?? ''),
+                'browser' => (string) ($r['browser'] ?? ''),
             ], $recent),
         ];
     }

@@ -213,9 +213,11 @@ final class RecordsTest extends StoreTestCase
         $this->assertSame([['value' => '/', 'visitors' => 1], ['value' => '/pricing', 'visitors' => 1]], $live['pages']);
         $this->assertSame([['value' => '', 'visitors' => 1], ['value' => 'Google', 'visitors' => 1]], $live['sources']);
         $this->assertSame([['value' => 'GB', 'visitors' => 1], ['value' => 'US', 'visitors' => 1]], $live['countries']);
+        $this->assertSame([['value' => 'Desktop', 'visitors' => 2]], $live['devices']);
+        $this->assertSame([['country' => 'GB', 'region' => '', 'city' => 'London', 'visitors' => 1], ['country' => 'US', 'region' => '', 'city' => '', 'visitors' => 1]], $live['cities']);
         $this->assertCount(30, $live['minutes']);
         $this->assertSame(2, $live['minutes'][26]);
-        $this->assertSame(['ts' => $t + 1000, 'kind' => 'event', 'path' => '/pricing', 'name' => 'Signup', 'country' => 'GB', 'city' => 'London', 'source' => 'Google', 'device' => 'Desktop'], $live['recent'][0]);
+        $this->assertSame(['ts' => $t + 1000, 'kind' => 'event', 'path' => '/pricing', 'name' => 'Signup', 'country' => 'GB', 'city' => 'London', 'source' => 'Google', 'device' => 'Desktop', 'browser' => 'Chrome'], $live['recent'][0]);
         $this->assertCount(3, $live['recent']);
     }
 

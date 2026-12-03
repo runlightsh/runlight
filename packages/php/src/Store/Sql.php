@@ -56,7 +56,7 @@ final class Sql
     /** Engaged time, or for imported visits with none, first to last request. */
     public const DURATION = 'COALESCE(s.engaged_ms, s.last_at - s.started_at)';
 
-    public const SCHEMA_VERSION = 12;
+    public const SCHEMA_VERSION = 13;
 
     /** What every table and index name starts with, unless the store is given another prefix in its place. */
     public const PREFIX = 'rl_';
@@ -67,7 +67,7 @@ final class Sql
      */
     public const TABLES = [
         'meta', 'sites', 'salts', 'sessions', 'events', 'links', 'link_domains', 'shares', 'goals', 'settings',
-        'reports', 'tokens', 'funnels', 'rollup_days', 'rollups', 'imports', 'import_days', 'users', 'invites',
+        'reports', 'tokens', 'funnels', 'rollup_days', 'rollups', 'imports', 'import_days', 'vitals', 'users', 'invites',
     ];
 
     /**
@@ -211,6 +211,14 @@ final class Sql
       site $site NOT NULL, day {$str(32)} NOT NULL, import_id $key NOT NULL, start_at BIGINT NOT NULL, end_at BIGINT NOT NULL,
       PRIMARY KEY (site, day))$table",
             'CREATE INDEX IF NOT EXISTS rl_import_days_import ON rl_import_days (import_id)',
+            // Version 13: Core Web Vitals, one row for each page load measured, on a site that turned them on, which
+            // a later report for the same page load replaces. Times in milliseconds and layout shift in thousandths,
+            // rounded up as Payload says; null when not measured.
+            "CREATE TABLE IF NOT EXISTS rl_vitals (
+      id $id, site $site NOT NULL, ts BIGINT NOT NULL, session {$text(100)}, pageview {$str(100)} NOT NULL, path {$text($path)},
+      lcp INTEGER, inp INTEGER, cls INTEGER, fcp INTEGER, ttfb INTEGER)$table",
+            'CREATE INDEX IF NOT EXISTS rl_vitals_site_ts ON rl_vitals (site, ts)',
+            'CREATE UNIQUE INDEX IF NOT EXISTS rl_vitals_pageview ON rl_vitals (' . ($my ? 'pageview, site' : 'site, pageview') . ')',
         ];
     }
 
