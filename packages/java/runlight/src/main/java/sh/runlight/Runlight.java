@@ -367,6 +367,9 @@ public final class Runlight
   /** Each site's privacySignals as tracker hits read it, kept for half a minute. */
   private final Map<String, Signals> signalCache = new ConcurrentHashMap<>();
 
+  /** Each site's vitals setting as vitals hits read it, kept for half a minute like signals. */
+  private final Map<String, Signals> vitalsCache = new ConcurrentHashMap<>();
+
   private record Salts(String day, String today, String yesterday) {}
 
   /** Each timezone's salts for its current day, so a lookup is a map read until midnight there. */
@@ -1044,11 +1047,12 @@ public final class Runlight
   }
 
   /**
-   * What a connected install says about its site: its last visit, how long it keeps visits, and
-   * whether it drops hits that ask not to be tracked, asked at most once a minute. retentionMonths
-   * and privacySignals are {@link Json#UNDEFINED} while the install cannot be reached
-   * (privacySignals also when it does not say), and connection says whether it answered ("ok"),
-   * refused this server's token ("refused"), or could not be reached ("unreachable").
+   * What a connected install says about its site: its last visit, how long it keeps visits, whether
+   * it drops hits that ask not to be tracked, and whether it measures Core Web Vitals, asked at
+   * most once a minute. retentionMonths, privacySignals, and vitals are {@link Json#UNDEFINED}
+   * while the install cannot be reached (privacySignals and vitals also when it does not say), and
+   * connection says whether it answered ("ok"), refused this server's token ("refused"), or could
+   * not be reached ("unreachable").
    */
   public Map<String, Object> remoteInfo(String id) {
     Map<String, Object> remote = remotes.get(id);
@@ -1068,6 +1072,8 @@ public final class Runlight
             "retentionMonths",
             Json.UNDEFINED,
             "privacySignals",
+            Json.UNDEFINED,
+            "vitals",
             Json.UNDEFINED,
             "connection",
             "unreachable");
@@ -1100,6 +1106,7 @@ public final class Runlight
           }
           if (Js.same(found.get("id"), remote.get("site")) && found.containsKey("id")) {
             Object signals = Js.get(found, "privacySignals");
+            Object vitals = Js.get(found, "vitals");
             info =
                 Json.object(
                     "lastSeen",
@@ -1108,6 +1115,8 @@ public final class Runlight
                     nullish(found.get("retentionMonths")),
                     "privacySignals",
                     signals == Json.UNDEFINED ? Json.UNDEFINED : Boolean.TRUE.equals(signals),
+                    "vitals",
+                    vitals == Json.UNDEFINED ? Json.UNDEFINED : Boolean.TRUE.equals(vitals),
                     "connection",
                     "ok");
             break;
@@ -1463,6 +1472,8 @@ public final class Runlight
     store.setSetting("retention:" + id, null);
     store.setSetting("signals:" + id, null);
     signalCache.remove(id);
+    store.setSetting("vitals:" + id, null);
+    vitalsCache.remove(id);
     store.setSetting("observe-key:" + id, null);
     store.setSetting("rollup-zone:" + id, null);
     store.setSetting("orphans-swept:" + id, null);
@@ -1498,12 +1509,12 @@ public final class Runlight
   }
 
   /**
-   * Changes a site's name, timezone, retention, or privacySignals from the dashboard. Stored apart
-   * from the settings in code, which keep being written on every start. A managed site has no
-   * settings in code, so its changes, hostnames too, go to its row. A key left out of the patch is
-   * left alone, as TS's undefined is. Every field is checked before anything changes, since a new
-   * timezone clears the built days and a shorter retention deletes visits, and pruning starts only
-   * once saved.
+   * Changes a site's name, timezone, retention, privacySignals, or vitals from the dashboard.
+   * Stored apart from the settings in code, which keep being written on every start. A managed site
+   * has no settings in code, so its changes, hostnames too, go to its row. A key left out of the
+   * patch is left alone, as TS's undefined is. Every field is checked before anything changes,
+   * since a new timezone clears the built days and a shorter retention deletes visits, and pruning
+   * starts only once saved.
    */
   public Map<String, Object> updateSite(String id, Map<String, Object> patch) {
     sitesLock.lock();
@@ -1552,6 +1563,10 @@ public final class Runlight
       if (signals) {
         checkPrivacySignals(id, patch.get("privacySignals"));
       }
+      boolean vitals = patch.containsKey("vitals") && patch.get("vitals") != Json.UNDEFINED;
+      if (vitals) {
+        checkVitals(id, patch.get("vitals"));
+      }
       Map<String, Object> next =
           new LinkedHashMap<>(managedSites ? current : overrides.getOrDefault(id, Map.of()));
       if (name != null) {
@@ -1586,10 +1601,50 @@ public final class Runlight
       if (signals) {
         setPrivacySignals(id, (Boolean) patch.get("privacySignals"));
       }
+      if (vitals) {
+        setVitals(id, (Boolean) patch.get("vitals"));
+      }
       return site(id);
     } finally {
       sitesLock.unlock();
     }
+  }
+
+  /**
+   * Whether a site measures Core Web Vitals. Off unless it is turned on: its tracker then has the
+   * code that measures them built in, which makes it a little larger (see trackerVitalsBytes in
+   * build.json).
+   */
+  public boolean vitals(String site) {
+    return "1".equals(store.setting("vitals:" + site));
+  }
+
+  private void checkVitals(String site, Object on) {
+    if (site(site) == null || remotes.containsKey(site)) {
+      throw new SettingsError("Unknown site", "unknown_site");
+    }
+    if (!(on instanceof Boolean)) {
+      throw new SettingsError("vitals is true or false", "vitals_bad");
+    }
+  }
+
+  /** Turns Core Web Vitals on or off for a site. */
+  public void setVitals(String site, boolean on) {
+    checkVitals(site, on);
+    store.setSetting("vitals:" + site, on ? "1" : null);
+    vitalsCache.remove(site);
+  }
+
+  /** The setting as vitals hits read it, so each costs no query. */
+  private boolean measuresVitals(String site) {
+    long now = now();
+    Signals cached = vitalsCache.get(site);
+    if (cached != null && now - cached.at() < 30_000) {
+      return cached.on();
+    }
+    boolean on = vitals(site);
+    vitalsCache.put(site, new Signals(now, on));
+    return on;
   }
 
   /**
@@ -2316,6 +2371,10 @@ public final class Runlight
       engagement(site, payload, now, done);
       return;
     }
+    if (kind.equals("vitals")) {
+      recordVitals(site, payload, now);
+      return;
+    }
 
     Map<String, Object> page = Sources.parsePage(url);
     Map<String, Object> session = done.session;
@@ -2672,6 +2731,39 @@ public final class Runlight
             "no-store",
             "referrer-policy",
             "no-referrer-when-downgrade"));
+  }
+
+  /**
+   * Records a page's Core Web Vitals, on a site that measures them, against the pageview they were
+   * measured on. One that names no pageview Runlight recorded, or one from a visit too old for
+   * reports to look at, is let go.
+   */
+  private void recordVitals(Map<String, Object> site, Map<String, Object> payload, long now) {
+    Map<String, Object> vitals = Js.map(payload.get("vitals"));
+    if (vitals == null || !measuresVitals(id(site))) {
+      return;
+    }
+    String pageviewId = (String) payload.get("pageviewId");
+    Map<String, Object> pageview = store.pageview(id(site), pageviewId);
+    if (pageview == null || now - Js.asLong(pageview.get("startedAt")) >= SqlStore.EVENT_TAIL_MS) {
+      return;
+    }
+    // At the page load's own time, however late the report came, so a page load counts on the day
+    // it happened.
+    Map<String, Object> row =
+        Json.object(
+            "site",
+            id(site),
+            "ts",
+            pageview.get("ts"),
+            "session",
+            pageview.get("session"),
+            "pageview",
+            pageviewId,
+            "path",
+            pageview.get("path"));
+    row.putAll(vitals);
+    store.insertVitals(row);
   }
 
   private void engagement(

@@ -23,6 +23,7 @@ import java.util.regex.Pattern;
 import sh.runlight.Js;
 import sh.runlight.Json;
 import sh.runlight.Query;
+import sh.runlight.RangeError;
 import sh.runlight.db.Db;
 import sh.runlight.db.JdbcDb;
 import sh.runlight.db.Prefixed;
@@ -76,6 +77,7 @@ public final class SqlStore implements AutoCloseable {
           "rollups",
           "imports",
           "import_days",
+          "vitals",
           "users",
           "invites");
 
@@ -445,6 +447,7 @@ public final class SqlStore implements AutoCloseable {
       List.of(
           "rl_events",
           "rl_sessions",
+          "rl_vitals",
           "rl_links",
           "rl_link_domains",
           "rl_shares",
@@ -534,11 +537,14 @@ public final class SqlStore implements AutoCloseable {
                 "DELETE FROM rl_events WHERE site = ? AND ts >= ? AND ts < ? AND session IN (SELECT id FROM rl_sessions WHERE site = ? AND started_at >= ? AND started_at < ?)",
                 list(site, Js.num(f), Js.num(t + Sql.EVENT_TAIL_MS), site, Js.num(f), Js.num(t)));
             store.db.run("DELETE FROM rl_events WHERE site = ? AND ts < ?", list(site, Js.num(t)));
+            store.db.run("DELETE FROM rl_vitals WHERE site = ? AND ts < ?", list(site, Js.num(t)));
             store.db.run(
                 "DELETE FROM rl_sessions WHERE site = ? AND started_at < ?", list(site, Js.num(t)));
             return null;
           });
     }
+    // Vitals go by their own time, whether or not a visit that old was left to find above.
+    db.run("DELETE FROM rl_vitals WHERE site = ? AND ts < ?", list(site, ts));
     // A day that lost any of its visits is built again later, from what is left.
     clearRollups(site, Map.of("before", ts));
     // Imported days go as visits do, and an import left with none goes too.
@@ -562,7 +568,10 @@ public final class SqlStore implements AutoCloseable {
         List.of(site, site));
   }
 
-  /** Deletes a site's events from {@code from} on whose visit no longer exists, a day at a time. */
+  /**
+   * Deletes a site's events and vitals from {@code from} on whose visit no longer exists, a day at
+   * a time.
+   */
   public void dropOrphans(String site, long from, long until) {
     long piece = metered() ? 30 * Sql.PIECE_MS : Sql.PIECE_MS;
     for (Double at = oldest("rl_events", "ts", site, (double) from);
@@ -570,6 +579,14 @@ public final class SqlStore implements AutoCloseable {
         at = oldest("rl_events", "ts", site, at + piece)) {
       db.run(
           "DELETE FROM rl_events WHERE site = ? AND ts >= ? AND ts < ? AND session <> '' AND NOT EXISTS (SELECT 1 FROM rl_sessions s WHERE s.id = rl_events.session)",
+          list(site, Js.num(at), Js.num(at + piece)));
+    }
+    // Vitals whose visit is gone go too, a piece at a time like the events.
+    for (Double at = oldest("rl_vitals", "ts", site, (double) from);
+        at != null && at < until;
+        at = oldest("rl_vitals", "ts", site, at + piece)) {
+      db.run(
+          "DELETE FROM rl_vitals WHERE site = ? AND ts >= ? AND ts < ? AND session <> '' AND NOT EXISTS (SELECT 1 FROM rl_sessions s WHERE s.id = rl_vitals.session)",
           list(site, Js.num(at), Js.num(at + piece)));
     }
   }
@@ -1604,6 +1621,245 @@ public final class SqlStore implements AutoCloseable {
             row.get("engagedMs"),
             row.get("scroll") == Json.UNDEFINED ? null : row.get("scroll"),
             row.get("link")));
+  }
+
+  // Core Web Vitals
+
+  /** The Core Web Vitals Runlight keeps, as their columns are named. */
+  public static final List<String> VITAL_METRICS = List.of("lcp", "inp", "cls", "fcp", "ttfb");
+
+  /** A vital's name goes into SQL as a column, so it is only ever one of these. */
+  private static void checkMetric(String metric) {
+    if (!VITAL_METRICS.contains(metric)) {
+      throw new RangeError("Unknown vital \"" + metric + "\"");
+    }
+  }
+
+  /**
+   * A page load's Core Web Vitals (site, ts, session, pageview, path, lcp, inp, cls, fcp, and
+   * ttfb). A later report for the same page load, sent when the page is hidden again, replaces the
+   * measurements and keeps the first's time, so a page load is one row and counts once.
+   */
+  public void insertVitals(Map<String, Object> row) {
+    db.run(
+        Sql.upsert(
+            db.dialect(),
+            "rl_vitals",
+            List.of(
+                "site", "ts", "session", "pageview", "path", "lcp", "inp", "cls", "fcp", "ttfb"),
+            List.of("site", "pageview"),
+            VITAL_METRICS),
+        list(
+            row.get("site"),
+            row.get("ts"),
+            row.get("session"),
+            row.get("pageview"),
+            clip(row.get("path"), 1000),
+            row.get("lcp"),
+            row.get("inp"),
+            row.get("cls"),
+            row.get("fcp"),
+            row.get("ttfb")));
+  }
+
+  /**
+   * Where a vitals report reads from: the site's rows in the range, and with filters, only those of
+   * the visits they pick (see visitScope). A page filter narrows to that page's loads, as it
+   * narrows pageviews.
+   */
+  private Sql.Piece vitalsScope(Map<String, Object> query) {
+    String sql = "e.site = ? AND e.ts >= ? AND e.ts < ?";
+    List<Object> params = list(site(query), from(query), to(query));
+    List<Map<String, Object>> filters = filters(query);
+    if (filters.isEmpty()) {
+      return new Sql.Piece(sql, params);
+    }
+    Sql.Piece scope =
+        Sql.visitScope(filters, site(query), from(query) - EVENT_TAIL_MS, to(query), db.dialect());
+    Sql.Piece rows = Sql.rowScope(filters, List.of("page"), db.dialect());
+    sql +=
+        " AND e.session IN (SELECT s.id FROM rl_sessions s WHERE s.site = ? AND s.started_at >= ? AND s.started_at < ? AND "
+            + Sql.IS_VISIT
+            + scope.sql()
+            + ")"
+            + rows.sql();
+    params.add(site(query));
+    params.add(from(query) - EVENT_TAIL_MS);
+    params.add(to(query));
+    params.addAll(scope.params());
+    params.addAll(rows.params());
+    return new Sql.Piece(sql, params);
+  }
+
+  /**
+   * How many page loads in the range measured each value of one vital, in each bucket, as the
+   * report needs to find percentiles: the values are rounded when they are stored, so there are
+   * few. Each row is i (the bucket), path, value, and n. With {@code paths}, for those pages only,
+   * by page instead of by bucket; with {@code buckets} null, all in one.
+   */
+  public List<Map<String, Object>> vitalsHistogram(
+      Map<String, Object> query,
+      String metric,
+      List<Map<String, Object>> buckets,
+      List<String> paths) {
+    checkMetric(metric);
+    Sql.Piece w = vitalsScope(query);
+    // The bucket bounds are numbers the code made, so they go into the statement, which keeps D1's
+    // 100 values for filters.
+    String bucket = "0";
+    if (buckets != null && buckets.size() > 1) {
+      StringBuilder when = new StringBuilder("CASE");
+      for (int i = 0; i < buckets.size(); i++) {
+        when.append(" WHEN e.ts < ")
+            .append((long) dnum(buckets.get(i).get("end")))
+            .append(" THEN ")
+            .append(i);
+      }
+      bucket = when.append(" ELSE ").append(buckets.size() - 1).append(" END").toString();
+    }
+    boolean byPath = paths != null;
+    if (byPath && paths.isEmpty()) {
+      return new ArrayList<>();
+    }
+    List<Object> params = new ArrayList<>(w.params());
+    if (byPath) {
+      params.addAll(paths);
+    }
+    List<Map<String, Object>> rows =
+        db.all(
+            "SELECT "
+                + (byPath ? "e.path" : bucket)
+                + " AS g, e."
+                + metric
+                + " AS value, COUNT(*) AS n FROM rl_vitals e\n       WHERE "
+                + w.sql()
+                + " AND e."
+                + metric
+                + " IS NOT NULL"
+                + (byPath
+                    ? " AND e.path IN ("
+                        + String.join(", ", Collections.nCopies(paths.size(), "?"))
+                        + ")"
+                    : "")
+                + "\n       GROUP BY "
+                + (byPath ? "e.path, " : bucket.equals("0") ? "" : bucket + ", ")
+                + "e."
+                + metric,
+            params);
+    return map(
+        rows,
+        r ->
+            Json.object(
+                "i",
+                byPath ? 0L : num(r.get("g")),
+                "path",
+                byPath ? text(r.get("g")) : "",
+                "value",
+                num(r.get("value")),
+                "n",
+                num(r.get("n"))));
+  }
+
+  /**
+   * Page loads measured in the range (loads), and how many had a good LCP, INP, and CLS all at once
+   * (passed). Only loads whose LCP and CLS were both measured count (measured), since other
+   * browsers measure neither; one nobody interacted with has no INP, and passes on it. {@code good}
+   * is each vital's good line.
+   */
+  public Map<String, Object> vitalsPassed(Map<String, Object> query, Map<String, Long> good) {
+    Sql.Piece w = vitalsScope(query);
+    Map<String, Object> row =
+        first(
+            db.all(
+                "SELECT COUNT(*) AS loads,\n"
+                    + "         SUM(CASE WHEN e.lcp IS NOT NULL AND e.cls IS NOT NULL THEN 1 ELSE 0 END) AS measured,\n"
+                    + "         SUM(CASE WHEN e.lcp <= "
+                    + good.get("lcp")
+                    + " AND e.cls <= "
+                    + good.get("cls")
+                    + " AND (e.inp IS NULL OR e.inp <= "
+                    + good.get("inp")
+                    + ") THEN 1 ELSE 0 END) AS passed\n"
+                    + "       FROM rl_vitals e WHERE "
+                    + w.sql(),
+                w.params()));
+    return Json.object(
+        "loads", num(at(row, "loads")),
+        "measured", num(at(row, "measured")),
+        "passed", num(at(row, "passed")));
+  }
+
+  /**
+   * The countries with the most measured loads in the range, most first: country and loads. A
+   * load's country is its visit's.
+   */
+  public List<Map<String, Object>> vitalsCountries(Map<String, Object> query, int limit) {
+    Sql.Piece w = vitalsScope(query);
+    List<Object> params = new ArrayList<>(w.params());
+    params.add((long) limit);
+    List<Map<String, Object>> rows =
+        db.all(
+            "SELECT s.country AS country, COUNT(*) AS loads FROM rl_vitals e JOIN rl_sessions s ON s.id = e.session\n"
+                + "       WHERE "
+                + w.sql()
+                + " AND s.country <> '' GROUP BY s.country ORDER BY loads DESC, s.country"
+                + textOrder()
+                + " LIMIT ?",
+            params);
+    return map(
+        rows, r -> Json.object("country", text(r.get("country")), "loads", num(r.get("loads"))));
+  }
+
+  /**
+   * How many loads in each of {@code countries} measured each value of {@code metric}, for their
+   * percentiles: country, value, and n.
+   */
+  public List<Map<String, Object>> vitalsCountryHistogram(
+      Map<String, Object> query, String metric, List<String> countries) {
+    checkMetric(metric);
+    if (countries.isEmpty()) {
+      return new ArrayList<>();
+    }
+    Sql.Piece w = vitalsScope(query);
+    List<Object> params = new ArrayList<>(w.params());
+    params.addAll(countries);
+    List<Map<String, Object>> rows =
+        db.all(
+            "SELECT s.country AS country, e."
+                + metric
+                + " AS value, COUNT(*) AS n FROM rl_vitals e JOIN rl_sessions s ON s.id = e.session\n"
+                + "       WHERE "
+                + w.sql()
+                + " AND e."
+                + metric
+                + " IS NOT NULL AND s.country IN ("
+                + String.join(", ", Collections.nCopies(countries.size(), "?"))
+                + ")\n       GROUP BY s.country, e."
+                + metric,
+            params);
+    return map(
+        rows,
+        r ->
+            Json.object(
+                "country", text(r.get("country")),
+                "value", num(r.get("value")),
+                "n", num(r.get("n"))));
+  }
+
+  /** The pages with the most measured loads in the range, most first: path and loads. */
+  public List<Map<String, Object>> vitalsPages(Map<String, Object> query, int limit) {
+    Sql.Piece w = vitalsScope(query);
+    List<Object> params = new ArrayList<>(w.params());
+    params.add((long) limit);
+    List<Map<String, Object>> rows =
+        db.all(
+            "SELECT e.path AS path, COUNT(*) AS loads FROM rl_vitals e WHERE "
+                + w.sql()
+                + " GROUP BY e.path ORDER BY loads DESC, e.path"
+                + textOrder()
+                + " LIMIT ?",
+            params);
+    return map(rows, r -> Json.object("path", text(r.get("path")), "loads", num(r.get("loads"))));
   }
 
   // Links
@@ -3575,7 +3831,10 @@ public final class SqlStore implements AutoCloseable {
                 "bounced", num(row.get("bounced"))));
   }
 
-  /** The last few minutes: visitors, pages, sources, countries, minutes, and recent rows. */
+  /**
+   * The last few minutes: visitors, pages, sources, countries, devices, cities (for the live map,
+   * "" for what is not known), minutes, and recent rows.
+   */
   public Map<String, Object> realtime(String site, long now) {
     long since = now - 5 * 60_000;
     Map<String, Object> active =
@@ -3634,9 +3893,32 @@ public final class SqlStore implements AutoCloseable {
                 + textOrder()
                 + " LIMIT 10",
             list(site, since));
+    List<Map<String, Object>> cities =
+        db.all(
+            "SELECT s.country AS country, s.region AS region, s.city AS city, COUNT(*) AS visitors FROM "
+                + latest
+                + " JOIN rl_sessions s ON s.id = l.session\n"
+                + "       WHERE l.n = 1 AND s.country <> '' GROUP BY s.country, s.region, s.city\n"
+                + "       ORDER BY visitors DESC, s.country"
+                + textOrder()
+                + ", s.region"
+                + textOrder()
+                + ", s.city"
+                + textOrder()
+                + " LIMIT 100",
+            list(site, since));
+    List<Map<String, Object>> devices =
+        db.all(
+            "SELECT s.device AS value, COUNT(*) AS visitors FROM "
+                + latest
+                + " JOIN rl_sessions s ON s.id = l.session\n"
+                + "       WHERE l.n = 1 AND s.device <> '' GROUP BY s.device ORDER BY visitors DESC, s.device"
+                + textOrder()
+                + " LIMIT 10",
+            list(site, since));
     List<Map<String, Object>> recent =
         db.all(
-            "SELECT e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name, s.country AS country, s.city AS city, s.source AS source, s.device AS device FROM rl_events e JOIN rl_sessions s ON s.id = e.session\n"
+            "SELECT e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name, s.country AS country, s.city AS city, s.source AS source, s.device AS device, s.browser AS browser FROM rl_events e JOIN rl_sessions s ON s.id = e.session\n"
                 + "       WHERE e.site = ? AND e.ts >= ? AND e.kind IN ('pageview', 'event') ORDER BY e.ts DESC, e.id DESC LIMIT 20",
             list(site, start));
     Function<List<Map<String, Object>>, List<Map<String, Object>>> pairs =
@@ -3655,6 +3937,16 @@ public final class SqlStore implements AutoCloseable {
         "pages", pairs.apply(pages),
         "sources", pairs.apply(sources),
         "countries", pairs.apply(countries),
+        "devices", pairs.apply(devices),
+        "cities",
+            map(
+                cities,
+                row ->
+                    Json.object(
+                        "country", text(row.get("country")),
+                        "region", text(row.get("region")),
+                        "city", text(row.get("city")),
+                        "visitors", num(row.get("visitors")))),
         "minutes", minuteList,
         "recent",
             map(
@@ -3668,7 +3960,8 @@ public final class SqlStore implements AutoCloseable {
                         "country", text(r.get("country")),
                         "city", text(r.get("city")),
                         "source", text(r.get("source")),
-                        "device", text(r.get("device")))));
+                        "device", text(r.get("device")),
+                        "browser", text(r.get("browser")))));
   }
 
   /**

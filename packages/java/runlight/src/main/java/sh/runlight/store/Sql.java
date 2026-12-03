@@ -80,7 +80,7 @@ public final class Sql {
   /** Engaged time, or for imported visits with none, first to last request. */
   public static final String DURATION = "COALESCE(s.engaged_ms, s.last_at - s.started_at)";
 
-  public static final int SCHEMA_VERSION = 12;
+  public static final int SCHEMA_VERSION = 13;
 
   /**
    * MySQL's text collation: UTF-8 compared and sorted by code point, case and trailing spaces
@@ -438,7 +438,26 @@ public final class Sql {
             + key
             + " NOT NULL, start_at BIGINT NOT NULL, end_at BIGINT NOT NULL,\n      PRIMARY KEY (site, day))"
             + table,
-        "CREATE INDEX IF NOT EXISTS rl_import_days_import ON rl_import_days (import_id)");
+        "CREATE INDEX IF NOT EXISTS rl_import_days_import ON rl_import_days (import_id)",
+        // Version 13: Core Web Vitals, one row for each page load measured, on a site that turned
+        // them on, which a later report for the same page load replaces. Times in milliseconds and
+        // layout shift in thousandths, rounded up as Payload says; null when not measured.
+        "CREATE TABLE IF NOT EXISTS rl_vitals (\n      id "
+            + id
+            + ", site "
+            + site
+            + " NOT NULL, ts BIGINT NOT NULL, session "
+            + text.apply(100)
+            + ", pageview "
+            + str.apply(100)
+            + " NOT NULL, path "
+            + text.apply(path)
+            + ",\n      lcp INTEGER, inp INTEGER, cls INTEGER, fcp INTEGER, ttfb INTEGER)"
+            + table,
+        "CREATE INDEX IF NOT EXISTS rl_vitals_site_ts ON rl_vitals (site, ts)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS rl_vitals_pageview ON rl_vitals ("
+            + (my ? "pageview, site" : "site, pageview")
+            + ")");
   }
 
   /** A goal row read from rl_goals. */
