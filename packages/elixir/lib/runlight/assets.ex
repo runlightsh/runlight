@@ -1,16 +1,16 @@
 defmodule Runlight.Assets do
   @moduledoc false
-  # Internal. The dashboard bundle, its CSS, the world map, the locales, the
-  # tracker, the picker, its relay page's script, and the AI agents' address
-  # lists: the TypeScript SDK's
-  # generated files, copied into priv/assets by scripts/elixir-assets.mts
+  # Internal. The dashboard bundle, its CSS, the world map and its places, the
+  # locales, the tracker with and without Core Web Vitals, the picker, its
+  # relay page's script, and the AI agents' address lists: the TypeScript
+  # SDK's generated files, copied into priv/assets by scripts/elixir-assets.mts
   # (never edited by hand), read into the compiled module so a release needs
   # no priv lookup.
 
   @dir Path.expand("../../priv/assets", __DIR__)
 
   for name <-
-        ~w(assistant-action.json dashboard.js dashboard.css world.json tracker.js picker.js pick-return.js locales.json build.json agent-ranges.json) do
+        ~w(assistant-action.json dashboard.js dashboard.css world.json places.json tracker.js tracker-vitals.js picker.js pick-return.js locales.json build.json agent-ranges.json) do
     @external_resource Path.join(@dir, name)
   end
 
@@ -20,7 +20,9 @@ defmodule Runlight.Assets do
   @dashboard_js File.read!(Path.join(@dir, "dashboard.js"))
   @dashboard_css File.read!(Path.join(@dir, "dashboard.css"))
   @world_json File.read!(Path.join(@dir, "world.json"))
+  @places_json File.read!(Path.join(@dir, "places.json"))
   @tracker File.read!(Path.join(@dir, "tracker.js"))
+  @tracker_vitals File.read!(Path.join(@dir, "tracker-vitals.js"))
   @picker File.read!(Path.join(@dir, "picker.js"))
   @pick_relay File.read!(Path.join(@dir, "pick-return.js"))
   @locales_text File.read!(Path.join(@dir, "locales.json"))
@@ -38,7 +40,11 @@ defmodule Runlight.Assets do
   def dashboard_js, do: @dashboard_js
   def dashboard_css, do: @dashboard_css
   def world_json, do: @world_json
+  def places_json, do: @places_json
   def tracker, do: @tracker
+
+  @doc "The tracker with the code that measures Core Web Vitals built in."
+  def tracker_vitals, do: @tracker_vitals
   def picker, do: @picker
   def pick_relay, do: @pick_relay
 
@@ -62,7 +68,15 @@ defmodule Runlight.Assets do
   def dashboard_hash, do: @build["dashboardHash"]
   def world_hash, do: @build["worldHash"]
   def locales_hash, do: @build["localesHash"]
+  def places_hash, do: @build["placesHash"]
   def tracker_hash, do: @build["trackerHash"]
+  def tracker_vitals_hash, do: @build["trackerVitalsHash"]
+
+  @doc "How large the tracker is gzipped, in bytes."
+  def tracker_bytes, do: @build["trackerBytes"]
+
+  @doc "How large the tracker with Core Web Vitals is gzipped, in bytes."
+  def tracker_vitals_bytes, do: @build["trackerVitalsBytes"]
 
   @doc "The Runlight mark for the dashboard's tab: an R in a rounded lamp housing, one corner lit."
   def icon, do: @build["icon"]

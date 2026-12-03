@@ -70,11 +70,11 @@ defmodule Runlight.TablesTest do
       assert made != []
       assert Enum.reject(made, &String.starts_with?(&1, "wp_rl_")) == [], "every name is under the prefix"
       assert Store.tables(other) == Enum.map(Store.table_names(), &("wp_rl_" <> &1))
-      assert other |> Store.tables() |> Enum.take(17) |> Enum.reject(&(&1 in made)) == [], "the store's 17 tables"
+      assert other |> Store.tables() |> Enum.take(18) |> Enum.reject(&(&1 in made)) == [], "the store's 18 tables"
 
       Store.migrate(plain)
       plain_names = raw |> names() |> Enum.filter(&String.starts_with?(&1, "rl_"))
-      assert Enum.count(plain_names, &(String.replace_prefix(&1, "rl_", "") in Store.table_names())) == 17
+      assert Enum.count(plain_names, &(String.replace_prefix(&1, "rl_", "") in Store.table_names())) == 18
       site = fn id -> JS.obj(id: id, name: id, hostnames: ["#{id}.example"], timezone: "UTC") end
       Store.upsert_site(plain, site.("first"), 1)
       Store.upsert_site(other, site.("second"), 1)

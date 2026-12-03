@@ -30,7 +30,18 @@ defmodule Runlight.BoundTest do
     Recording.over(store)
   end
 
-  defp offenders, do: for({sql, _} <- Recording.statements(), Regex.match?(@never, sql), uniq: true, do: sql)
+  # The vitals report's bucket bounds are numbers the code made, not values sent to it, and go into its statement
+  # as the SDK's do, which keeps a long range's buckets from using up the values a statement takes.
+  @bucket_bound ~r/WHEN e\.ts < \d+ THEN \d+/
+
+  defp offenders,
+    do:
+      for(
+        {sql, _} <- Recording.statements(),
+        Regex.match?(@never, Regex.replace(@bucket_bound, sql, "")),
+        uniq: true,
+        do: sql
+      )
 
   test "the statements written for each database hold a placeholder where each value goes" do
     assert Db.postgres_bound(
