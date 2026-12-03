@@ -83,7 +83,7 @@ class RoutesManageTest < RoutesTestCase
 
     # Off by default: Runlight keeps nothing that identifies anyone, so a browser's ask is the site's to honour.
     assert_equal false, site.call["privacySignals"]
-    assert_equal %w[lastSeen retentionMonths privacySignals], site.call.keys.last(3), "right after retention"
+    assert_equal %w[lastSeen retentionMonths privacySignals vitals], site.call.keys.last(4), "right after retention"
     hit.call({ "k" => "pageview", "u" => "https://blog.example.com/", "i" => "g1" }, { "sec-gpc" => "1" })
     assert_equal 1, pageviews.call
 

@@ -241,6 +241,9 @@ module Runlight
       # Whether each site drops hits that ask not to be tracked, as tracker hits read it, and when it was read.
       @signal_cache = {}
       @signal_lock = Mutex.new
+      # Whether each site measures Core Web Vitals, as vitals hits read it, and when it was read.
+      @vitals_cache = {}
+      @vitals_lock = Mutex.new
       # Each timezone's salts for its current day, so a lookup is a map read until midnight there.
       @salts = {}
       # Retention work asked for and not yet done: a site's id, or nil for every site.
@@ -506,8 +509,8 @@ module Runlight
     end
 
     # What a connected install says about its site: its last visit and how long it keeps visits, asked
-    # at most once a minute. Retention and privacy signals are UNDEFINED while the install cannot be reached
-    # (privacy signals also when the install does not say), and `connection`
+    # at most once a minute. Retention, privacy signals, and vitals are UNDEFINED while the install cannot be
+    # reached (privacy signals and vitals also when the install does not say), and `connection`
     # says whether it answered ("ok"), refused this server's token ("refused"), or could not be reached
     # ("unreachable").
     def remote_info(id)
@@ -517,7 +520,7 @@ module Runlight
       cached = @remote_seen[id]
       return cached.except("at") if !cached.nil? && now - cached["at"] < 60_000
 
-      info = { "lastSeen" => cached&.[]("lastSeen"), "retentionMonths" => UNDEFINED, "privacySignals" => UNDEFINED, "connection" => "unreachable" }
+      info = { "lastSeen" => cached&.[]("lastSeen"), "retentionMonths" => UNDEFINED, "privacySignals" => UNDEFINED, "vitals" => UNDEFINED, "connection" => "unreachable" }
       begin
         answer = Safefetch.owner_fetch("#{remote["url"]}/api/sites", {
           "headers" => { "authorization" => "Bearer #{remote["token"]}" }, "timeoutMs" => 8000, "maxBytes" => REMOTE_MAX_BYTES,
@@ -535,7 +538,8 @@ module Runlight
           next unless s.key?("id") && s["id"] == remote["site"]
 
           signals = s.key?("privacySignals") ? s["privacySignals"] == true : UNDEFINED
-          info = { "lastSeen" => s["lastSeen"], "retentionMonths" => s["retentionMonths"], "privacySignals" => signals, "connection" => "ok" }
+          vitals = s.key?("vitals") ? s["vitals"] == true : UNDEFINED
+          info = { "lastSeen" => s["lastSeen"], "retentionMonths" => s["retentionMonths"], "privacySignals" => signals, "vitals" => vitals, "connection" => "ok" }
           break
         end
       rescue StandardError
@@ -598,6 +602,8 @@ module Runlight
       @store.set_setting("retention:#{id}", nil)
       @store.set_setting("signals:#{id}", nil)
       @signal_lock.synchronize { @signal_cache.delete(id) }
+      @store.set_setting("vitals:#{id}", nil)
+      @vitals_lock.synchronize { @vitals_cache.delete(id) }
       @store.set_setting("observe-key:#{id}", nil)
       @store.set_setting("rollup-zone:#{id}", nil)
       @store.set_setting("orphans-swept:#{id}", nil)
@@ -649,6 +655,7 @@ module Runlight
       end
       check_retention(id, patch["retentionMonths"]) if given?(patch, "retentionMonths")
       check_privacy_signals(id, patch["privacySignals"]) if given?(patch, "privacySignals")
+      check_vitals(id, patch["vitals"]) if given?(patch, "vitals")
       zone_changed(id, timezone) if !timezone.nil? && timezone != site(id)&.[]("timezone")
       if @managed_sites
         @store.upsert_site(nxt, now)
@@ -660,7 +667,21 @@ module Runlight
       sites_changed
       set_retention(id, patch["retentionMonths"]) if given?(patch, "retentionMonths")
       set_privacy_signals(id, patch["privacySignals"]) if given?(patch, "privacySignals")
+      set_vitals(id, patch["vitals"]) if given?(patch, "vitals")
       site(id)
+    end
+
+    # Whether a site measures Core Web Vitals. Off unless it is turned on: its tracker then has the code that
+    # measures them built in, which makes it a little larger (see the trackerVitalsBytes in build.json).
+    def vitals(site)
+      @store.setting("vitals:#{site}") == "1"
+    end
+
+    def set_vitals(site, on)
+      check_vitals(site, on)
+      @store.set_setting("vitals:#{site}", on ? "1" : nil)
+      @vitals_lock.synchronize { @vitals_cache.delete(site) }
+      nil
     end
 
     # Whether a site drops hits from browsers that ask not to be tracked, with Do Not Track (`DNT: 1`)
@@ -1222,6 +1243,22 @@ module Runlight
       raise SettingsError.new("privacySignals is true or false", "privacy_signals_bad") unless [true, false].include?(on)
     end
 
+    def check_vitals(site, on)
+      raise SettingsError.new("Unknown site", "unknown_site") if site(site).nil? || @remotes.key?(site)
+      raise SettingsError.new("vitals is true or false", "vitals_bad") unless [true, false].include?(on)
+    end
+
+    # The setting as vitals hits read it, kept for half a minute so each costs no query.
+    def measures_vitals?(site)
+      at = now
+      cached = @vitals_lock.synchronize { @vitals_cache[site] }
+      return cached["on"] if !cached.nil? && at - cached["at"] < 30_000
+
+      on = vitals(site)
+      @vitals_lock.synchronize { @vitals_cache[site] = { "at" => at, "on" => on } }
+      on
+    end
+
     # Whether a request carries Do Not Track or Global Privacy Control, the browser's ask not to be tracked.
     def asks_not_to_track?(request)
       Js.trim(request.headers.get("sec-gpc").to_s) == "1" || Js.trim(request.headers.get("dnt").to_s) == "1"
@@ -1575,6 +1612,10 @@ module Runlight
         engagement(site, payload, at, done)
         return
       end
+      if payload["kind"] == "vitals"
+        record_vitals(site, payload, at)
+        return
+      end
 
       page = Sources.parse_page(url)
       session = done["session"]
@@ -1721,6 +1762,20 @@ module Runlight
         "scroll" => payload["scroll"],
         "link" => "",
       })
+    end
+
+    # Records a page's Core Web Vitals, on a site that measures them, against the pageview they were measured on.
+    # One that names no pageview Runlight recorded, or one from a visit too old for reports to look at, is let go.
+    def record_vitals(site, payload, at)
+      return if payload["vitals"].nil? || !measures_vitals?(site["id"])
+
+      pageview = @store.pageview(site["id"], payload["pageviewId"])
+      return if pageview.nil? || at - pageview["startedAt"] >= Store::SqlStore::EVENT_TAIL_MS
+
+      # At the page load's own time, however late the report came, so a page load counts on the day it happened.
+      @store.insert_vitals({
+        "site" => site["id"], "ts" => pageview["ts"], "session" => pageview["session"], "pageview" => payload["pageviewId"], "path" => pageview["path"],
+      }.merge(payload["vitals"]))
     end
 
     # The address an AI agent's request is checked from: the one a report names, else the client's.

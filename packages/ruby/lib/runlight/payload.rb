@@ -5,9 +5,12 @@ require "json"
 module Runlight
   # What the tracker sends, after validation. Anything malformed is dropped.
   #
-  # A payload is a Hash {"kind" ("pageview", "event", or "engagement"), "site", "url" (an Http::Url),
+  # A payload is a Hash {"kind" ("pageview", "event", "engagement", or "vitals"), "site", "url" (an Http::Url),
   # "referrer", "title", "screenWidth", "screenHeight", "language", "name", "props", "pageviewId", "engagedMs",
-  # "scroll"}, where nil stands for TypeScript's undefined. `props` is a Hash of String to String in
+  # "scroll", "vitals"}, where nil stands for TypeScript's undefined. `vitals` is a page's Core Web Vitals as
+  # they are stored, {"lcp", "inp", "cls", "fcp", "ttfb"}: times in milliseconds and layout shift in
+  # thousandths, each rounded (see round_vital), or nil when the browser could not measure it. INP is nil on a
+  # page nobody interacted with. `props` is a Hash of String to String in
   # JavaScript's key order: keys that are array indexes first, in number order, then the rest as sent.
   module Payload
     MAX_BODY = 8 * 1024
@@ -17,7 +20,9 @@ module Runlight
     # A JSON escape, read left to right so an escaped backslash is never taken for the start of one: a
     # surrogate pair, a lone surrogate, or anything else escaped.
     ESCAPE = /\\(?:(?<pair>u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2})|(?<lone>u[dD][89a-fA-F][0-9a-fA-F]{2})|.)/m
-    private_constant :MAX_ENGAGED_MS, :MAX_PROPS, :ESCAPE
+    # No page takes a minute to paint; anything longer is a clock that jumped, and is dropped.
+    MAX_VITAL_MS = 60_000
+    private_constant :MAX_ENGAGED_MS, :MAX_PROPS, :ESCAPE, :MAX_VITAL_MS
 
     module_function
 
@@ -83,6 +88,36 @@ module Runlight
       entries(out).to_h
     end
 
+    # A time as it is kept: rounded up to 10 ms, or 100 ms past ten seconds. Up, so a value never grades better
+    # than it was: Google's lines all fall on a step, and 2501 ms is kept as 2510, over the 2500 line, where
+    # rounding to the nearest would keep it as 2500, good. The steps keep the values a report sorts through few.
+    def round_vital(ms)
+      step = ms <= 10_000 ? 10 : 100
+      (ms.to_f / step).ceil * step
+    end
+
+    # Layout shift in thousandths, rounded up for the same reason: to one thousandth up to 1, then to ten, up
+    # to 10. Google's lines (0.1 and 0.25) fall on a step.
+    def round_shift(score)
+      # In whole ten-thousandths first, as the tracker sends it, so 0.07 is 700 and not 70.00000000000001 thousandths.
+      ten_thousandths = Js.round([10.0, score.to_f].min * 10_000).to_i
+      ten_thousandths <= 10_000 ? (ten_thousandths / 10.0).ceil : (ten_thousandths / 100.0).ceil * 10
+    end
+
+    def number?(value)
+      (value.is_a?(Integer) || value.is_a?(Float)) && value.to_f.finite?
+    end
+
+    def vitals(value)
+      return nil unless value.is_a?(Hash)
+
+      time = ->(x) { number?(x) && x >= 0 && x <= MAX_VITAL_MS ? round_vital(x) : nil }
+      c = value["c"]
+      shift = number?(c) && c >= 0 ? round_shift(c) : nil
+      out = { "lcp" => time.call(value["l"]), "inp" => time.call(value["i"]), "cls" => shift, "fcp" => time.call(value["f"]), "ttfb" => time.call(value["t"]) }
+      out.values.any? ? out : nil
+    end
+
     # An object's entries in JavaScript's order: keys that are array indexes first, ascending, then the
     # rest in the order they were added.
     # The events the tracker sends on its own for a link that was followed, each with the link as `url`.
@@ -134,7 +169,7 @@ module Runlight
       get = ->(key) { body[key] }
 
       kind = get.call("k")
-      return nil if kind != "pageview" && kind != "event" && kind != "engagement"
+      return nil if kind != "pageview" && kind != "event" && kind != "engagement" && kind != "vitals"
 
       url = Http::Url.parse(str(get.call("u"), 2048))
       return nil if url.nil? || (url.protocol != "http:" && url.protocol != "https:")
@@ -144,7 +179,10 @@ module Runlight
 
       pageview_id = str(get.call("i"), 32)
       return nil if !pageview_id.empty? && !pageview_id.match?(/\A[a-zA-Z0-9]+\z/)
-      return nil if kind == "engagement" && pageview_id.empty?
+      return nil if (kind == "engagement" || kind == "vitals") && pageview_id.empty?
+
+      measured = kind == "vitals" ? vitals(get.call("v")) : nil
+      return nil if kind == "vitals" && measured.nil?
 
       {
         "kind" => kind,
@@ -160,9 +198,10 @@ module Runlight
         "pageviewId" => pageview_id,
         "engagedMs" => kind == "engagement" ? int(get.call("e"), 0, MAX_ENGAGED_MS) || 0 : 0,
         "scroll" => int(get.call("d"), 0, 100),
+        "vitals" => measured,
       }
     end
 
-    private_class_method :str, :stored, :int, :props, :link_props, :entries, :parse
+    private_class_method :str, :stored, :int, :number?, :vitals, :props, :link_props, :entries, :parse
   end
 end

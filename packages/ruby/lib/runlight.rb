@@ -59,6 +59,7 @@ module Runlight
   autoload :TablesBusyError, "runlight/tables_busy_error"
   autoload :WeakKeys, "runlight/weak_keys"
   autoload :Ua, "runlight/ua"
+  autoload :Vitals, "runlight/vitals"
   autoload :Zip, "runlight/zip"
 
   module Accounts
