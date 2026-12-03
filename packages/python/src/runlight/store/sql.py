@@ -53,7 +53,7 @@ IS_VISIT = "(s.pageviews > 0 OR s.events > 0)"
 # Engaged time, or for imported visits with none, first to last request.
 DURATION = "COALESCE(s.engaged_ms, s.last_at - s.started_at)"
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 # MySQL's text collation: UTF-8 compared and sorted by code point, case and trailing spaces included, as SQLite
 # and Postgres's "C" collation do. MariaDB has it too, from 11.4.
@@ -210,6 +210,14 @@ def schema(dialect: str) -> list[str]:
       site {site} NOT NULL, day {str_(32)} NOT NULL, import_id {key} NOT NULL, start_at BIGINT NOT NULL, end_at BIGINT NOT NULL,
       PRIMARY KEY (site, day)){table}""",
         "CREATE INDEX IF NOT EXISTS rl_import_days_import ON rl_import_days (import_id)",
+        # Version 13: Core Web Vitals, one row for each page load measured, on a site that turned them on, which
+        # a later report for the same page load replaces. Times in milliseconds and layout shift in thousandths,
+        # rounded up as payload.py says; null when not measured.
+        f"""CREATE TABLE IF NOT EXISTS rl_vitals (
+      id {id_}, site {site} NOT NULL, ts BIGINT NOT NULL, session {text(100)}, pageview {str_(100)} NOT NULL, path {text(path)},
+      lcp INTEGER, inp INTEGER, cls INTEGER, fcp INTEGER, ttfb INTEGER){table}""",
+        "CREATE INDEX IF NOT EXISTS rl_vitals_site_ts ON rl_vitals (site, ts)",
+        f"CREATE UNIQUE INDEX IF NOT EXISTS rl_vitals_pageview ON rl_vitals ({'pageview, site' if my else 'site, pageview'})",
     ]
 
 

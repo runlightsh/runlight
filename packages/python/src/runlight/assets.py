@@ -1,10 +1,11 @@
-"""The dashboard, the tracker, the world map, and the locales: the TypeScript SDK's generated files
+"""The dashboard, the tracker, the world map, the places, and the locales: the TypeScript SDK's generated files
 (generated/dashboard.ts and generated/tracker.ts), which scripts/python-assets.mts copies into runlight/assets,
 so this port serves the very same bytes. Each is read on first use.
 
-DASHBOARD_JS, DASHBOARD_CSS, DASHBOARD_HASH, WORLD_JSON, WORLD_HASH, LOCALES (language to its messages as JSON
-text, English left out), LOCALES_HASH, ENGLISH (the English messages as JSON text), TRACKER, TRACKER_HASH,
-PICKER, PICK_RELAY (the picker's relay page script), AGENT_RANGES (the AI agents' published address lists as they
+DASHBOARD_JS, DASHBOARD_CSS, DASHBOARD_HASH, WORLD_JSON, WORLD_HASH, PLACES_JSON, PLACES_HASH, LOCALES (language
+to its messages as JSON text, English left out), LOCALES_HASH, ENGLISH (the English messages as JSON text), TRACKER,
+TRACKER_HASH, TRACKER_VITALS and TRACKER_VITALS_HASH (the tracker built with Core Web Vitals), TRACKER_BYTES and
+TRACKER_VITALS_BYTES (how large each is gzipped), PICKER, PICK_RELAY (the picker's relay page script), AGENT_RANGES (the AI agents' published address lists as they
 were when this version was made: {"fetchedAt", "lists": {url: [prefix, ...]}}), and BUILD (assets/build.json: the versions, the hashes,
 the icon, and the email logo).
 """
@@ -53,8 +54,12 @@ def __getattr__(name: str) -> Any:
         return _text("dashboard.css")
     if name == "WORLD_JSON":
         return _text("world.json")
+    if name == "PLACES_JSON":
+        return _text("places.json")
     if name == "TRACKER":
         return _text("tracker.js")
+    if name == "TRACKER_VITALS":
+        return _text("tracker-vitals.js")
     if name == "PICKER":
         return _text("picker.js")
     if name == "PICK_RELAY":
@@ -66,9 +71,15 @@ def __getattr__(name: str) -> Any:
     hashes = {
         "DASHBOARD_HASH": "dashboardHash",
         "WORLD_HASH": "worldHash",
+        "PLACES_HASH": "placesHash",
         "LOCALES_HASH": "localesHash",
         "TRACKER_HASH": "trackerHash",
+        "TRACKER_VITALS_HASH": "trackerVitalsHash",
     }
     if name in hashes:
         return str(_build()[hashes[name]])
+    if name == "TRACKER_BYTES":
+        return int(_build()["trackerBytes"])
+    if name == "TRACKER_VITALS_BYTES":
+        return int(_build()["trackerVitalsBytes"])
     raise AttributeError(name)

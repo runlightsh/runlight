@@ -1,8 +1,12 @@
 """What the tracker sends, after validation. Anything malformed is dropped.
 
 A Payload is a dict {"kind", "site", "url", "referrer", "title", "screenWidth", "screenHeight", "language",
-"name", "props", "pageviewId", "engagedMs", "scroll"}: `url` is a runlight.http.Url, `props` a dict of strings
-or None, and None stands for TypeScript's undefined in the three numbers that may be missing.
+"name", "props", "pageviewId", "engagedMs", "scroll", "vitals"}: `url` is a runlight.http.Url, `props` a dict of
+strings or None, and None stands for TypeScript's undefined in the three numbers that may be missing.
+
+Vitals are a page's Core Web Vitals as they are stored, {"lcp", "inp", "cls", "fcp", "ttfb"}: times in milliseconds
+and layout shift in thousandths, each rounded (see round_vital), or None when the browser could not measure it. INP
+is None on a page nobody interacted with. They come only on a "vitals" hit, and are None on any other.
 
 Text keeps JavaScript's lengths (UTF-16 units). A lone surrogate, sent as an escape or left by a cut through a
 pair, reads as U+FFFD, which is how the SDK stores it.
@@ -10,6 +14,7 @@ pair, reads as U+FFFD, which is how the SDK stores it.
 
 from __future__ import annotations
 
+import math
 import re
 from json.decoder import scanstring
 from typing import Any
@@ -81,6 +86,39 @@ def _props(value: Any) -> dict[str, str] | None:
         return None
     # JavaScript's own key order: keys that are array indexes first, ascending, then the rest as added.
     return {key: out[key] for key in _js.object_keys(out)}
+
+
+# No page takes a minute to paint; anything longer is a clock that jumped, and is dropped.
+MAX_VITAL_MS = 60_000
+
+
+def round_vital(ms: int | float) -> int:
+    """A time as it is kept: rounded up to 10 ms, or 100 ms past ten seconds. Up, so a value never grades better
+    than it was: Google's lines all fall on a step, and 2501 ms is kept as 2510, over the 2500 line, where rounding
+    to the nearest would keep it as 2500, good. The steps keep the values a report sorts through few."""
+    step = 10 if ms <= 10_000 else 100
+    return math.ceil(ms / step) * step
+
+
+def round_shift(score: int | float) -> int:
+    """Layout shift in thousandths, rounded up for the same reason: to one thousandth up to 1, then to ten, up to
+    10. Google's lines (0.1 and 0.25) fall on a step."""
+    # In whole ten-thousandths first, as the tracker sends it, so 0.07 is 700 and not 70.00000000000001 thousandths.
+    ten_thousandths = int(_js.js_round(min(10, score) * 10_000))
+    return math.ceil(ten_thousandths / 10) if ten_thousandths <= 10_000 else math.ceil(ten_thousandths / 100) * 10
+
+
+def _vitals(value: Any) -> dict[str, int | None] | None:
+    if not isinstance(value, dict):
+        return None
+
+    def time(x: Any) -> int | None:
+        return round_vital(x) if _js.is_finite(x) and 0 <= x <= MAX_VITAL_MS else None
+
+    c = value.get("c")
+    shift = round_shift(c) if _js.is_finite(c) and c >= 0 else None
+    out = {"lcp": time(value.get("l")), "inp": time(value.get("i")), "cls": shift, "fcp": time(value.get("f")), "ttfb": time(value.get("t"))}
+    return out if any(x is not None for x in out.values()) else None
 
 
 # The events the tracker sends on its own for a link that was followed, each with the link as `url`.
@@ -224,7 +262,7 @@ def parse_payload(text: str) -> dict[str, Any] | None:
         return None
 
     kind = body.get("k")
-    if kind not in ("pageview", "event", "engagement"):
+    if kind not in ("pageview", "event", "engagement", "vitals"):
         return None
 
     url = Url.parse(_str(body.get("u"), 2048))
@@ -238,7 +276,10 @@ def parse_payload(text: str) -> dict[str, Any] | None:
     pageview_id = _str(body.get("i"), 32)
     if pageview_id and not _PAGEVIEW_ID.match(pageview_id):
         return None
-    if kind == "engagement" and not pageview_id:
+    if kind in ("engagement", "vitals") and not pageview_id:
+        return None
+    measured = _vitals(body.get("v")) if kind == "vitals" else None
+    if kind == "vitals" and not measured:
         return None
 
     engaged = _int(body.get("e"), 0, MAX_ENGAGED_MS) if kind == "engagement" else 0
@@ -256,4 +297,5 @@ def parse_payload(text: str) -> dict[str, Any] | None:
         "pageviewId": pageview_id,
         "engagedMs": engaged if engaged is not None else 0,
         "scroll": _int(body.get("d"), 0, 100),
+        "vitals": measured,
     }

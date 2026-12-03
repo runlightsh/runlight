@@ -15,6 +15,7 @@ keys, in the same order:
   device, screen, language}
 - EventRow: {site, ts, kind: "pageview" | "event" | "engagement" | "click" | "fetch", visitor, session, pageview,
   path, hostname, title, name, props: dict | None, engagedMs, scroll, link}
+- VitalsRow: {site, ts, session, pageview, path, lcp, inp, cls, fcp, ttfb}, the five metrics None when not measured
 - Query: {site, from, to, filters: [{dimension, op, value}]}
 - Bucket: {start, end}
 
@@ -74,6 +75,16 @@ T = TypeVar("T")
 MAX_AMOUNT = 1_000_000_000
 
 __all__ = ["BOUNCE_MS", "EVENT_TAIL_MS", "JOURNEY_VISITS", "MYSQL_COLLATION", "SCHEMA_VERSION", "SqlStore"]
+
+# The Core Web Vitals Runlight keeps, as their columns are named.
+VITAL_METRICS = ("lcp", "inp", "cls", "fcp", "ttfb")
+
+
+def _check_metric(metric: str) -> None:
+    """A vital's name goes into SQL as a column, so it is only ever one of these."""
+    if metric not in VITAL_METRICS:
+        raise ValueError(f'Unknown vital "{metric}"')
+
 
 _INDEX = re.compile(r"^CREATE (UNIQUE )?INDEX IF NOT EXISTS (\w+) ON (\w+)")
 _ROLLUP_SUMS = ("visitors", "visits", "pageviews", "bounced", "duration", "engaged", "views", "scroll_sum", "scroll_n", "events")
@@ -328,7 +339,7 @@ class SqlStore:
                 from_ = self._oldest(table, col, id, from_ + piece)
 
         def rest(store: SqlStore) -> None:
-            for table in ("rl_events", "rl_sessions", "rl_links", "rl_link_domains", "rl_shares", "rl_goals", "rl_funnels", "rl_reports", "rl_tokens", "rl_rollups", "rl_rollup_days", "rl_import_days", "rl_imports", "rl_sites"):
+            for table in ("rl_events", "rl_sessions", "rl_vitals", "rl_links", "rl_link_domains", "rl_shares", "rl_goals", "rl_funnels", "rl_reports", "rl_tokens", "rl_rollups", "rl_rollup_days", "rl_import_days", "rl_imports", "rl_sites"):
                 store.db.run(f"DELETE FROM {table} WHERE {'id' if table == 'rl_sites' else 'site'} = ?", [id])
 
         self.transaction(rest)
@@ -367,10 +378,13 @@ class SqlStore:
                     [site, from_, to + EVENT_TAIL_MS, site, from_, to],
                 )
                 store.db.run("DELETE FROM rl_events WHERE site = ? AND ts < ?", [site, to])
+                store.db.run("DELETE FROM rl_vitals WHERE site = ? AND ts < ?", [site, to])
                 store.db.run("DELETE FROM rl_sessions WHERE site = ? AND started_at < ?", [site, to])
 
             self.transaction(drop)
             from_ = next_(min(from_ + piece, ts))
+        # Vitals go by their own time, whether or not a visit that old was left to find above.
+        self.db.run("DELETE FROM rl_vitals WHERE site = ? AND ts < ?", [site, ts])
         # A day that lost any of its visits is built again later, from what is left.
         self.clear_rollups(site, {"before": ts})
         # Imported days go as visits do, and an import left with none goes too.
@@ -393,6 +407,14 @@ class SqlStore:
                 [site, at, at + piece],
             )
             at = self._oldest("rl_events", "ts", site, at + piece)
+        # Vitals whose visit is gone go too, a piece at a time like the events.
+        at = self._oldest("rl_vitals", "ts", site, from_)
+        while at is not None and at < until:
+            self.db.run(
+                "DELETE FROM rl_vitals WHERE site = ? AND ts >= ? AND ts < ? AND session <> '' AND NOT EXISTS (SELECT 1 FROM rl_sessions s WHERE s.id = rl_vitals.session)",
+                [site, at, at + piece],
+            )
+            at = self._oldest("rl_vitals", "ts", site, at + piece)
 
     # Imported daily totals
 
@@ -923,6 +945,105 @@ class SqlStore:
                 _clip(row["name"], 255), _js.dumps(row["props"]) if row.get("props") else None, row["engagedMs"], row.get("scroll"), row["link"],
             ],
         )
+
+    # Core Web Vitals
+
+    def insert_vitals(self, row: dict[str, Any]) -> None:
+        """A page load's Core Web Vitals. A later report for the same page load, sent when the page is hidden again,
+        replaces the measurements and keeps the first's time, so a page load is one row and counts once."""
+        self.db.run(
+            upsert(self.db.dialect(), "rl_vitals", ["site", "ts", "session", "pageview", "path", "lcp", "inp", "cls", "fcp", "ttfb"], ["site", "pageview"], list(VITAL_METRICS)),
+            [row["site"], row["ts"], row["session"], row["pageview"], _clip(row["path"], 1000), row["lcp"], row["inp"], row["cls"], row["fcp"], row["ttfb"]],
+        )
+
+    def _vitals_scope(self, query: dict[str, Any]) -> dict[str, Any]:
+        """Where a vitals report reads from: the site's rows in the range, and with filters, only those of the visits
+        they pick (see visit_scope). A page filter narrows to that page's loads, as it narrows pageviews."""
+        sql = "e.site = ? AND e.ts >= ? AND e.ts < ?"
+        params: list[Any] = [query["site"], query["from"], query["to"]]
+        if not query["filters"]:
+            return {"sql": sql, "params": params}
+        dialect = self.db.dialect()
+        scope = visit_scope(query["filters"], query["site"], query["from"] - EVENT_TAIL_MS, query["to"], dialect)
+        rows = row_scope(query["filters"], ["page"], dialect)
+        sql += f" AND e.session IN (SELECT s.id FROM rl_sessions s WHERE s.site = ? AND s.started_at >= ? AND s.started_at < ? AND {IS_VISIT}{scope['sql']}){rows['sql']}"
+        params.extend([query["site"], query["from"] - EVENT_TAIL_MS, query["to"], *scope["params"], *rows["params"]])
+        return {"sql": sql, "params": params}
+
+    def vitals_histogram(self, query: dict[str, Any], metric: str, buckets: list[dict[str, Any]] | None, paths: list[str] | None = None) -> list[dict[str, Any]]:
+        """How many page loads in the range measured each value of one vital, in each bucket, as the report needs to
+        find percentiles: the values are rounded when they are stored, so there are few. With `paths`, for those
+        pages only, by page instead of by bucket. Each row is {i, path, value, n}."""
+        _check_metric(metric)
+        w = self._vitals_scope(query)
+        # The bucket bounds are numbers the code made, so they go into the statement, which keeps D1's 100 values for filters.
+        if buckets and len(buckets) > 1:
+            whens = " ".join(f"WHEN e.ts < {math.trunc(b['end'])} THEN {i}" for i, b in enumerate(buckets))
+            bucket = f"CASE {whens} ELSE {len(buckets) - 1} END"
+        else:
+            bucket = "0"
+        by_path = paths is not None
+        if by_path and not paths:
+            return []
+        group = "e.path, " if by_path else "" if bucket == "0" else f"{bucket}, "
+        rows = self.db.all(
+            f"""SELECT {"e.path" if by_path else bucket} AS g, e.{metric} AS value, COUNT(*) AS n FROM rl_vitals e
+       WHERE {w["sql"]} AND e.{metric} IS NOT NULL{f" AND e.path IN ({', '.join('?' for _ in paths or [])})" if by_path else ""}
+       GROUP BY {group}e.{metric}""",
+            [*w["params"], *(paths or [])],
+        )
+        return [
+            {"i": 0 if by_path else num(r["g"]), "path": _string(r["g"]) if by_path else "", "value": num(r["value"]), "n": num(r["n"])}
+            for r in rows
+        ]
+
+    def vitals_passed(self, query: dict[str, Any], bands: dict[str, tuple[int, int]]) -> dict[str, Any]:
+        """Page loads measured in the range, and how many had a good LCP, INP, and CLS all at once. Only loads whose
+        LCP and CLS were both measured count, since other browsers measure neither; one nobody interacted with has no
+        INP, and passes on it."""
+        w = self._vitals_scope(query)
+        rows = self.db.all(
+            f"""SELECT COUNT(*) AS loads,
+         SUM(CASE WHEN e.lcp IS NOT NULL AND e.cls IS NOT NULL THEN 1 ELSE 0 END) AS measured,
+         SUM(CASE WHEN e.lcp <= {bands["lcp"][0]} AND e.cls <= {bands["cls"][0]} AND (e.inp IS NULL OR e.inp <= {bands["inp"][0]}) THEN 1 ELSE 0 END) AS passed
+       FROM rl_vitals e WHERE {w["sql"]}""",
+            w["params"],
+        )
+        row = rows[0] if rows else {}
+        return {"loads": num(row.get("loads")), "measured": num(row.get("measured")), "passed": num(row.get("passed"))}
+
+    def vitals_countries(self, query: dict[str, Any], limit: int) -> list[dict[str, Any]]:
+        """The countries with the most measured loads in the range, most first. A load's country is its visit's."""
+        w = self._vitals_scope(query)
+        rows = self.db.all(
+            f"""SELECT s.country AS country, COUNT(*) AS loads FROM rl_vitals e JOIN rl_sessions s ON s.id = e.session
+       WHERE {w["sql"]} AND s.country <> '' GROUP BY s.country ORDER BY loads DESC, s.country{self._text_order} LIMIT ?""",
+            [*w["params"], limit],
+        )
+        return [{"country": _string(r["country"]), "loads": num(r["loads"])} for r in rows]
+
+    def vitals_country_histogram(self, query: dict[str, Any], metric: str, countries: list[str]) -> list[dict[str, Any]]:
+        """How many loads in each of `countries` measured each value of `metric`, for their percentiles."""
+        _check_metric(metric)
+        if not countries:
+            return []
+        w = self._vitals_scope(query)
+        rows = self.db.all(
+            f"""SELECT s.country AS country, e.{metric} AS value, COUNT(*) AS n FROM rl_vitals e JOIN rl_sessions s ON s.id = e.session
+       WHERE {w["sql"]} AND e.{metric} IS NOT NULL AND s.country IN ({", ".join("?" for _ in countries)})
+       GROUP BY s.country, e.{metric}""",
+            [*w["params"], *countries],
+        )
+        return [{"country": _string(r["country"]), "value": num(r["value"]), "n": num(r["n"])} for r in rows]
+
+    def vitals_pages(self, query: dict[str, Any], limit: int) -> list[dict[str, Any]]:
+        """The pages with the most measured loads in the range, most first."""
+        w = self._vitals_scope(query)
+        rows = self.db.all(
+            f"SELECT e.path AS path, COUNT(*) AS loads FROM rl_vitals e WHERE {w['sql']} GROUP BY e.path ORDER BY loads DESC, e.path{self._text_order} LIMIT ?",
+            [*w["params"], limit],
+        )
+        return [{"path": _string(r["path"]), "loads": num(r["loads"])} for r in rows]
 
     # Links
 
@@ -1998,8 +2119,19 @@ class SqlStore:
        WHERE l.n = 1 AND s.country <> '' GROUP BY s.country ORDER BY visitors DESC, s.country{self._text_order} LIMIT 10""",
             [site, since],
         )
+        cities = self.db.all(
+            f"""SELECT s.country AS country, s.region AS region, s.city AS city, COUNT(*) AS visitors FROM {latest} JOIN rl_sessions s ON s.id = l.session
+       WHERE l.n = 1 AND s.country <> '' GROUP BY s.country, s.region, s.city
+       ORDER BY visitors DESC, s.country{self._text_order}, s.region{self._text_order}, s.city{self._text_order} LIMIT 100""",
+            [site, since],
+        )
+        devices = self.db.all(
+            f"""SELECT s.device AS value, COUNT(*) AS visitors FROM {latest} JOIN rl_sessions s ON s.id = l.session
+       WHERE l.n = 1 AND s.device <> '' GROUP BY s.device ORDER BY visitors DESC, s.device{self._text_order} LIMIT 10""",
+            [site, since],
+        )
         recent = self.db.all(
-            """SELECT e.ts, e.kind, e.path, e.name, s.country, s.city, s.source, s.device FROM rl_events e JOIN rl_sessions s ON s.id = e.session
+            """SELECT e.ts, e.kind, e.path, e.name, s.country, s.city, s.source, s.device, s.browser FROM rl_events e JOIN rl_sessions s ON s.id = e.session
        WHERE e.site = ? AND e.ts >= ? AND e.kind IN ('pageview', 'event') ORDER BY e.ts DESC, e.id DESC LIMIT 20""",
             [site, start],
         )
@@ -2012,6 +2144,16 @@ class SqlStore:
             "pages": pairs(pages),
             "sources": pairs(sources),
             "countries": pairs(countries),
+            "devices": pairs(devices),
+            "cities": [
+                {
+                    "country": _string(r["country"]),
+                    "region": _string(_or(r.get("region"), "")),
+                    "city": _string(_or(r.get("city"), "")),
+                    "visitors": num(r["visitors"]),
+                }
+                for r in cities
+            ],
             "minutes": minutes,
             "recent": [
                 {
@@ -2023,6 +2165,7 @@ class SqlStore:
                     "city": _string(_or(r.get("city"), "")),
                     "source": _string(_or(r.get("source"), "")),
                     "device": _string(_or(r.get("device"), "")),
+                    "browser": _string(_or(r.get("browser"), "")),
                 }
                 for r in recent
             ],

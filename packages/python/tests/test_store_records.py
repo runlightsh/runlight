@@ -41,7 +41,7 @@ def test_sites_are_kept_with_their_overrides_and_a_deleted_sites_records_go_with
     assert s.last_seen("shop") == t
     s.delete_site("shop")
     assert [x["id"] for x in s.sites()] == ["default"]
-    for table in ("rl_events", "rl_sessions", "rl_goals", "rl_shares", "rl_link_domains", "rl_rollups", "rl_rollup_days"):
+    for table in ("rl_events", "rl_sessions", "rl_vitals", "rl_goals", "rl_shares", "rl_link_domains", "rl_rollups", "rl_rollup_days"):
         assert int(s.db.all(f"SELECT COUNT(*) AS n FROM {table} WHERE site = 'shop'")[0]["n"]) == 0, table
     assert s.stats(today())["visits"] == 1, "the other site keeps its visits"
     assert s.last_seen("shop") is None
@@ -176,9 +176,13 @@ def test_salts_sessions_and_the_live_view(databases: Any, kind: str) -> None:
     assert live["pages"] == [{"value": "/", "visitors": 1}, {"value": "/pricing", "visitors": 1}]
     assert live["sources"] == [{"value": "", "visitors": 1}, {"value": "Google", "visitors": 1}]
     assert live["countries"] == [{"value": "GB", "visitors": 1}, {"value": "US", "visitors": 1}]
+    assert live["devices"] == [{"value": "Desktop", "visitors": 2}]
+    # Where people are, to the city, for the live map; "" for what is not known.
+    assert live["cities"] == [{"country": "GB", "region": "", "city": "London", "visitors": 1}, {"country": "US", "region": "", "city": "", "visitors": 1}]
     assert len(live["minutes"]) == 30
     assert live["minutes"][26] == 2
-    assert live["recent"][0] == {"ts": t + 1000, "kind": "event", "path": "/pricing", "name": "Signup", "country": "GB", "city": "London", "source": "Google", "device": "Desktop"}
+    # The browser's name is as coarse as the device beside it: what happened, never who.
+    assert live["recent"][0] == {"ts": t + 1000, "kind": "event", "path": "/pricing", "name": "Signup", "country": "GB", "city": "London", "source": "Google", "device": "Desktop", "browser": "Chrome"}
     assert len(live["recent"]) == 3
 
 

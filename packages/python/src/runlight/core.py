@@ -244,6 +244,8 @@ class Runlight:
         # Whether a site drops hits that ask not to be tracked, as tracker hits read it, kept for half a minute so
         # such a hit costs no query.
         self._signal_cache: dict[str, dict[str, Any]] = {}
+        # Whether a site measures Core Web Vitals, as vitals hits read it, kept for half a minute like the above.
+        self._vitals_cache: dict[str, dict[str, Any]] = {}
         self._overrides: dict[str, dict[str, Any]] = {}
         self._geo = opts.get("geo")
         trust = opts.get("trustProxy", True)
@@ -629,6 +631,7 @@ class Runlight:
             "lastSeen": cached.get("lastSeen") if cached else None,
             "retentionMonths": _js.UNDEFINED,
             "privacySignals": _js.UNDEFINED,
+            "vitals": _js.UNDEFINED,
             "connection": "unreachable",
         }
         try:
@@ -649,10 +652,12 @@ class Runlight:
                     continue
                 if s.get("id", _js.UNDEFINED) == remote["site"]:
                     signals = s.get("privacySignals", _js.UNDEFINED)
+                    vitals = s.get("vitals", _js.UNDEFINED)
                     info = {
                         "lastSeen": _or(s.get("lastSeen"), None),
                         "retentionMonths": _or(s.get("retentionMonths"), None),
                         "privacySignals": _js.UNDEFINED if signals is _js.UNDEFINED else signals is True,
+                        "vitals": _js.UNDEFINED if vitals is _js.UNDEFINED else vitals is True,
                         "connection": "ok",
                     }
                     break
@@ -818,6 +823,8 @@ class Runlight:
         self.store.set_setting(f"retention:{site_id}", None)
         self.store.set_setting(f"signals:{site_id}", None)
         self._signal_cache.pop(site_id, None)
+        self.store.set_setting(f"vitals:{site_id}", None)
+        self._vitals_cache.pop(site_id, None)
         self.store.set_setting(f"observe-key:{site_id}", None)
         self.store.set_setting(f"rollup-zone:{site_id}", None)
         self.store.set_setting(f"orphans-swept:{site_id}", None)
@@ -834,8 +841,8 @@ class Runlight:
         self._overrides.pop(site_id, None)
 
     def update_site(self, site_id: str, patch: Mapping[str, Any]) -> dict[str, Any]:
-        """Changes a site's name, timezone, retention, or privacy signals from the dashboard. Stored apart from the
-        settings in code, which keep being written on every start. A managed site has no settings in code, so its
+        """Changes a site's name, timezone, retention, privacy signals, or Core Web Vitals from the dashboard. Stored
+        apart from the settings in code, which keep being written on every start. A managed site has no settings in code, so its
         changes, hostnames too, go to its row. Every field is checked before anything changes, since a new timezone clears the built
         days and a shorter retention deletes visits, and pruning starts only once saved. A key left out of `patch`
         is left alone, as TS's undefined is."""
@@ -864,6 +871,9 @@ class Runlight:
         signals_set = "privacySignals" in patch and patch["privacySignals"] is not _js.UNDEFINED
         if signals_set:
             self._check_privacy_signals(site_id, patch["privacySignals"])
+        vitals_set = "vitals" in patch and patch["vitals"] is not _js.UNDEFINED
+        if vitals_set:
+            self._check_vitals(site_id, patch["vitals"])
         if timezone is not None and timezone != (self.site(site_id) or {}).get("timezone"):
             self._zone_changed(site_id, timezone)
         if self.managed_sites:
@@ -888,7 +898,38 @@ class Runlight:
             self.set_retention(site_id, patch["retentionMonths"])
         if signals_set:
             self.set_privacy_signals(site_id, patch["privacySignals"])
+        if vitals_set:
+            self.set_vitals(site_id, patch["vitals"])
         return self.site(site_id)  # type: ignore[return-value]
+
+    # Core Web Vitals
+
+    def vitals(self, site: str) -> bool:
+        """Whether a site measures Core Web Vitals. Off unless it is turned on: its tracker then has the code that
+        measures them built in, which makes it a little larger (see build.json's trackerVitalsBytes)."""
+        return self.store.setting(f"vitals:{site}") == "1"
+
+    def _check_vitals(self, site: str, on: Any) -> None:
+        if self.site(site) is None or site in self._remotes:
+            raise SettingsError("Unknown site", "unknown_site")
+        # A JSON boolean only, as for privacy signals.
+        if not isinstance(on, bool):
+            raise SettingsError("vitals is true or false", "vitals_bad")
+
+    def set_vitals(self, site: str, on: bool) -> None:
+        self._check_vitals(site, on)
+        self.store.set_setting(f"vitals:{site}", "1" if on else None)
+        self._vitals_cache.pop(site, None)
+
+    def _measures_vitals(self, site: str) -> bool:
+        """The setting as vitals hits read it, kept for half a minute so each costs no query."""
+        now = self.now()
+        cached = self._vitals_cache.get(site)
+        if cached is not None and now - cached["at"] < 30_000:
+            return bool(cached["on"])
+        on = self.vitals(site)
+        self._vitals_cache[site] = {"at": now, "on": on}
+        return on
 
     # Privacy signals
 
@@ -1340,6 +1381,9 @@ class Runlight:
         if payload["kind"] == "engagement":
             self._engagement(site, payload, now, done)
             return
+        if payload["kind"] == "vitals":
+            self._record_vitals(site, payload, now)
+            return
         page = parse_page(url)
         session = done.get("session")
         reopen = True
@@ -1660,6 +1704,22 @@ class Runlight:
                 "scroll": payload.get("scroll"),
                 "link": "",
             }
+        )
+
+    def _record_vitals(self, site: Mapping[str, Any], payload: Mapping[str, Any], now: int) -> None:
+        """Records a page's Core Web Vitals, on a site that measures them, against the pageview they were measured on.
+        One that names no pageview Runlight recorded, or one from a visit too old for reports to look at, is let go."""
+        from .store import EVENT_TAIL_MS
+
+        vitals = payload.get("vitals")
+        if not vitals or not self._measures_vitals(site["id"]):
+            return
+        pageview = self.store.pageview(site["id"], payload["pageviewId"])
+        if pageview is None or now - pageview["startedAt"] >= EVENT_TAIL_MS:
+            return
+        # At the page load's own time, however late the report came, so a page load counts on the day it happened.
+        self.store.insert_vitals(
+            {"site": site["id"], "ts": pageview["ts"], "session": pageview["session"], "pageview": payload["pageviewId"], "path": pageview["path"], **vitals}
         )
 
     def observe(self, request: Request, at: int | float | None = None, context: Mapping[str, Any] | None = None) -> bool:
