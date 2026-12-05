@@ -104,11 +104,11 @@ class StoreTablesTest < StoreTestCase
     refute_empty made
     assert_equal [], made.reject { |name| name.start_with?("wp_rl_") }, "every name is under the prefix"
     assert_equal TABLES.map { |table| "wp_rl_#{table}" }, other.tables
-    assert_equal [], other.tables.first(17) - made, "the store's 17 tables, listed for removing them"
+    assert_equal [], other.tables.first(18) - made, "the store's 18 tables, listed for removing them"
 
     plain.migrate
     plain_names = names(plain.db).select { |name| name.start_with?(PREFIX) }
-    assert_equal 17, plain_names.count { |name| TABLES.include?(name.delete_prefix(PREFIX)) }
+    assert_equal 18, plain_names.count { |name| TABLES.include?(name.delete_prefix(PREFIX)) }
     site = ->(id) { { "id" => id, "name" => id, "hostnames" => ["#{id}.example"], "timezone" => "UTC" } }
     plain.upsert_site(site.call("first"), 1)
     other.upsert_site(site.call("second"), 1)

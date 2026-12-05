@@ -132,8 +132,8 @@ Sending to a Runlight you run elsewhere, the plugin talks to that Runlight alone
 
 1. The Runlight page in wp-admin shows the site's visitors, visits, pageviews, bounce rate, and visit duration.
 2. Further down are the top pages, the sources and channels, the countries, and the hours when people visit.
-3. The AI agents box shows which agents fetched your pages, for a person or as crawlers, beside devices, events, and campaigns.
-4. Short links and goals are in the same dashboard, with their clicks, conversions, and revenue.
+3. The AI agents box shows which agents fetched your pages, for a person or as crawlers, beside devices and, once you turn them on, Core Web Vitals.
+4. Events, campaigns, short links, and goals are in the same dashboard, with their clicks, conversions, and revenue.
 5. The first time, you choose whether Runlight runs in this WordPress or on a Runlight you run elsewhere.
 6. The settings page sets what Runlight counts.
 

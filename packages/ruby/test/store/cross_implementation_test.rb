@@ -79,7 +79,7 @@ class StoreCrossImplementationTest < StoreTestCase
     store.migrate
     assert_answers(store, "sqlite")
     # Opening it brought it up to the current version.
-    assert_equal [{ "value" => "12" }], store.db.all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'")
+    assert_equal [{ "value" => "13" }], store.db.all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'")
   end
 
   on_each "the_same_rows_in_postgres_and_mysql_answer_the_same", Databases.kinds - ["sqlite"] do |kind|

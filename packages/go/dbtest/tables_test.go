@@ -158,8 +158,8 @@ func TestAPrefixKeepsASecondSetOfTablesInOneDatabase(t *testing.T) {
 			if got := other.Tables(); !slices.Equal(got, want) || other.Prefix() != "wp_rl_" {
 				t.Errorf("tables %v, prefix %s", got, other.Prefix())
 			}
-			// The store's 15 tables, listed for removing them.
-			for _, table := range other.Tables()[:15] {
+			// The store's 18 tables, listed for removing them.
+			for _, table := range other.Tables()[:18] {
 				if !slices.Contains(made, table) {
 					t.Errorf("%s was not made", table)
 				}
@@ -175,7 +175,7 @@ func TestAPrefixKeepsASecondSetOfTablesInOneDatabase(t *testing.T) {
 					count++
 				}
 			}
-			if count != 17 {
+			if count != 18 {
 				t.Errorf("%d rl_ tables", count)
 			}
 			site := func(id string) runlight.SiteRow {

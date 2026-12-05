@@ -301,7 +301,7 @@ func dashboardPage(base, share, signOut string, geoCredit, accounts bool, signIn
 <link rel="stylesheet" href="` + b + `/assets/app.` + assets.Build.DashboardHash + `.css">
 </head>
 <body>
-<div id="app" data-base="` + b + `"` + attrs.String() + ` data-world="` + b + `/assets/world.` + assets.Build.WorldHash + `.json" data-locales="` + escapeAttr(localeURLs(base)) + `"></div>
+<div id="app" data-base="` + b + `"` + attrs.String() + ` data-world="` + b + `/assets/world.` + assets.Build.WorldHash + `.json" data-places="` + b + `/assets/places.` + assets.Build.PlacesHash + `.json" data-locales="` + escapeAttr(localeURLs(base)) + `"></div>
 <script type="module" src="` + b + `/assets/app.` + assets.Build.DashboardHash + `.js"></script>
 </body>
 </html>
@@ -318,7 +318,7 @@ const shareHeader = "x-runlight-share"
 const embedHeader = "x-runlight-embed"
 
 // sharedPaths are what a share, or the dashboard inside a CMS, can read: one site's reports, nothing that changes anything.
-var sharedPaths = map[string]bool{"/api/sites": true, "/api/icon": true, "/api/realtime": true, "/api/stats": true, "/api/series": true, "/api/rhythm": true, "/api/breakdown": true, "/api/goals": true, "/api/event-props": true, "/api/export": true, "/api/funnels": true, "/api/journeys": true}
+var sharedPaths = map[string]bool{"/api/sites": true, "/api/icon": true, "/api/realtime": true, "/api/stats": true, "/api/series": true, "/api/rhythm": true, "/api/breakdown": true, "/api/goals": true, "/api/event-props": true, "/api/export": true, "/api/funnels": true, "/api/journeys": true, "/api/vitals": true}
 
 var goalPath = regexp.MustCompile(`^/api/goals/[a-f0-9]{24}$`)
 

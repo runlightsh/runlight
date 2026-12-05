@@ -196,7 +196,7 @@ class CrossImplementationTest {
     assertAnswers(store, "sqlite");
     // Opening it changed nothing a reader would see: the schema is the same version.
     Fixtures.assertJson(
-        List.of(Map.of("value", "12")),
+        List.of(Map.of("value", "13")),
         store.db().all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'"));
     store.close();
   }

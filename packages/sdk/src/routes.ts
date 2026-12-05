@@ -3,8 +3,9 @@ import { AssistantError, PROVIDERS, chat, listModels } from "./assistant.js";
 import { ConnectError, finishConnect, startConnect } from "./connect.js";
 import { PAGES_PER_VISIT, journeys } from "./journeys.js";
 import { JOURNEY_VISITS, TablesBusyError, type ReportRow, type ShareRow, type SiteRow, type TokenRow } from "./store.js";
-import { DASHBOARD_CSS, DASHBOARD_HASH, DASHBOARD_JS, LOCALES, LOCALES_HASH, WORLD_HASH, WORLD_JSON } from "./generated/dashboard.js";
-import { PICKER, PICK_RELAY, TRACKER, TRACKER_HASH } from "./generated/tracker.js";
+import { DASHBOARD_CSS, DASHBOARD_HASH, DASHBOARD_JS, LOCALES, LOCALES_HASH, PLACES_HASH, PLACES_JSON, WORLD_HASH, WORLD_JSON } from "./generated/dashboard.js";
+import { PICKER, PICK_RELAY, TRACKER, TRACKER_BYTES, TRACKER_HASH, TRACKER_VITALS, TRACKER_VITALS_BYTES, TRACKER_VITALS_HASH } from "./generated/tracker.js";
+import { vitalsReport } from "./vitals.js";
 import { hmac, randomId, sha256 } from "./hash.js";
 import { DIMENSIONS, isDimension, isSessionDimension, MAX_FILTERS, parseFilter, type Filter, type Query } from "./query.js";
 import { EMAIL, LINK_DOMAIN_CHECK, RETENTION_MONTHS, envValue as env, warnIfShort, type RequestContext, type Runlight } from "./runlight.js";
@@ -396,7 +397,7 @@ const DASHBOARD = (base: string, share = "", signOut = "", geoCredit = false, ac
 <link rel="stylesheet" href="${escapeAttr(base)}/assets/app.${DASHBOARD_HASH}.css">
 </head>
 <body>
-<div id="app" data-base="${escapeAttr(base)}"${share ? ` data-share="${escapeAttr(share)}"` : ""}${signOut ? ` data-sign-out="${escapeAttr(signOut)}"` : ""}${signIn ? ` data-sign-in="${escapeAttr(signIn)}"` : ""}${geoCredit ? ` data-geo-credit=""` : ""}${accounts ? ` data-accounts=""` : ""}${cms ? ` data-cms="${escapeAttr(cms)}"` : ""}${csrf ? ` data-csrf="${escapeAttr(csrf)}"` : ""}${embed ? ` data-embed="${escapeAttr(embed.session)}" data-embed-origin="${escapeAttr(embed.origin)}"` : ""} data-world="${escapeAttr(base)}/assets/world.${WORLD_HASH}.json" data-locales="${escapeAttr(localeUrls(base))}"></div>
+<div id="app" data-base="${escapeAttr(base)}"${share ? ` data-share="${escapeAttr(share)}"` : ""}${signOut ? ` data-sign-out="${escapeAttr(signOut)}"` : ""}${signIn ? ` data-sign-in="${escapeAttr(signIn)}"` : ""}${geoCredit ? ` data-geo-credit=""` : ""}${accounts ? ` data-accounts=""` : ""}${cms ? ` data-cms="${escapeAttr(cms)}"` : ""}${csrf ? ` data-csrf="${escapeAttr(csrf)}"` : ""}${embed ? ` data-embed="${escapeAttr(embed.session)}" data-embed-origin="${escapeAttr(embed.origin)}"` : ""} data-world="${escapeAttr(base)}/assets/world.${WORLD_HASH}.json" data-places="${escapeAttr(base)}/assets/places.${PLACES_HASH}.json" data-locales="${escapeAttr(localeUrls(base))}"></div>
 <script type="module" src="${escapeAttr(base)}/assets/app.${DASHBOARD_HASH}.js"></script>
 </body>
 </html>
@@ -410,7 +411,7 @@ const SHARE_HEADER = "x-runlight-share";
 /** The header an embedded dashboard sends its session in. */
 const EMBED_HEADER = "x-runlight-embed";
 /** What a share, or the dashboard inside a CMS, can read: one site's reports, nothing that changes anything. */
-const SHARED_PATHS = new Set(["/api/sites", "/api/icon", "/api/realtime", "/api/stats", "/api/series", "/api/rhythm", "/api/breakdown", "/api/goals", "/api/event-props", "/api/export", "/api/funnels", "/api/journeys"]);
+const SHARED_PATHS = new Set(["/api/sites", "/api/icon", "/api/realtime", "/api/stats", "/api/series", "/api/rhythm", "/api/breakdown", "/api/goals", "/api/event-props", "/api/export", "/api/funnels", "/api/journeys", "/api/vitals"]);
 /** A whole number from a query, within 1 and `max`, or `fallback` for anything else: a fraction, a huge number, or text. */
 function whole(value: string | null, fallback: number, max: number): number {
   const n = Number(value);
@@ -972,9 +973,12 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
     await runlight.init();
     const sites = siteId !== null ? runlight.sites.filter((s) => s.id === siteId) : runlight.managedSites ? [] : runlight.sites;
     const rules = JSON.stringify(clickRules(sites, await runlight.store.goals()));
+    // With Core Web Vitals on, the build that measures them. A script for every site of an app's own install
+    // has them when any of its sites does, and the others' vitals are let go when they come in.
+    const vitals = (await Promise.all(sites.map((s) => runlight.vitals(s.id)))).some(Boolean);
     // A function, not a string: "$'" or "$&" in a selector must not be read as a replacement pattern.
-    const body = TRACKER.replace(RULES_PLACEHOLDER, () => rules);
-    const script = { body, etag: `"${TRACKER_HASH}-${(await sha256(rules)).slice(0, 8)}"`, at: runlight.now() };
+    const body = (vitals ? TRACKER_VITALS : TRACKER).replace(RULES_PLACEHOLDER, () => rules);
+    const script = { body, etag: `"${vitals ? TRACKER_VITALS_HASH : TRACKER_HASH}-${(await sha256(rules)).slice(0, 8)}"`, at: runlight.now() };
     // One entry per site at most; a query naming no real site gets the empty script without filling the map.
     if (siteId === null || sites.length) trackers.set(key, script);
     return script;
@@ -1912,6 +1916,7 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
         return coded(`Keep visits for ${RETENTION_MONTHS.join(", ")} months, or forever`, "retention_bad", 400, { months: RETENTION_MONTHS.join(", ") });
       }
       if (body.privacySignals !== undefined && typeof body.privacySignals !== "boolean") return coded("privacySignals is true or false", "privacy_signals_bad", 400);
+      if (body.vitals !== undefined && typeof body.vitals !== "boolean") return coded("vitals is true or false", "vitals_bad", 400);
       const id = decodePart(siteMatch[1]!);
       if (id === null) return coded("Unknown site", "unknown_site", 404);
       try {
@@ -1921,6 +1926,7 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
         const forward = {
           ...(body.retentionMonths !== undefined ? { retentionMonths: body.retentionMonths } : {}),
           ...(body.privacySignals !== undefined ? { privacySignals: body.privacySignals } : {}),
+          ...(body.vitals !== undefined ? { vitals: body.vitals } : {}),
           ...(body.timezone !== undefined && String(body.timezone) !== runlight.site(id)?.timezone ? { timezone: String(body.timezone) } : {}),
         };
         if (remote && Object.keys(forward).length) {
@@ -1939,10 +1945,13 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
         const site = await runlight.updateSite(id, {
           ...(!remote && body.retentionMonths !== undefined ? { retentionMonths: body.retentionMonths === null ? null : Number(body.retentionMonths) } : {}),
           ...(!remote && body.privacySignals !== undefined ? { privacySignals: body.privacySignals === true } : {}),
+          ...(!remote && body.vitals !== undefined ? { vitals: body.vitals === true } : {}),
           ...(body.name !== undefined ? { name: String(body.name) } : {}),
           ...(body.timezone !== undefined ? { timezone: String(body.timezone) } : {}),
           ...(body.hostnames !== undefined && runlight.managedSites ? { hostnames: body.hostnames } : {}),
         });
+        // A site that turned Core Web Vitals on or off gets the other tracker from now on.
+        if (body.vitals !== undefined) trackers.clear();
         // A connected site answers as the list shows it, so the dashboard keeps its install and domains.
         return json({ site: remote ? { ...site, remote: remote.url, remoteSite: remote.site, manage: remote.scope === "manage", hostnames: remote.hostnames } : site });
       } catch (error) {
@@ -1996,6 +2005,8 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
           ...(shared ? {} : { retentionMonths: runlight.remote(site.id) ? (await runlight.remoteInfo(site.id))?.retentionMonths : await runlight.retention(site.id) }),
           // Whether hits asking not to be tracked are dropped; left out like retention when a connected install does not say.
           ...(shared ? {} : { privacySignals: runlight.remote(site.id) ? (await runlight.remoteInfo(site.id))?.privacySignals : await runlight.privacySignals(site.id) }),
+          // Whether the site measures Core Web Vitals. A share sees it too, so its dashboard shows the box or not.
+          vitals: runlight.remote(site.id) ? (await runlight.remoteInfo(site.id))?.vitals : await runlight.vitals(site.id),
           // Whether a connected install still takes this server's token, so the dashboard offers to connect it
           // again only when it no longer does.
           ...(runlight.remote(site.id) && !shared ? { connection: (await runlight.remoteInfo(site.id))?.connection } : {}),
@@ -2005,7 +2016,9 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
       // While older visits are still being copied into ClickHouse, how far back the reports reach so far.
       // A ClickHouse that cannot say leaves the banner off, rather than the site list unanswered.
       const moving = shared ? null : await runlight.store.moving().catch(() => null);
-      return json(shared ? { sites } : { sites, managed: scoped?.site === undefined && runlight.managedSites, ...(moving ? { moving } : {}) });
+      // How large the tracker is gzipped, plain and with Core Web Vitals, for the setting that says what turning them on costs.
+      const tracker = { bytes: TRACKER_BYTES, vitalsBytes: TRACKER_VITALS_BYTES };
+      return json(shared ? { sites } : { sites, managed: scoped?.site === undefined && runlight.managedSites, tracker, ...(moving ? { moving } : {}) });
     }
 
     const site = shared ? runlight.site(shared.site) : only ? runlight.site(url.searchParams.get("site") ?? only) : await querySite(url);
@@ -2014,7 +2027,8 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
     const remote = runlight.remote(site.id);
     // A share link or an embedded dashboard sees how many are here now and what they read, but not the feed of
     // each visit, with its time and city, since anyone with the link could watch one person's way through the site.
-    const unfeed = (live: Record<string, unknown>) => (shared ? { ...live, recent: [] } : live);
+    // Cities go too, which with few visitors can say as much as the feed would.
+    const unfeed = (live: Record<string, unknown>) => (shared ? { ...live, recent: [], cities: undefined } : live);
     if (remote) {
       const answer = await passThrough(remote, path, url, request, runlight.localInstalls);
       if (path !== "/api/realtime" || !shared || !answer.ok) return answer;
@@ -2039,7 +2053,11 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
     }
 
     if (path === "/api/realtime") {
-      return json(unfeed({ ...(await runlight.store.realtime(site.id, runlight.now())) }));
+      const live = await runlight.store.realtime(site.id, runlight.now());
+      // Cities only when asked for, as the dashboard asks: a hub older than this passes a share link's request
+      // through and empties only the feed, so an answer it did not ask for must not carry them.
+      if (url.searchParams.get("cities") !== "1") delete live.cities;
+      return json(unfeed({ ...live }));
     }
 
     // Statistics that fit the data, for an app that never runs the scheduled check (at most hourly).
@@ -2106,6 +2124,11 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
       // Comparison points line up with the main ones by position.
       const previous = earlier?.slice(0, points.length);
       return json({ site: site.id, range: rangeOut, compare: compareOut, points, previous });
+    }
+
+    if (path === "/api/vitals") {
+      const report = await vitalsReport(runlight.store, query, buckets(range, site.timezone), compared ? { ...query, from: compared.from, to: compared.to } : null);
+      return json({ site: site.id, range: rangeOut, compare: compareOut, measuring: await runlight.vitals(site.id), ...report });
     }
 
     if (path === "/api/rhythm") {
@@ -2302,6 +2325,11 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
 
       if (path === `/assets/world.${WORLD_HASH}.json` && request.method === "GET") {
         return new Response(WORLD_JSON, {
+          headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=31536000, immutable" },
+        });
+      }
+      if (path === `/assets/places.${PLACES_HASH}.json` && request.method === "GET") {
+        return new Response(PLACES_JSON, {
           headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=31536000, immutable" },
         });
       }

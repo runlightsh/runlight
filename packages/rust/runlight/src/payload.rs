@@ -3,10 +3,27 @@
 use crate::http::Url;
 use crate::js::{self, Object, Value};
 
+/// A page's Core Web Vitals as they are stored: times in milliseconds and layout shift in thousandths, each rounded
+/// (see [`round_vital`]), or `None` when the browser could not measure it. INP is `None` on a page nobody
+/// interacted with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Vitals {
+    /// Largest Contentful Paint.
+    pub lcp: Option<i64>,
+    /// Interaction to Next Paint.
+    pub inp: Option<i64>,
+    /// Cumulative Layout Shift, in thousandths.
+    pub cls: Option<i64>,
+    /// First Contentful Paint.
+    pub fcp: Option<i64>,
+    /// Time to First Byte.
+    pub ttfb: Option<i64>,
+}
+
 /// A tracker hit.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Payload {
-    /// `pageview`, `event`, or `engagement`.
+    /// `pageview`, `event`, `engagement`, or `vitals`.
     pub kind: &'static str,
     /// The site id the script was given, or empty.
     pub site: String,
@@ -32,6 +49,8 @@ pub struct Payload {
     pub engaged_ms: i64,
     /// The deepest scroll, percent.
     pub scroll: Option<i64>,
+    /// A page's Core Web Vitals, on a `vitals` hit.
+    pub vitals: Option<Vitals>,
 }
 
 /// The longest body a tracker hit can be.
@@ -70,6 +89,41 @@ fn stored(value: Option<&Value>, max: usize) -> String {
 fn int(value: Option<&Value>, min: i64, max: i64) -> Option<i64> {
     let n = value?.finite()?;
     Some((js::round(n) as i64).clamp(min, max).min(max).max(min))
+}
+
+/// No page takes a minute to paint; anything longer is a clock that jumped, and is dropped.
+const MAX_VITAL_MS: f64 = 60_000.0;
+
+/// A time as it is kept: rounded up to 10 ms, or 100 ms past ten seconds. Up, so a value never grades better
+/// than it was: Google's lines all fall on a step, and 2501 ms is kept as 2510, over the 2500 line, where
+/// rounding to the nearest would keep it as 2500, good. The steps keep the values a report sorts through few.
+pub fn round_vital(ms: f64) -> i64 {
+    let step = if ms <= 10_000.0 { 10.0 } else { 100.0 };
+    ((ms / step).ceil() * step) as i64
+}
+
+/// Layout shift in thousandths, rounded up for the same reason: to one thousandth up to 1, then to ten, up
+/// to 10. Google's lines (0.1 and 0.25) fall on a step.
+pub fn round_shift(score: f64) -> i64 {
+    // In whole ten-thousandths first, as the tracker sends it, so 0.07 is 700 and not 70.00000000000001 thousandths.
+    let ten_thousandths = js::round(score.min(10.0) * 10_000.0);
+    if ten_thousandths <= 10_000.0 {
+        (ten_thousandths / 10.0).ceil() as i64
+    } else {
+        ((ten_thousandths / 100.0).ceil() * 10.0) as i64
+    }
+}
+
+fn vitals(value: Option<&Value>) -> Option<Vitals> {
+    let Some(v @ Value::Object(_)) = value else { return None };
+    let number = |key: &str| match v.get(key) {
+        Some(Value::Number(n)) if n.is_finite() => Some(*n),
+        _ => None,
+    };
+    let time = |key: &str| number(key).filter(|x| *x >= 0.0 && *x <= MAX_VITAL_MS).map(round_vital);
+    let shift = number("c").filter(|x| *x >= 0.0).map(round_shift);
+    let out = Vitals { lcp: time("l"), inp: time("i"), cls: shift, fcp: time("f"), ttfb: time("t") };
+    (out != Vitals::default()).then_some(out)
 }
 
 /// The events the tracker sends on its own for a link that was followed, each with the link as `url`.
@@ -127,6 +181,7 @@ pub fn parse_payload(text: &str) -> Option<Payload> {
         Some(Value::String(k)) if k == "pageview" => "pageview",
         Some(Value::String(k)) if k == "event" => "event",
         Some(Value::String(k)) if k == "engagement" => "engagement",
+        Some(Value::String(k)) if k == "vitals" => "vitals",
         _ => return None,
     };
     let url = Url::parse(&str_(body.get("u"), 2048))?;
@@ -142,7 +197,11 @@ pub fn parse_payload(text: &str) -> Option<Payload> {
     if !pageview_id.is_empty() && !pageview_id.bytes().all(|b| b.is_ascii_alphanumeric()) {
         return None;
     }
-    if kind == "engagement" && pageview_id.is_empty() {
+    if (kind == "engagement" || kind == "vitals") && pageview_id.is_empty() {
+        return None;
+    }
+    let measured = if kind == "vitals" { vitals(body.get("v")) } else { None };
+    if kind == "vitals" && measured.is_none() {
         return None;
     }
     let props = if kind == "event" { link_props(&name, props(body.get("p"))) } else { None };
@@ -160,5 +219,6 @@ pub fn parse_payload(text: &str) -> Option<Payload> {
         pageview_id,
         engaged_ms: if kind == "engagement" { int(body.get("e"), 0, MAX_ENGAGED_MS).unwrap_or(0) } else { 0 },
         scroll: int(body.get("d"), 0, 100),
+        vitals: measured,
     })
 }

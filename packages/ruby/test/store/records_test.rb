@@ -155,9 +155,14 @@ class StoreRecordsTest < StoreTestCase
     assert_equal [{ "value" => "/", "visitors" => 1 }, { "value" => "/pricing", "visitors" => 1 }], live["pages"]
     assert_equal [{ "value" => "", "visitors" => 1 }, { "value" => "Google", "visitors" => 1 }], live["sources"]
     assert_equal [{ "value" => "GB", "visitors" => 1 }, { "value" => "US", "visitors" => 1 }], live["countries"]
+    assert_equal [{ "value" => "Desktop", "visitors" => 2 }], live["devices"]
+    assert_equal [{ "country" => "GB", "region" => "", "city" => "London", "visitors" => 1 }, { "country" => "US", "region" => "", "city" => "", "visitors" => 1 }],
+                 live["cities"], "to the city, for the live map"
+    assert_equal %w[visitors pages sources countries devices cities minutes recent], live.keys
     assert_equal 30, live["minutes"].length
     assert_equal 2, live["minutes"][26]
-    assert_equal({ "ts" => t + 1000, "kind" => "event", "path" => "/pricing", "name" => "Signup", "country" => "GB", "city" => "London", "source" => "Google", "device" => "Desktop" },
+    assert_equal({ "ts" => t + 1000, "kind" => "event", "path" => "/pricing", "name" => "Signup", "country" => "GB", "city" => "London", "source" => "Google", "device" => "Desktop",
+                   "browser" => "Chrome" },
                  live["recent"][0])
     assert_equal 3, live["recent"].length
   end

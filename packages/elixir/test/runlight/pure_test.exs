@@ -263,7 +263,16 @@ defmodule Runlight.PureTest do
             props: got.props && JS.stringify(got.props),
             pageviewId: got.pageview_id,
             engagedMs: got.engaged_ms,
-            scroll: got.scroll
+            scroll: got.scroll,
+            vitals:
+              got.vitals &&
+                JS.obj(
+                  lcp: got.vitals.lcp,
+                  inp: got.vitals.inp,
+                  cls: got.vitals.cls,
+                  fcp: got.vitals.fcp,
+                  ttfb: got.vitals.ttfb
+                )
           )
 
       assert canon(got) == canon(c["payload"]), c["text"]

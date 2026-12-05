@@ -28,7 +28,7 @@ defmodule Runlight.Store do
   # Runlight's tables, after the prefix: the store's, and the sign-in accounts' two. An app dropping Runlight's
   # tables drops these by name, never every table that starts with the prefix.
   @tables ~w(meta sites salts sessions events links link_domains shares goals settings reports tokens funnels
-             rollup_days rollups imports import_days users invites)
+             rollup_days rollups imports import_days vitals users invites)
 
   # The longest a process waits for another one creating or upgrading the tables before it gives up.
   @lock_wait_ms 30_000
@@ -356,7 +356,7 @@ defmodule Runlight.Store do
 
     transaction(store, fn store ->
       for table <-
-            ~w(rl_events rl_sessions rl_links rl_link_domains rl_shares rl_goals rl_funnels rl_reports rl_tokens rl_rollups rl_rollup_days rl_import_days rl_imports rl_sites) do
+            ~w(rl_events rl_sessions rl_vitals rl_links rl_link_domains rl_shares rl_goals rl_funnels rl_reports rl_tokens rl_rollups rl_rollup_days rl_import_days rl_imports rl_sites) do
         run(store, "DELETE FROM #{table} WHERE #{if table == "rl_sites", do: "id", else: "site"} = ?", [id])
       end
     end)
@@ -397,6 +397,8 @@ defmodule Runlight.Store do
     end
 
     drop_loop(store, site, ts, piece, next, next.(nil))
+    # Vitals go by their own time, whether or not a visit that old was left to find above.
+    run(store, "DELETE FROM rl_vitals WHERE site = ? AND ts < ?", [site, ts])
     # A day that lost any of its visits is built again later, from what is left.
     clear_rollups(store, site, before: ts)
     # Imported days go as visits do, and an import left with none goes too.
@@ -430,6 +432,7 @@ defmodule Runlight.Store do
       )
 
       run(store, "DELETE FROM rl_events WHERE site = ? AND ts < ?", [site, to])
+      run(store, "DELETE FROM rl_vitals WHERE site = ? AND ts < ?", [site, to])
       run(store, "DELETE FROM rl_sessions WHERE site = ? AND started_at < ?", [site, to])
     end)
 
@@ -442,20 +445,22 @@ defmodule Runlight.Store do
   @spec drop_orphans(t(), String.t(), integer(), integer()) :: :ok
   def drop_orphans(store, site, from, until) do
     piece = if store.db.metered, do: 30 * Sql.piece_ms(), else: Sql.piece_ms()
-    orphans_loop(store, site, until, piece, oldest(store, "rl_events", "ts", site, from))
+    orphans_loop(store, "rl_events", site, until, piece, oldest(store, "rl_events", "ts", site, from))
+    # Vitals whose visit is gone go too, a piece at a time like the events.
+    orphans_loop(store, "rl_vitals", site, until, piece, oldest(store, "rl_vitals", "ts", site, from))
   end
 
-  defp orphans_loop(store, site, until, piece, at) when is_number(at) and at < until do
+  defp orphans_loop(store, table, site, until, piece, at) when is_number(at) and at < until do
     run(
       store,
-      "DELETE FROM rl_events WHERE site = ? AND ts >= ? AND ts < ? AND session <> '' AND NOT EXISTS (SELECT 1 FROM rl_sessions s WHERE s.id = rl_events.session)",
+      "DELETE FROM #{table} WHERE site = ? AND ts >= ? AND ts < ? AND session <> '' AND NOT EXISTS (SELECT 1 FROM rl_sessions s WHERE s.id = #{table}.session)",
       [site, at, at + piece]
     )
 
-    orphans_loop(store, site, until, piece, oldest(store, "rl_events", "ts", site, at + piece))
+    orphans_loop(store, table, site, until, piece, oldest(store, table, "ts", site, at + piece))
   end
 
-  defp orphans_loop(_store, _site, _until, _piece, _at), do: :ok
+  defp orphans_loop(_store, _table, _site, _until, _piece, _at), do: :ok
 
   # Imported daily totals
 
@@ -1283,6 +1288,199 @@ defmodule Runlight.Store do
         started_at: num(row["started_at"]),
         last_at: num(row["last_at"])
       }
+  end
+
+  # Core Web Vitals
+
+  @vital_metrics ~w(lcp inp cls fcp ttfb)
+
+  @doc "The Core Web Vitals Runlight keeps, as their columns are named."
+  @spec vital_metrics() :: [String.t()]
+  def vital_metrics, do: @vital_metrics
+
+  # A vital's name goes into SQL as a column, so it is only ever one of these.
+  defp check_metric(metric) do
+    unless metric in @vital_metrics, do: raise(ArgumentError, ~s(Unknown vital "#{metric}"))
+  end
+
+  @doc """
+  A page load's Core Web Vitals. A later report for the same page load, sent when the page is hidden again,
+  replaces the measurements and keeps the first's time, so a page load is one row and counts once.
+  """
+  @spec insert_vitals(t(), map()) :: :ok
+  def insert_vitals(store, row) do
+    run(
+      store,
+      Sql.upsert(
+        dialect(store),
+        "rl_vitals",
+        ~w(site ts session pageview path lcp inp cls fcp ttfb),
+        ~w(site pageview),
+        ~w(lcp inp cls fcp ttfb)
+      ),
+      [row.site, row.ts, row.session, row.pageview, clip(row.path, 1000), row.lcp, row.inp, row.cls, row.fcp, row.ttfb]
+    )
+  end
+
+  # Where a vitals report reads from: the site's rows in the range, and with filters, only those of the visits
+  # they pick (see visit_scope). A page filter narrows to that page's loads, as it narrows pageviews.
+  defp vitals_scope(store, query) do
+    sql = "e.site = ? AND e.ts >= ? AND e.ts < ?"
+    params = [query.site, query.from, query.to]
+
+    if query.filters == [] do
+      {sql, params}
+    else
+      tail = query.from - event_tail_ms()
+      {scope_sql, scope_params} = Sql.visit_scope(query.filters, query.site, tail, query.to, dialect(store))
+      {rows_sql, rows_params} = Sql.row_scope(query.filters, ["page"], dialect(store))
+
+      {sql <>
+         " AND e.session IN (SELECT s.id FROM rl_sessions s WHERE s.site = ? AND s.started_at >= ? AND s.started_at < ? AND #{visit_sql()}#{scope_sql})#{rows_sql}",
+       params ++ [query.site, tail, query.to] ++ scope_params ++ rows_params}
+    end
+  end
+
+  @doc """
+  How many page loads in the range measured each value of one vital, in each bucket, as the report needs to
+  find percentiles: the values are rounded when they are stored, so there are few. With `paths`, for those
+  pages only, by page instead of by bucket.
+  """
+  @spec vitals_histogram(t(), map(), String.t(), [map()] | nil, [String.t()] | nil) :: [map()]
+  def vitals_histogram(store, query, metric, buckets, paths \\ nil)
+
+  def vitals_histogram(_store, _query, metric, _buckets, []) do
+    check_metric(metric)
+    []
+  end
+
+  def vitals_histogram(store, query, metric, buckets, paths) do
+    check_metric(metric)
+    {w_sql, w_params} = vitals_scope(store, query)
+    by_path = paths != nil
+
+    # The bucket bounds are numbers the code made, so they go into the statement, which keeps D1's 100 values
+    # for filters.
+    bucket =
+      if buckets != nil and length(buckets) > 1 do
+        whens =
+          buckets |> Enum.with_index() |> Enum.map_join(" ", fn {b, i} -> "WHEN e.ts < #{trunc(b.end)} THEN #{i}" end)
+
+        "CASE #{whens} ELSE #{length(buckets) - 1} END"
+      else
+        "0"
+      end
+
+    group =
+      cond do
+        by_path -> "e.path, "
+        bucket == "0" -> ""
+        true -> "#{bucket}, "
+      end
+
+    in_paths = if by_path, do: " AND e.path IN (#{Enum.map_join(paths, ", ", fn _ -> "?" end)})", else: ""
+
+    store
+    |> all(
+      """
+      SELECT #{if by_path, do: "e.path", else: bucket} AS g, e.#{metric} AS value, COUNT(*) AS n FROM rl_vitals e
+             WHERE #{w_sql} AND e.#{metric} IS NOT NULL#{in_paths}
+             GROUP BY #{group}e.#{metric}\
+      """,
+      w_params ++ (paths || [])
+    )
+    |> Enum.map(fn r ->
+      %{
+        i: if(by_path, do: 0, else: num(r["g"])),
+        path: if(by_path, do: str(r["g"]), else: ""),
+        value: num(r["value"]),
+        n: num(r["n"])
+      }
+    end)
+  end
+
+  @doc """
+  Page loads measured in the range, and how many had a good LCP, INP, and CLS all at once. Only loads whose
+  LCP and CLS were both measured count, since other browsers measure neither; one nobody interacted with
+  has no INP, and passes on it.
+  """
+  @spec vitals_passed(t(), map(), map()) :: %{loads: integer(), measured: integer(), passed: integer()}
+  def vitals_passed(store, query, bands) do
+    {w_sql, w_params} = vitals_scope(store, query)
+    {lcp, _} = bands["lcp"]
+    {cls, _} = bands["cls"]
+    {inp, _} = bands["inp"]
+
+    row =
+      first(
+        store,
+        """
+        SELECT COUNT(*) AS loads,
+                 SUM(CASE WHEN e.lcp IS NOT NULL AND e.cls IS NOT NULL THEN 1 ELSE 0 END) AS measured,
+                 SUM(CASE WHEN e.lcp <= #{lcp} AND e.cls <= #{cls} AND (e.inp IS NULL OR e.inp <= #{inp}) THEN 1 ELSE 0 END) AS passed
+               FROM rl_vitals e WHERE #{w_sql}\
+        """,
+        w_params
+      )
+
+    %{loads: num(row && row["loads"]), measured: num(row && row["measured"]), passed: num(row && row["passed"])}
+  end
+
+  @doc """
+  The countries with the most measured loads in the range, most first. A load's country is its visit's.
+  """
+  @spec vitals_countries(t(), map(), pos_integer()) :: [map()]
+  def vitals_countries(store, query, limit) do
+    {w_sql, w_params} = vitals_scope(store, query)
+
+    store
+    |> all(
+      """
+      SELECT s.country AS country, COUNT(*) AS loads FROM rl_vitals e JOIN rl_sessions s ON s.id = e.session
+             WHERE #{w_sql} AND s.country <> '' GROUP BY s.country ORDER BY loads DESC, s.country#{text_order(store)} LIMIT ?\
+      """,
+      w_params ++ [limit]
+    )
+    |> Enum.map(&%{country: str(&1["country"]), loads: num(&1["loads"])})
+  end
+
+  @doc "How many loads in each of the given countries measured each value of `metric`, for their percentiles."
+  @spec vitals_country_histogram(t(), map(), String.t(), [String.t()]) :: [map()]
+  def vitals_country_histogram(_store, _query, metric, []) do
+    check_metric(metric)
+    []
+  end
+
+  def vitals_country_histogram(store, query, metric, countries) do
+    check_metric(metric)
+    {w_sql, w_params} = vitals_scope(store, query)
+
+    store
+    |> all(
+      """
+      SELECT s.country AS country, e.#{metric} AS value, COUNT(*) AS n FROM rl_vitals e JOIN rl_sessions s ON s.id = e.session
+             WHERE #{w_sql} AND e.#{metric} IS NOT NULL AND s.country IN (#{Enum.map_join(countries, ", ", fn _ -> "?" end)})
+             GROUP BY s.country, e.#{metric}\
+      """,
+      w_params ++ countries
+    )
+    |> Enum.map(&%{country: str(&1["country"]), value: num(&1["value"]), n: num(&1["n"])})
+  end
+
+  @doc "The pages with the most measured loads in the range, most first."
+  @spec vitals_pages(t(), map(), pos_integer()) :: [map()]
+  def vitals_pages(store, query, limit) do
+    {w_sql, w_params} = vitals_scope(store, query)
+
+    store
+    |> all(
+      """
+      SELECT e.path AS path, COUNT(*) AS loads FROM rl_vitals e WHERE #{w_sql}
+             GROUP BY e.path ORDER BY loads DESC, e.path#{text_order(store)} LIMIT ?\
+      """,
+      w_params ++ [limit]
+    )
+    |> Enum.map(&%{path: str(&1["path"]), loads: num(&1["loads"])})
   end
 
   @doc """
@@ -3027,11 +3225,32 @@ defmodule Runlight.Store do
         [site, since]
       )
 
+    cities =
+      all(
+        store,
+        """
+        SELECT s.country AS country, s.region AS region, s.city AS city, COUNT(*) AS visitors FROM #{latest} JOIN rl_sessions s ON s.id = l.session
+               WHERE l.n = 1 AND s.country <> '' GROUP BY s.country, s.region, s.city
+               ORDER BY visitors DESC, s.country#{order}, s.region#{order}, s.city#{order} LIMIT 100\
+        """,
+        [site, since]
+      )
+
+    devices =
+      all(
+        store,
+        """
+        SELECT s.device AS value, COUNT(*) AS visitors FROM #{latest} JOIN rl_sessions s ON s.id = l.session
+               WHERE l.n = 1 AND s.device <> '' GROUP BY s.device ORDER BY visitors DESC, s.device#{order} LIMIT 10\
+        """,
+        [site, since]
+      )
+
     recent =
       all(
         store,
         """
-        SELECT e.ts, e.kind, e.path, e.name, s.country, s.city, s.source, s.device FROM rl_events e JOIN rl_sessions s ON s.id = e.session
+        SELECT e.ts, e.kind, e.path, e.name, s.country, s.city, s.source, s.device, s.browser FROM rl_events e JOIN rl_sessions s ON s.id = e.session
                WHERE e.site = ? AND e.ts >= ? AND e.kind IN ('pageview', 'event') ORDER BY e.ts DESC, e.id DESC LIMIT 20\
         """,
         [site, start]
@@ -3044,6 +3263,17 @@ defmodule Runlight.Store do
       pages: pairs.(pages),
       sources: pairs.(sources),
       countries: pairs.(countries),
+      devices: pairs.(devices),
+      cities:
+        Enum.map(
+          cities,
+          &JS.obj(
+            country: str(&1["country"]),
+            region: str(&1["region"], ""),
+            city: str(&1["city"], ""),
+            visitors: num(&1["visitors"])
+          )
+        ),
       minutes: minutes,
       recent:
         Enum.map(recent, fn r ->
@@ -3055,7 +3285,8 @@ defmodule Runlight.Store do
             country: str(r["country"], ""),
             city: str(r["city"], ""),
             source: str(r["source"], ""),
-            device: str(r["device"], "")
+            device: str(r["device"], ""),
+            browser: str(r["browser"], "")
           )
         end)
     )

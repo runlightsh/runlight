@@ -967,6 +967,10 @@ func (rt *Routes) siteWrites(c *call, raw string, u *whatwg.URL) (*Response, err
 	if _, isBool := signals.(bool); hasSignals && !isBool {
 		return Coded("privacySignals is true or false", "privacy_signals_bad", 400, nil), nil
 	}
+	vitals, hasVitals := body.Get("vitals")
+	if _, isBool := vitals.(bool); hasVitals && !isBool {
+		return Coded("vitals is true or false", "vitals_bad", 400, nil), nil
+	}
 	if !decoded {
 		return Coded("Unknown site", "unknown_site", 404, nil), nil
 	}
@@ -979,6 +983,9 @@ func (rt *Routes) siteWrites(c *call, raw string, u *whatwg.URL) (*Response, err
 	}
 	if hasSignals {
 		forward.Set("privacySignals", signals)
+	}
+	if hasVitals {
+		forward.Set("vitals", vitals)
 	}
 	if v, has := body.Get("timezone"); has {
 		if current, found := r.Site(id); !found || js.String(v) != current.Timezone {
@@ -1007,6 +1014,9 @@ func (rt *Routes) siteWrites(c *call, raw string, u *whatwg.URL) (*Response, err
 	if !isRemote && hasSignals {
 		patch.PrivacySignals = signals == true
 	}
+	if !isRemote && hasVitals {
+		patch.Vitals = vitals == true
+	}
 	if v, has := body.Get("name"); has {
 		patch.Name = js.String(v)
 	}
@@ -1025,6 +1035,10 @@ func (rt *Routes) siteWrites(c *call, raw string, u *whatwg.URL) (*Response, err
 	site, err := r.UpdateSite(ctx, id, patch)
 	if err != nil {
 		return siteError(err)
+	}
+	// A site that turned Core Web Vitals on or off gets the other tracker from now on.
+	if hasVitals {
+		rt.clearTrackers()
 	}
 	// A connected site answers as the list shows it, so the dashboard keeps its install and domains.
 	if isRemote {
@@ -1155,6 +1169,18 @@ func (rt *Routes) reads(c *call, path string, u *whatwg.URL) (*Response, error) 
 					view.Set("privacySignals", on)
 				}
 			}
+			// Whether the site measures Core Web Vitals. A share sees it too, so its dashboard shows the box or not.
+			if isRemote {
+				if info := r.RemoteInfo(ctx, site.ID); info != nil && info.Vitals != nil {
+					view.Set("vitals", *info.Vitals)
+				}
+			} else {
+				on, err := r.Vitals(ctx, site.ID)
+				if err != nil {
+					return nil, err
+				}
+				view.Set("vitals", on)
+			}
 			// Whether a connected install still takes this server's token, so the dashboard offers to connect
 			// it again only when it no longer does.
 			if isRemote && shared == nil {
@@ -1168,7 +1194,9 @@ func (rt *Routes) reads(c *call, path string, u *whatwg.URL) (*Response, error) 
 		if shared != nil {
 			return jsonAnswer(js.NewObject("sites", sites), 200), nil
 		}
-		return jsonAnswer(js.NewObject("sites", sites, "managed", (scoped == nil || scoped.Site == "") && r.ManagedSites), 200), nil
+		// How large the tracker is gzipped, plain and with Core Web Vitals, for the setting that says what turning them on costs.
+		tracker := js.NewObject("bytes", assets.Build.TrackerBytes, "vitalsBytes", assets.Build.TrackerVitalsBytes)
+		return jsonAnswer(js.NewObject("sites", sites, "managed", (scoped == nil || scoped.Site == "") && r.ManagedSites, "tracker", tracker), 200), nil
 	}
 
 	var site SiteRow
@@ -1207,6 +1235,8 @@ func (rt *Routes) reads(c *call, path string, u *whatwg.URL) (*Response, error) 
 			return Coded("Could not reach "+host, "unreachable", 502, params("host", host)), nil
 		}
 		live.Set("recent", []any{})
+		// Cities go too, which with few visitors can say as much as the feed would.
+		live.Delete("cities")
 		return jsonAnswer(live, 200), nil
 	}
 
@@ -1229,8 +1259,15 @@ func (rt *Routes) reads(c *call, path string, u *whatwg.URL) (*Response, error) 
 		if err != nil {
 			return nil, err
 		}
+		// Cities only when asked for, as the dashboard asks: a hub older than this passes a share link's request
+		// through and empties only the feed, so an answer it did not ask for must not carry them.
+		if u.SearchParams().Value("cities") != "1" {
+			realtime.Cities = nil
+		}
 		if shared != nil {
 			realtime.Recent = []RecentRow{}
+			// Cities go too, which with few visitors can say as much as the feed would.
+			realtime.Cities = nil
 		}
 		return jsonAnswer(realtime, 200), nil
 	}
@@ -1306,6 +1343,25 @@ func (rt *Routes) reads(c *call, path string, u *whatwg.URL) (*Response, error) 
 			rows = append(rows, row)
 		}
 		return jsonAnswer(js.NewObject("site", site.ID, "range", ranged, "compare", compareOut, "visitors", visitors, "goals", rows), 200), nil
+
+	case "/api/vitals":
+		var before *Query
+		if compared != nil {
+			before = &previousQuery
+		}
+		report, err := vitalsReport(ctx, r.Store, query, Buckets(rng, site.Timezone), before)
+		if err != nil {
+			return nil, err
+		}
+		measuring, err := r.Vitals(ctx, site.ID)
+		if err != nil {
+			return nil, err
+		}
+		out := js.NewObject("site", site.ID, "range", ranged, "compare", compareOut, "measuring", measuring)
+		for _, key := range report.Keys() {
+			out.Set(key, report.Value(key))
+		}
+		return jsonAnswer(out, 200), nil
 
 	case "/api/series":
 		var points, p []SeriesPoint
@@ -1732,6 +1788,9 @@ func (rt *Routes) handle(ctx context.Context, request *Request) (answer *Respons
 	}
 	if path == "/assets/world."+assets.Build.WorldHash+".json" && request.Method == "GET" {
 		return web.NewResponse(200, []byte(assets.WorldJSON), "content-type", "application/json; charset=utf-8", "cache-control", "public, max-age=31536000, immutable"), nil
+	}
+	if path == "/assets/places."+assets.Build.PlacesHash+".json" && request.Method == "GET" {
+		return web.NewResponse(200, []byte(assets.PlacesJSON), "content-type", "application/json; charset=utf-8", "cache-control", "public, max-age=31536000, immutable"), nil
 	}
 	if m := localePath.FindStringSubmatch(path); m != nil && m[2] == assets.Build.LocalesHash && m[1] != "en" && request.Method == "GET" {
 		if text, has := assets.Locales[m[1]]; has {

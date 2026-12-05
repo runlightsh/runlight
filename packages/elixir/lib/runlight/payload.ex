@@ -65,6 +65,44 @@ defmodule Runlight.Payload do
 
   defp props(_), do: nil
 
+  # No page takes a minute to paint; anything longer is a clock that jumped, and is dropped.
+  @max_vital_ms 60_000
+
+  @doc """
+  A time as it is kept: rounded up to 10 ms, or 100 ms past ten seconds. Up, so a value never grades better
+  than it was: Google's lines all fall on a step, and 2501 ms is kept as 2510, over the 2500 line, where
+  rounding to the nearest would keep it as 2500, good. The steps keep the values a report sorts through few.
+  """
+  @spec round_vital(number()) :: integer()
+  def round_vital(ms) do
+    step = if ms <= 10_000, do: 10, else: 100
+    ceil(ms / step) * step
+  end
+
+  @doc """
+  Layout shift in thousandths, rounded up for the same reason: to one thousandth up to 1, then to ten, up
+  to 10. Google's lines (0.1 and 0.25) fall on a step.
+  """
+  @spec round_shift(number()) :: integer()
+  def round_shift(score) do
+    # In whole ten-thousandths first, as the tracker sends it, so 0.07 is 700 and not 70.00000000000001 thousandths.
+    ten_thousandths = JS.round(min(10, score) * 10_000)
+    if ten_thousandths <= 10_000, do: ceil(ten_thousandths / 10), else: ceil(ten_thousandths / 100) * 10
+  end
+
+  @vital_keys [lcp: "l", inp: "i", cls: "c", fcp: "f", ttfb: "t"]
+
+  # A page's Core Web Vitals as they are stored: times in milliseconds and layout shift in thousandths, each
+  # rounded, or nil when the browser could not measure it. INP is nil on a page nobody interacted with.
+  defp vitals(%Object{} = v) do
+    time = fn x -> if is_number(x) and x >= 0 and x <= @max_vital_ms, do: round_vital(x) end
+    shift = fn x -> if is_number(x) and x >= 0, do: round_shift(x) end
+    out = Map.new(@vital_keys, fn {key, short} -> {key, if(key == :cls, do: shift, else: time).(v[short])} end)
+    if Enum.any?(Map.values(out), &(&1 != nil)), do: out
+  end
+
+  defp vitals(_), do: nil
+
   # The events the tracker sends on its own for a link that was followed, each with the link as `url`.
   @link_events ["Outbound link", "File download"]
 
@@ -85,14 +123,16 @@ defmodule Runlight.Payload do
   def parse(text) do
     with true <- JS.len16(text) <= @max_body,
          {:ok, %Object{} = body} <- JS.parse(text),
-         kind when kind in ["pageview", "event", "engagement"] <- body["k"],
+         kind when kind in ["pageview", "event", "engagement", "vitals"] <- body["k"],
          %Url{} = url <- Url.parse(str(body["u"], 2048)),
          true <- url.protocol in ["http:", "https:"],
          name = body["n"] |> stored(120) |> JS.trim(),
          false <- kind == "event" and name == "",
          pageview_id = str(body["i"], 32),
          true <- pageview_id == "" or Regex.match?(~r/\A[a-z0-9]+\z/i, pageview_id),
-         false <- kind == "engagement" and pageview_id == "" do
+         false <- kind in ["engagement", "vitals"] and pageview_id == "",
+         measured = if(kind == "vitals", do: vitals(body["v"])),
+         false <- kind == "vitals" and measured == nil do
       %{
         kind: kind,
         site: stored(body["s"], 64),
@@ -106,7 +146,8 @@ defmodule Runlight.Payload do
         props: if(kind == "event", do: link_props(name, props(body["p"]))),
         pageview_id: pageview_id,
         engaged_ms: if(kind == "engagement", do: int(body["e"], 0, @max_engaged_ms) || 0, else: 0),
-        scroll: int(body["d"], 0, 100)
+        scroll: int(body["d"], 0, 100),
+        vitals: measured
       }
     else
       _ -> nil

@@ -194,6 +194,89 @@
     on(w, "pageshow", (event) => event.persisted && fresh());
   }
 
+  // Core Web Vitals, built in only for a site that turned them on (see scripts/build.mjs). Measured as
+  // Google's web-vitals library measures them, and sent with the first pageview's id each time the page is
+  // hidden and something changed, so a later click or shift counts too; the server keeps the latest.
+  if (VITALS) {
+    // Web vitals describe the page as the browser loaded it, so they belong to its first pageview. In a single
+    // page app, measuring ends at the first move to another page, which is reported then, so nothing from a
+    // later page, which the site may have excluded, is added to the first's.
+    let first = null;
+    let done = false;
+    let sent = "";
+    const counted = pageview;
+    pageview = (to) => {
+      const before = pageviewId;
+      counted(to);
+      if (!first && pageviewId) first = { u: pageUrl, i: pageviewId, x: skip };
+      else if (first && pageviewId !== before) {
+        report();
+        done = true;
+      }
+    };
+    const vitals = {};
+    const longest = {};
+    let shift = 0;
+    let windowShift = 0;
+    let windowStart = 0;
+    let lastShift = 0;
+    const nav = performance.getEntriesByType("navigation")[0];
+    // Times are from when the page was shown, read when needed: a page loaded ahead of time learns its
+    // activationStart only once it is shown.
+    const since = (t) => Math.max(0, Math.round(t - ((nav && nav.activationStart) || 0)));
+    // Paints after the page was first hidden, as in a tab opened in the background, say nothing about its
+    // speed. A page loaded ahead of time is hidden until shown, which is not the same.
+    let hiddenAt = d.hidden && !d.prerendering ? 0 : 1 / 0;
+    on(d, "visibilitychange", () => d.hidden && (hiddenAt = Math.min(hiddenAt, performance.now())), true);
+    const observe = (type, fn, options) => {
+      try {
+        new PerformanceObserver((list) => list.getEntries().forEach((e) => done || fn(e))).observe(Object.assign({ type: type, buffered: true }, options));
+      } catch (e) {}
+    };
+    // A browser that measures layout shift reports none for a page that never shifted, as Google does.
+    if ((w.PerformanceObserver && PerformanceObserver.supportedEntryTypes || []).indexOf("layout-shift") >= 0) vitals.c = 0;
+    observe("paint", (e) => e.name == "first-contentful-paint" && e.startTime < hiddenAt && (vitals.f = since(e.startTime)));
+    // The browser stops reporting larger paints once someone interacts, so the last one is the answer.
+    observe("largest-contentful-paint", (e) => e.startTime < hiddenAt && (vitals.l = since(e.startTime)));
+    // Layout shifts in windows of up to five seconds from their first shift, with gaps under one; the worst
+    // window counts.
+    observe("layout-shift", (e) => {
+      if (e.hadRecentInput) return;
+      const t = e.startTime;
+      windowShift = windowShift && t - lastShift < 1e3 && t - windowStart < 5e3 ? windowShift + e.value : ((windowStart = t), e.value);
+      lastShift = t;
+      shift = Math.max(shift, windowShift);
+      vitals.c = Math.round(shift * 1e4) / 1e4;
+    });
+    // Each interaction's slowest event. Interaction to Next Paint is the slowest of them, or on a busy page
+    // one slower than all but one in fifty of every interaction, so a single hiccup does not count. The
+    // browser counts the interactions, the fast ones this does not see included.
+    const interaction = (e) => e.interactionId && (longest[e.interactionId] = Math.max(longest[e.interactionId] || 0, e.duration));
+    observe("event", interaction, { durationThreshold: 16 });
+    observe("first-input", interaction);
+    const report = () => {
+      // Never for a page the site excluded, as its pageview was not sent either.
+      if (done || !first || first.x) return;
+      if (nav) vitals.t = since(nav.responseStart);
+      const all = Object.values(longest).sort((a, b) => b - a);
+      if (all.length) vitals.i = Math.round(all[Math.min(all.length - 1, ((performance.interactionCount || all.length) / 50) | 0)]);
+      const body = JSON.stringify(vitals);
+      if (body == sent || body == "{}") return;
+      sent = body;
+      // send() holds back while the current page is excluded; these are the first page's, so it is let through,
+      // and set back however the send ends.
+      const keep = skip;
+      skip = false;
+      try {
+        send("vitals", { u: first.u, i: first.i, v: vitals });
+      } finally {
+        skip = keep;
+      }
+    };
+    on(d, "visibilitychange", () => d.hidden && report());
+    on(w, "pagehide", report);
+  }
+
   on(d, "visibilitychange", () => {
     d.hidden ? flush() : resume();
   });

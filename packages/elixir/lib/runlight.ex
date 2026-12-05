@@ -831,6 +831,7 @@ defmodule Runlight do
           last_seen: if(cached, do: cached.last_seen),
           retention_months: :undefined,
           privacy_signals: :undefined,
+          vitals: :undefined,
           connection: "unreachable"
         }
 
@@ -852,6 +853,11 @@ defmodule Runlight do
                   retention_months: JS.nullish(JS.prop(there, "retentionMonths"), nil),
                   privacy_signals:
                     case JS.prop(there, "privacySignals") do
+                      :undefined -> :undefined
+                      on -> on == true
+                    end,
+                  vitals:
+                    case JS.prop(there, "vitals") do
                       :undefined -> :undefined
                       on -> on == true
                     end,
@@ -1067,10 +1073,18 @@ defmodule Runlight do
 
     Store.delete_site(rl.store, id)
 
-    for key <- ["retention:#{id}", "signals:#{id}", "observe-key:#{id}", "rollup-zone:#{id}", "orphans-swept:#{id}"],
+    for key <- [
+          "retention:#{id}",
+          "signals:#{id}",
+          "vitals:#{id}",
+          "observe-key:#{id}",
+          "rollup-zone:#{id}",
+          "orphans-swept:#{id}"
+        ],
         do: Store.set_setting(rl.store, key, nil)
 
     State.delete(rl.table, {:signals, id})
+    State.delete(rl.table, {:vitals, id})
 
     # A site made again with the same id starts its Umami import from the beginning.
     for %{key: key} <- Store.settings_starting_with(rl.store, "import:umami-visits:#{id}:"),
@@ -1140,6 +1154,8 @@ defmodule Runlight do
     if retention != :undefined, do: check_retention(rl, id, retention)
     signals = if Object.has_key?(patch, "privacySignals"), do: patch["privacySignals"], else: :undefined
     if signals != :undefined, do: check_privacy_signals(rl, id, signals)
+    vitals = if Object.has_key?(patch, "vitals"), do: patch["vitals"], else: :undefined
+    if vitals != :undefined, do: check_vitals(rl, id, vitals)
     if zone != nil and zone != (site(rl, id) || %{})["timezone"], do: zone_changed(rl, id, zone)
 
     if rl.managed_sites do
@@ -1158,7 +1174,47 @@ defmodule Runlight do
 
     if retention != :undefined, do: set_retention(rl, id, retention)
     if signals != :undefined, do: set_privacy_signals(rl, id, signals)
+    if vitals != :undefined, do: set_vitals(rl, id, vitals)
     site(rl, id)
+  end
+
+  @doc """
+  Whether a site measures Core Web Vitals. Off unless it is turned on: its
+  tracker then has the code that measures them built in, which makes it a
+  little larger (see `trackerVitalsBytes` in the built assets).
+  """
+  @spec vitals(t(), String.t()) :: boolean()
+  def vitals(rl, site), do: Store.setting(rl.store, "vitals:#{site}") == "1"
+
+  @doc "Turns a site's measuring of Core Web Vitals on or off."
+  @spec set_vitals(t(), String.t(), boolean()) :: :ok
+  def set_vitals(rl, site, on) do
+    check_vitals(rl, site, on)
+    Store.set_setting(rl.store, "vitals:#{site}", if(on, do: "1"))
+    State.delete(rl.table, {:vitals, site})
+  end
+
+  defp check_vitals(rl, site, on) do
+    if site(rl, site) == nil or remote(rl, site) != nil,
+      do: raise(SettingsError, message: "Unknown site", code: "unknown_site")
+
+    unless is_boolean(on),
+      do: raise(SettingsError, message: "vitals is true or false", code: "vitals_bad")
+  end
+
+  # The setting as vitals hits read it, kept for half a minute so each costs no query.
+  defp measures_vitals?(rl, site) do
+    now = now(rl)
+
+    case State.get(rl.table, {:vitals, site}) do
+      %{at: at, on: on} when now - at < 30_000 ->
+        on
+
+      _ ->
+        on = vitals(rl, site)
+        State.put(rl.table, {:vitals, site}, %{at: now, on: on})
+        on
+    end
   end
 
   @doc """
@@ -1743,6 +1799,9 @@ defmodule Runlight do
       payload.kind == "engagement" ->
         engagement(rl, site, payload, now, done)
 
+      payload.kind == "vitals" ->
+        record_vitals(rl, site, payload, now)
+
       true ->
         page = Sources.parse_page(payload.url)
 
@@ -2049,6 +2108,32 @@ defmodule Runlight do
         {"referrer-policy", "no-referrer-when-downgrade"}
       ])
     end
+  end
+
+  # Records a page's Core Web Vitals, on a site that measures them, against the pageview they were measured on.
+  # One that names no pageview Runlight recorded, or one from a visit too old for reports to look at, is let go.
+  defp record_vitals(rl, site, payload, now) do
+    tail = Runlight.Store.Sql.event_tail_ms()
+
+    pageview =
+      if payload.vitals && measures_vitals?(rl, site["id"]),
+        do: Store.pageview(rl.store, site["id"], payload.pageview_id)
+
+    if pageview && now - pageview.started_at < tail do
+      # At the page load's own time, however late the report came, so a page load counts on the day it happened.
+      Store.insert_vitals(
+        rl.store,
+        Map.merge(payload.vitals, %{
+          site: site["id"],
+          ts: pageview.ts,
+          session: pageview.session,
+          pageview: payload.pageview_id,
+          path: pageview.path
+        })
+      )
+    end
+
+    :ok
   end
 
   defp engagement(rl, site, payload, now, done) do

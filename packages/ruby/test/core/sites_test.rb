@@ -162,8 +162,8 @@ class CoreSitesTest < CoreTestCase
                  t.rl.remote(site["id"]))
     assert_equal "Bearer rl_1", fetcher.requests[0]["headers"]["authorization"]
 
-    answers = [Response.json({ "sites" => [{ "id" => "default", "lastSeen" => 123, "retentionMonths" => 12, "privacySignals" => true }] })]
-    assert_equal({ "lastSeen" => 123, "retentionMonths" => 12, "privacySignals" => true, "connection" => "ok" }, t.rl.remote_info(site["id"]))
+    answers = [Response.json({ "sites" => [{ "id" => "default", "lastSeen" => 123, "retentionMonths" => 12, "privacySignals" => true, "vitals" => true }] })]
+    assert_equal({ "lastSeen" => 123, "retentionMonths" => 12, "privacySignals" => true, "vitals" => true, "connection" => "ok" }, t.rl.remote_info(site["id"]))
     asked = fetcher.requests.length
     assert_equal 123, t.rl.remote_last_seen(site["id"]), "from what it said a moment ago"
     assert_equal asked, fetcher.requests.length

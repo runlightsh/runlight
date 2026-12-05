@@ -91,7 +91,7 @@ defmodule Runlight.Routes do
   @embed_header "x-runlight-embed"
   # What a share, or the dashboard inside a CMS, can read: one site's reports, nothing that changes anything.
   @shared_paths MapSet.new(
-                  ~w(/api/sites /api/icon /api/realtime /api/stats /api/series /api/rhythm /api/breakdown /api/goals /api/event-props /api/export /api/funnels /api/journeys)
+                  ~w(/api/sites /api/icon /api/realtime /api/stats /api/series /api/rhythm /api/breakdown /api/goals /api/event-props /api/export /api/funnels /api/journeys /api/vitals)
                 )
   @rules_placeholder ~s("__RUNLIGHT_RULES__")
   @pick_target_placeholder ~s("__RUNLIGHT_PICK_TARGET__")
@@ -448,7 +448,7 @@ defmodule Runlight.Routes do
     <link rel="stylesheet" href="#{b}/assets/app.#{Assets.dashboard_hash()}.css">
     </head>
     <body>
-    <div id="app" data-base="#{b}"#{attrs} data-world="#{b}/assets/world.#{Assets.world_hash()}.json" data-locales="#{escape_attr(locale_urls(base))}"></div>
+    <div id="app" data-base="#{b}"#{attrs} data-world="#{b}/assets/world.#{Assets.world_hash()}.json" data-places="#{b}/assets/places.#{Assets.places_hash()}.json" data-locales="#{escape_attr(locale_urls(base))}"></div>
     <script type="module" src="#{b}/assets/app.#{Assets.dashboard_hash()}.js"></script>
     </body>
     </html>
@@ -1440,12 +1440,17 @@ defmodule Runlight.Routes do
       end
 
     rules = JS.stringify(Goals.click_rules(sites, Store.goals(rl.store)))
+    # With Core Web Vitals on, the build that measures them. A script for every site of an app's own install
+    # has them when any of its sites does, and the others' vitals are let go when they come in.
+    vitals = Enum.any?(sites, &Runlight.vitals(rl, &1["id"]))
+    tracker = if vitals, do: Assets.tracker_vitals(), else: Assets.tracker()
+    hash = if vitals, do: Assets.tracker_vitals_hash(), else: Assets.tracker_hash()
     # Replaced as text: "$'" or "$&" in a selector must not be read as a replacement pattern.
-    body = String.replace(Assets.tracker(), @rules_placeholder, rules, global: false)
+    body = String.replace(tracker, @rules_placeholder, rules, global: false)
 
     script = %{
       body: body,
-      etag: ~s("#{Assets.tracker_hash()}-#{binary_part(Hash.sha256(rules), 0, 8)}"),
+      etag: ~s("#{hash}-#{binary_part(Hash.sha256(rules), 0, 8)}"),
       at: Runlight.now(rl)
     }
 
@@ -3258,6 +3263,7 @@ defmodule Runlight.Routes do
       timezone = JS.prop(body, "timezone")
       retention = JS.prop(body, "retentionMonths")
       signals = JS.prop(body, "privacySignals")
+      vitals = JS.prop(body, "vitals")
       choices = Enum.join(Runlight.retention_months(), ", ")
       id = JS.decode_uri_component(binary_part(path, 11, byte_size(path) - 11))
 
@@ -3277,6 +3283,9 @@ defmodule Runlight.Routes do
         signals != :undefined and not is_boolean(signals) ->
           coded("privacySignals is true or false", "privacy_signals_bad", 400)
 
+        vitals != :undefined and not is_boolean(vitals) ->
+          coded("vitals is true or false", "vitals_bad", 400)
+
         id == nil ->
           coded("Unknown site", "unknown_site", 404)
 
@@ -3289,6 +3298,7 @@ defmodule Runlight.Routes do
             forward = Object.new()
             forward = if retention != :undefined, do: Object.put(forward, "retentionMonths", retention), else: forward
             forward = if signals != :undefined, do: Object.put(forward, "privacySignals", signals), else: forward
+            forward = if vitals != :undefined, do: Object.put(forward, "vitals", vitals), else: forward
 
             forward =
               if timezone != :undefined and JS.string(timezone) != current_zone,
@@ -3346,6 +3356,11 @@ defmodule Runlight.Routes do
                   do: Object.put(patch, "privacySignals", signals == true),
                   else: patch
 
+              patch =
+                if remote == nil and vitals != :undefined,
+                  do: Object.put(patch, "vitals", vitals == true),
+                  else: patch
+
               patch = if name != :undefined, do: Object.put(patch, "name", JS.string(name)), else: patch
               patch = if timezone != :undefined, do: Object.put(patch, "timezone", JS.string(timezone)), else: patch
 
@@ -3355,6 +3370,8 @@ defmodule Runlight.Routes do
                   else: patch
 
               site = Runlight.update_site(rl, id, patch)
+              # A site that turned Core Web Vitals on or off gets the other tracker from now on.
+              if vitals != :undefined, do: clear_trackers(routes)
 
               # A connected site answers as the list shows it, so the dashboard keeps its install and domains.
               site =
@@ -3469,7 +3486,13 @@ defmodule Runlight.Routes do
 
       info = fn id ->
         Map.get(infos, id) ||
-          %{last_seen: nil, retention_months: :undefined, privacy_signals: :undefined, connection: "unreachable"}
+          %{
+            last_seen: nil,
+            retention_months: :undefined,
+            privacy_signals: :undefined,
+            vitals: :undefined,
+            connection: "unreachable"
+          }
       end
 
       sites =
@@ -3527,6 +3550,14 @@ defmodule Runlight.Routes do
               )
             end
 
+          # Whether the site measures Core Web Vitals. A share sees it too, so its dashboard shows the box or not.
+          out =
+            Object.put(
+              out,
+              "vitals",
+              if(remote, do: info.(site["id"]).vitals, else: Runlight.vitals(rl, site["id"]))
+            )
+
           if remote && shared == nil,
             do: Object.put(out, "connection", info.(site["id"]).connection),
             else: out
@@ -3536,7 +3567,14 @@ defmodule Runlight.Routes do
       json(
         if(shared,
           do: JS.obj(sites: sites),
-          else: JS.obj(sites: sites, managed: scope_site(routes, request) == nil and rl.managed_sites)
+          else:
+            JS.obj(
+              sites: sites,
+              managed: scope_site(routes, request) == nil and rl.managed_sites,
+              # How large the tracker is gzipped, plain and with Core Web Vitals, for the setting that says what
+              # turning them on costs.
+              tracker: JS.obj(bytes: Assets.tracker_bytes(), vitalsBytes: Assets.tracker_vitals_bytes())
+            )
         )
       )
     else
@@ -3583,8 +3621,9 @@ defmodule Runlight.Routes do
 
   # A share link or an embedded dashboard sees how many are here now and what they read, but not the feed of each
   # visit, with its time and city, since anyone with the link could watch one person's way through the site.
+  # Cities go too, which with few visitors can say as much as the feed would.
   defp unfeed(live, nil), do: live
-  defp unfeed(live, _shared), do: Object.put(live, "recent", [])
+  defp unfeed(live, _shared), do: live |> Object.put("recent", []) |> Object.delete("cities")
 
   defp site_reads(routes, path, url, site, shared) do
     rl = routes.rl
@@ -3608,7 +3647,11 @@ defmodule Runlight.Routes do
         end
 
       path == "/api/realtime" ->
-        json(unfeed(Store.realtime(rl.store, site["id"], Runlight.now(rl)), shared))
+        live = Store.realtime(rl.store, site["id"], Runlight.now(rl))
+        # Cities only when asked for, as the dashboard asks: a hub older than this passes a share link's request
+        # through and empties only the feed, so an answer it did not ask for must not carry them.
+        live = if param(url, "cities") != "1", do: Object.delete(live, "cities"), else: live
+        json(unfeed(live, shared))
 
       true ->
         # Statistics that fit the data, for an app that never runs the scheduled check (at most hourly).
@@ -3724,6 +3767,17 @@ defmodule Runlight.Routes do
             )
           )
         end
+
+      path == "/api/vitals" ->
+        report =
+          Runlight.Vitals.report(store, query, Time.buckets(range, site["timezone"]), if(compared, do: before.()))
+
+        json(
+          JS.obj(
+            [site: site["id"], range: range_out, compare: compare_out, measuring: Runlight.vitals(rl, site["id"])] ++
+              report
+          )
+        )
 
       path == "/api/series" ->
         [points, earlier] =
@@ -4121,6 +4175,12 @@ defmodule Runlight.Routes do
 
       path == "/assets/world.#{Assets.world_hash()}.json" and method == "GET" ->
         Response.new(Assets.world_json(), 200, [
+          {"content-type", "application/json; charset=utf-8"},
+          {"cache-control", "public, max-age=31536000, immutable"}
+        ])
+
+      path == "/assets/places.#{Assets.places_hash()}.json" and method == "GET" ->
+        Response.new(Assets.places_json(), 200, [
           {"content-type", "application/json; charset=utf-8"},
           {"cache-control", "public, max-age=31536000, immutable"}
         ])

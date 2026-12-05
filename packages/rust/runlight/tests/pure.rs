@@ -181,6 +181,78 @@ fn queries_and_filters_match_the_sdk() {
 }
 
 #[test]
+fn a_vital_is_kept_rounded_up_so_it_never_grades_better_than_it_was() {
+    // Google's lines all fall on a step, so a value just over one stays over it.
+    for (given, kept) in [
+        (0.0, 0),
+        (2500.0, 2500),
+        (2501.0, 2510),
+        (2509.9, 2510),
+        (4001.0, 4010),
+        (201.0, 210),
+        (10_000.0, 10_000),
+        (10_001.0, 10_100),
+    ] {
+        assert_eq!(payload::round_vital(given), kept, "{given} ms");
+    }
+    // Layout shift in thousandths, worked out in whole ten-thousandths so 0.07 is 70 and not 71.
+    for (given, kept) in
+        [(0.0, 0), (0.07, 70), (0.1, 100), (0.1001, 101), (0.25, 250), (0.2501, 251), (1.0001, 1010), (12.0, 10_000)]
+    {
+        assert_eq!(payload::round_shift(given), kept, "CLS {given}");
+    }
+}
+
+#[test]
+fn a_vitals_hit_needs_its_pageviews_id_and_at_least_one_sane_number() {
+    let parse = |v: &str, i: &str| {
+        payload::parse_payload(&format!(r#"{{"k":"vitals","u":"https://example.com/","i":"{i}","v":{v}}}"#))
+    };
+    assert_eq!(
+        parse(r#"{"l":2501,"c":0.07,"t":300}"#, "pv1").and_then(|p| p.vitals),
+        Some(payload::Vitals { lcp: Some(2510), inp: None, cls: Some(70), fcp: None, ttfb: Some(300) })
+    );
+    assert_eq!(parse(r#"{"l":1000}"#, ""), None, "no pageview");
+    assert_eq!(parse("{}", "pv1"), None, "nothing measured");
+    assert_eq!(
+        parse(r#"{"l":"1000","c":-1,"f":null,"t":70000}"#, "pv1"),
+        None,
+        "nothing sane: text, negative, infinite, past a minute"
+    );
+    assert_eq!(parse("[1000]", "pv1"), None, "not an object");
+    // Vitals sent with another kind of hit are not read.
+    let pageview = payload::parse_payload(r#"{"k":"pageview","u":"https://example.com/","i":"pv1","v":{"l":1000}}"#);
+    assert_eq!(pageview.map(|p| p.vitals), Some(None));
+}
+
+#[test]
+fn vital_percentiles_are_the_nearest_rank_as_googles_are_and_bars_break_on_googles_lines() {
+    use runlight::vitals::{VITAL_BANDS, binned, percentile};
+    let loads: Vec<(f64, f64)> = [1000.0, 2000.0, 3000.0, 4000.0].iter().map(|v| (*v, 1.0)).collect();
+    assert_eq!(percentile(&loads, 0.5), Some(2000.0));
+    assert_eq!(percentile(&loads, 0.75), Some(3000.0));
+    assert_eq!(percentile(&loads, 0.9), Some(4000.0));
+    assert_eq!(percentile(&[], 0.75), None);
+    assert_eq!(percentile(&[(500.0, 3.0), (100.0, 1.0)], 0.25), Some(100.0), "sorted before it is read");
+    for (metric, good, poor) in VITAL_BANDS {
+        let (good, poor) = (good as f64, poor as f64);
+        let bins = binned(&[(good, 1.0), (poor, 1.0)], metric);
+        // A load on a line is in the bar that ends on it, so no bar holds loads of two grades.
+        assert!(bins.iter().any(|b| b.0 == good && b.1 == 1.0), "{metric}: a bar ends on the good line");
+        assert!(bins.iter().any(|b| b.0 == poor && b.1 == 1.0), "{metric}: a bar ends on the poor line");
+        assert_eq!(bins.last().unwrap().0, poor * 1.5, "{metric}: bars run to half again past the poor line");
+    }
+    assert_eq!(binned(&[(999_999.0, 2.0)], "lcp").last().unwrap().1, 2.0, "the last bar holds everything past the end");
+}
+
+#[test]
+fn the_tracker_is_built_twice_and_only_the_build_with_vitals_measures_them() {
+    use runlight::assets::{TRACKER, TRACKER_VITALS};
+    assert!(!TRACKER.contains("layout-shift"));
+    assert!(TRACKER_VITALS.contains("layout-shift") && TRACKER_VITALS.contains("largest-contentful-paint"));
+}
+
+#[test]
 fn payloads_match_the_sdk() {
     let f = fixture("payload");
     assert_eq!(f.at("maxBody").as_f64(), Some(payload::MAX_BODY as f64));
@@ -191,6 +263,7 @@ fn payloads_match_the_sdk() {
                 "kind" => p.kind, "site" => p.site, "url" => p.url.href(), "referrer" => p.referrer, "title" => p.title,
                 "screenWidth" => p.screen_width, "screenHeight" => p.screen_height, "language" => p.language, "name" => p.name,
                 "props" => p.props.map(|o| o.to_json()), "pageviewId" => p.pageview_id, "engagedMs" => p.engaged_ms, "scroll" => p.scroll,
+                "vitals" => p.vitals.map_or(Value::Null, |v| obj! { "lcp" => v.lcp, "inp" => v.inp, "cls" => v.cls, "fcp" => v.fcp, "ttfb" => v.ttfb }),
             }
         });
         if got != *case.at("payload") {

@@ -43,7 +43,7 @@ public sealed class Routes
     public const string EmbedHeader = "x-runlight-embed";
 
     /// <summary>What a share, or the dashboard inside a CMS, can read: one site's reports, nothing that changes anything.</summary>
-    public static readonly IReadOnlyList<string> SharedPaths = ["/api/sites", "/api/icon", "/api/realtime", "/api/stats", "/api/series", "/api/rhythm", "/api/breakdown", "/api/goals", "/api/event-props", "/api/export", "/api/funnels", "/api/journeys"];
+    public static readonly IReadOnlyList<string> SharedPaths = ["/api/sites", "/api/icon", "/api/realtime", "/api/stats", "/api/series", "/api/rhythm", "/api/breakdown", "/api/goals", "/api/event-props", "/api/export", "/api/funnels", "/api/journeys", "/api/vitals"];
 
     /// <summary>Where the tracker's click rules go; the script ships with this string in their place.</summary>
     private const string RulesPlaceholder = "\"__RUNLIGHT_RULES__\"";
@@ -726,7 +726,7 @@ public sealed class Routes
         return "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"robots\" content=\"noindex\">\n<title>Runlight</title>\n"
             + "<link rel=\"icon\" href=\"" + Brand.RunlightIcon + "\">\n"
             + "<link rel=\"stylesheet\" href=\"" + b + "/assets/app." + hash + ".css\">\n</head>\n<body>\n"
-            + "<div id=\"app\" data-base=\"" + b + "\"" + attributes + " data-world=\"" + b + "/assets/world." + BuildHash("worldHash") + ".json\" data-locales=\"" + EscapeAttr(LocaleUrls(@base)) + "\"></div>\n"
+            + "<div id=\"app\" data-base=\"" + b + "\"" + attributes + " data-world=\"" + b + "/assets/world." + BuildHash("worldHash") + ".json\" data-places=\"" + b + "/assets/places." + BuildHash("placesHash") + ".json\" data-locales=\"" + EscapeAttr(LocaleUrls(@base)) + "\"></div>\n"
             + "<script type=\"module\" src=\"" + b + "/assets/app." + hash + ".js\"></script>\n</body>\n</html>\n";
     }
 
@@ -1569,8 +1569,15 @@ public sealed class Routes
         await _rl.InitAsync(cancellationToken).ConfigureAwait(false);
         var sites = siteId != null ? Sites().Where(s => s.Str("id") == siteId).ToList() : (_rl.ManagedSites ? [] : Sites());
         string rules = global::Runlight.Json.Stringify(Goals.ClickRules(sites, await Store.GoalsAsync(null, cancellationToken).ConfigureAwait(false)));
-        string body = ReplaceOnce(Assets.Text("tracker.js"), RulesPlaceholder, rules);
-        var script = new TrackerScript(body, "\"" + BuildHash("trackerHash") + "-" + Hash.Sha256(rules)[..8] + "\"", _rl.Now());
+        // With Core Web Vitals on, the build that measures them. A script for every site of an app's own install
+        // has them when any of its sites does, and the others' vitals are let go when they come in.
+        bool vitals = false;
+        foreach (var site in sites)
+        {
+            vitals |= await _rl.VitalsAsync(site.Str("id")!, cancellationToken).ConfigureAwait(false);
+        }
+        string body = ReplaceOnce(Assets.Text(vitals ? "tracker-vitals.js" : "tracker.js"), RulesPlaceholder, rules);
+        var script = new TrackerScript(body, "\"" + BuildHash(vitals ? "trackerVitalsHash" : "trackerHash") + "-" + Hash.Sha256(rules)[..8] + "\"", _rl.Now());
         // One entry per site at most; a query naming no real site gets the empty script without filling the map.
         if (siteId == null || sites.Count > 0)
         {
@@ -3243,6 +3250,11 @@ public sealed class Routes
         {
             return Coded("privacySignals is true or false", "privacy_signals_bad", 400);
         }
+        object? vitals = body.Prop("vitals");
+        if (vitals is not Undefined and not bool)
+        {
+            return Coded("vitals is true or false", "vitals_bad", 400);
+        }
         string? id = DecodePart(rawId);
         if (id == null)
         {
@@ -3261,6 +3273,10 @@ public sealed class Routes
             if (signals is not Undefined)
             {
                 forward["privacySignals"] = signals;
+            }
+            if (vitals is not Undefined)
+            {
+                forward["vitals"] = vitals;
             }
             if (Defined(body, "timezone") && Js.String(body.Get("timezone")) != rl.Site(id)?.Str("timezone"))
             {
@@ -3294,6 +3310,10 @@ public sealed class Routes
             {
                 patch["privacySignals"] = signals is true;
             }
+            if (remote == null && vitals is not Undefined)
+            {
+                patch["vitals"] = vitals is true;
+            }
             if (Defined(body, "name"))
             {
                 patch["name"] = Js.String(body.Get("name"));
@@ -3307,6 +3327,14 @@ public sealed class Routes
                 patch["hostnames"] = body.Get("hostnames");
             }
             var site = await rl.UpdateSiteAsync(id, patch, cancellationToken).ConfigureAwait(false);
+            // A site that turned Core Web Vitals on or off gets the other tracker from now on.
+            if (vitals is not Undefined)
+            {
+                lock (_trackers)
+                {
+                    _trackers.Clear();
+                }
+            }
             // A connected site answers as the list shows it, so the dashboard keeps its install and domains.
             if (remote != null)
             {
@@ -3408,6 +3436,8 @@ public sealed class Routes
                     // Whether hits asking not to be tracked are dropped; left out like retention when a connected install does not say.
                     row["privacySignals"] = remote != null ? Field(await rl.RemoteInfoAsync(id, cancellationToken).ConfigureAwait(false), "privacySignals") : await rl.PrivacySignalsAsync(id, cancellationToken).ConfigureAwait(false);
                 }
+                // Whether the site measures Core Web Vitals. A share sees it too, so its dashboard shows the box or not.
+                row["vitals"] = remote != null ? Field(await rl.RemoteInfoAsync(id, cancellationToken).ConfigureAwait(false), "vitals") : await rl.VitalsAsync(id, cancellationToken).ConfigureAwait(false);
                 // Whether a connected install still takes this server's token, so the dashboard offers to connect it
                 // again only when it no longer does.
                 if (remote != null && shared == null)
@@ -3417,7 +3447,9 @@ public sealed class Routes
                 sites.Add(row);
             }
             // A share never learns how the install is run.
-            return JsonResponse(shared != null ? new JsObject { ["sites"] = sites } : new JsObject { ["sites"] = sites, ["managed"] = scoped?.Str("site") == null && rl.ManagedSites });
+            // How large the tracker is gzipped, plain and with Core Web Vitals, for the setting that says what turning them on costs.
+            var tracker = new JsObject { ["bytes"] = Assets.Build.Get("trackerBytes"), ["vitalsBytes"] = Assets.Build.Get("trackerVitalsBytes") };
+            return JsonResponse(shared != null ? new JsObject { ["sites"] = sites } : new JsObject { ["sites"] = sites, ["managed"] = scoped?.Str("site") == null && rl.ManagedSites, ["tracker"] = tracker });
         }
 
         JsObject? found;
@@ -3448,7 +3480,8 @@ public sealed class Routes
         var connected = rl.Remote(siteId);
         // A share link or an embedded dashboard sees how many are here now and what they read, but not the feed of
         // each visit, with its time and city, since anyone with the link could watch one person's way through the site.
-        JsObject Unfeed(JsObject live) => shared != null ? live.With(new JsObject { ["recent"] = new List<object?>() }) : live;
+        // Cities go too, which with few visitors can say as much as the feed would.
+        JsObject Unfeed(JsObject live) => shared != null ? live.With(new JsObject { ["recent"] = new List<object?>(), ["cities"] = Undefined.Value }) : live;
         if (connected != null)
         {
             var answer = await PassThroughAsync(connected, path, url, request, cancellationToken, path == "/api/realtime" && shared != null ? 4 * 1024 * 1024 : null).ConfigureAwait(false);
@@ -3483,7 +3516,14 @@ public sealed class Routes
 
         if (path == "/api/realtime")
         {
-            return JsonResponse(Unfeed(await store.RealtimeAsync(siteId, rl.Now(), cancellationToken).ConfigureAwait(false)));
+            var live = await store.RealtimeAsync(siteId, rl.Now(), cancellationToken).ConfigureAwait(false);
+            // Cities only when asked for, as the dashboard asks: a hub older than this passes a share link's request
+            // through and empties only the feed, so an answer it did not ask for must not carry them.
+            if (parameters.Get("cities") != "1")
+            {
+                live.Remove("cities");
+            }
+            return JsonResponse(Unfeed(live));
         }
 
         // Statistics that fit the data, for an app that never runs the scheduled check (at most hourly).
@@ -3565,6 +3605,12 @@ public sealed class Routes
             // Comparison points line up with the main ones by position.
             object? previous = earlierTask != null ? ToList((await earlierTask.ConfigureAwait(false)).Take(points.Count)) : Undefined.Value;
             return JsonResponse(new JsObject { ["site"] = siteId, ["range"] = rangeOut, ["compare"] = compareOut, ["points"] = ToList(points), ["previous"] = previous });
+        }
+
+        if (path == "/api/vitals")
+        {
+            var report = await Vitals.ReportAsync(store, query, Time.Buckets(range, timezone), before, cancellationToken).ConfigureAwait(false);
+            return JsonResponse(new JsObject { ["site"] = siteId, ["range"] = rangeOut, ["compare"] = compareOut, ["measuring"] = await rl.VitalsAsync(siteId, cancellationToken).ConfigureAwait(false) }.With(report));
         }
 
         if (path == "/api/rhythm")
@@ -3884,6 +3930,10 @@ public sealed class Routes
         if (path == "/assets/world." + BuildHash("worldHash") + ".json" && method == "GET")
         {
             return new Response(Assets.Bytes("world.json"), 200, new Headers { ["content-type"] = "application/json; charset=utf-8", ["cache-control"] = "public, max-age=31536000, immutable" });
+        }
+        if (path == "/assets/places." + BuildHash("placesHash") + ".json" && method == "GET")
+        {
+            return new Response(Assets.Bytes("places.json"), 200, new Headers { ["content-type"] = "application/json; charset=utf-8", ["cache-control"] = "public, max-age=31536000, immutable" });
         }
 
         var locale = LocalePath.Match(path);

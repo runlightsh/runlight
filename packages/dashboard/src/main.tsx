@@ -1,6 +1,6 @@
 import { Loading } from "./loading.js";
 import { Avatar } from "./site-avatar.js";
-import { render } from "preact";
+import { Fragment, render } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ApiError, accounts, api, base, cms, download, embedLive, embedOrigin, forgetReports, install, onEmbedExpired, share, shared, viewParams, type Person, type Realtime, signIn, signOut, type Filter, type Point, type Range, type Site, type Stats, type View } from "./api.js";
 import { Chart, asSeries } from "./chart.js";
@@ -16,13 +16,14 @@ import { AccountSheet } from "./account.js";
 import { AssistantDrawer } from "./assistant.js";
 import { forgetChats } from "./assistant-action.js";
 import { Panel, Rhythm, bounce, timeOnPage, type Tab } from "./panel.js";
-import { ComparePicker, DEFAULT_PERIOD, PERIODS, Picker, rangeText, type CompareMode } from "./picker.js";
+import { ComparePicker, DEFAULT_PERIOD, PERIODS, Picker, rangeText, whenText, type CompareMode } from "./picker.js";
 import { RealtimeModal } from "./realtime.js";
 import { ConversionsPanel } from "./goals.js";
 import { Install, SettingsModal, isSection, type Section } from "./settings.js";
 import { fitFrame, openInTab, opening, openingIn, viewportTop } from "./open.js";
 import { applyTheme, isDark, onThemeChange, setTheme, themeChoice, type ThemeChoice } from "./theme.js";
 import { AI_AGENTS } from "../../sdk/src/data/agents.js";
+import { VitalsPanel } from "./vitals.js";
 import "./style.css";
 
 /** A fresh dashboard compares with nothing; the cards show changes once a comparison is picked. */
@@ -113,6 +114,21 @@ function Delta({ now, before, lowerIsBetter, compared }: { now: number; before: 
   );
 }
 
+/** A metric's shape through the range, faint along the bottom of its card. */
+function MetricSpark({ values }: { values: number[] }) {
+  const top = Math.max(...values);
+  const bottom = Math.min(...values);
+  const span = top - bottom || 1;
+  const step = 100 / Math.max(1, values.length - 1);
+  const line = values.map((v, i) => `${i ? "L" : "M"}${(i * step).toFixed(2)} ${(30 - ((v - bottom) / span) * 26).toFixed(2)}`).join("");
+  return (
+    <svg class="metric-spark" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
+      <path class="metric-spark-area" d={`${line}L100 32L0 32Z`} />
+      <path class="metric-spark-line" d={line} />
+    </svg>
+  );
+}
+
 /** The live count. Before a site's first visit there is nothing to watch, so it is plain text, not a button. */
 function Live({ site, ready }: { site: string; ready: boolean }) {
   const [data, setData] = useState<Realtime | null>(null);
@@ -150,11 +166,7 @@ function Live({ site, ready }: { site: string; ready: boolean }) {
 
 function Headline({ view, stats, previous, compare }: { view: View; stats: Stats; previous?: Stats; compare?: { from: string; to: string } }) {
   const period = isPeriod(view.period) ? view.period : DEFAULT_PERIOD;
-  const when = !view.from
-    ? t(`when.${period}` as Key)
-    : view.from === view.to
-      ? t("when.day", { day: rangeText(view.from, view.to) })
-      : t("when.range", { range: rangeText(view.from, view.to) });
+  const when = whenText(view);
   const against =
     view.compare === "off" || !compare
       ? ""
@@ -676,6 +688,7 @@ function App() {
                 <span class="metric-foot">
                   {stats && !slow ? <Delta now={stats.stats[m.key]} before={stats.previous?.[m.key]} lowerIsBetter={m.lowerIsBetter} compared={Boolean(stats.previous?.visits)} /> : null}
                 </span>
+                {stats && !slow && points.length > 1 ? <MetricSpark values={points.map((p) => (p as unknown as Record<string, number>)[m.key] ?? 0)} /> : null}
               </button>
             );
           })}
@@ -700,7 +713,11 @@ function App() {
           panel.title === "panel.rhythm" ? (
             <Rhythm view={panelView} wide={panel.wide} />
           ) : (
-            <Panel title={panel.title} tabs={panel.tabs} view={panelView} onFilter={addFilter} wide={panel.wide} map={panel.title === "panel.locations"} site={site} key={i} />
+            <Fragment key={i}>
+              <Panel title={panel.title} tabs={panel.tabs} view={panelView} onFilter={addFilter} wide={panel.wide} map={panel.title === "panel.locations"} site={site} />
+              {/* Core Web Vitals take a row of their own, after the devices they were measured on. */}
+              {panel.title === "panel.devices" && site ? <VitalsPanel view={view} site={site} /> : null}
+            </Fragment>
           ),
         )}
         {/* The last row, Links wide and Conversions narrow, so the zigzag of the rows above carries on. A viewer

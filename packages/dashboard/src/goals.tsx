@@ -91,7 +91,7 @@ export function ConversionsPanel({ view, funnelView, readOnly, alone, onAdd }: {
               </button>
             </nav>
             {readOnly ? null : (
-              <button type="button" class="box-button icon-only" title={t(showing === "funnels" ? "funnels.add" : "goals.add")} aria-label={t(showing === "funnels" ? "funnels.add" : "goals.add")} onClick={() => onAdd(showing)}>
+              <button type="button" class="tool" title={t(showing === "funnels" ? "funnels.add" : "goals.add")} aria-label={t(showing === "funnels" ? "funnels.add" : "goals.add")} onClick={() => onAdd(showing)}>
                 <Icon name="plus" />
               </button>
             )}
@@ -131,7 +131,7 @@ export function ConversionsPanel({ view, funnelView, readOnly, alone, onAdd }: {
           {!readOnly && !funnels.length ? <button type="button" class="box-button" onClick={() => onAdd("funnels")}><Icon name="plus" />{t("funnels.add")}</button> : null}
           {readOnly ? null : (
             // With the switch beside it, the button keeps only its icon so the header stays on one line.
-            <button type="button" class={funnels.length ? "box-button icon-only" : "box-button"} title={t(showing === "funnels" ? "funnels.add" : "goals.add")} aria-label={t(showing === "funnels" ? "funnels.add" : "goals.add")} onClick={() => onAdd(showing)}>
+            <button type="button" class={funnels.length ? "tool" : "box-button"} title={t(showing === "funnels" ? "funnels.add" : "goals.add")} aria-label={t(showing === "funnels" ? "funnels.add" : "goals.add")} onClick={() => onAdd(showing)}>
               <Icon name="plus" />
               {funnels.length ? null : t("goals.add")}
             </button>

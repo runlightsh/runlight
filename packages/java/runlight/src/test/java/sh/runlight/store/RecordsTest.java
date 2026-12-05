@@ -397,6 +397,12 @@ class RecordsTest extends StoreTestCase {
         List.of(
             Json.object("value", "GB", "visitors", 1), Json.object("value", "US", "visitors", 1)),
         live.get("countries"));
+    assertJson(List.of(Json.object("value", "Desktop", "visitors", 2)), live.get("devices"));
+    assertJson(
+        List.of(
+            Json.object("country", "GB", "region", "", "city", "London", "visitors", 1),
+            Json.object("country", "US", "region", "", "city", "", "visitors", 1)),
+        live.get("cities"));
     List<Object> minutes = Js.list(live.get("minutes"));
     assertEquals(30, minutes.size());
     assertJson(2, minutes.get(26));
@@ -410,7 +416,8 @@ class RecordsTest extends StoreTestCase {
             "country", "GB",
             "city", "London",
             "source", "Google",
-            "device", "Desktop"),
+            "device", "Desktop",
+            "browser", "Chrome"),
         recent.get(0));
     assertEquals(3, recent.size());
   }

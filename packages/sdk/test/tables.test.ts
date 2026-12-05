@@ -99,11 +99,11 @@ for (const { kind, skip } of kinds) {
       assert.notDeepEqual(made, []);
       assert.deepEqual(made.filter((name) => !name.startsWith("wp_rl_")), [], "every name is under the prefix");
       assert.deepEqual(other.tables(), TABLES.map((table) => `wp_rl_${table}`));
-      assert.deepEqual(other.tables().slice(0, 17).filter((table) => !made.includes(table)), [], "the store's 17 tables, listed for removing them");
+      assert.deepEqual(other.tables().slice(0, 18).filter((table) => !made.includes(table)), [], "the store's 18 tables, listed for removing them");
 
       await plain.migrate();
       const plainNames = (await names(raw)).filter((name) => name.startsWith(PREFIX));
-      assert.equal(plainNames.filter((name) => (TABLES as readonly string[]).includes(name.slice(PREFIX.length))).length, 17);
+      assert.equal(plainNames.filter((name) => (TABLES as readonly string[]).includes(name.slice(PREFIX.length))).length, 18);
       const site = (id: string) => ({ id, name: id, hostnames: [`${id}.example`], timezone: "UTC" });
       await plain.upsertSite(site("first"), 1);
       await other.upsertSite(site("second"), 1);

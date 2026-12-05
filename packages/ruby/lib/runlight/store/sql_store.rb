@@ -18,6 +18,7 @@ module Runlight
     #   utmMedium, utmCampaign, utmTerm, utmContent, country, region, city, browser, browserVersion, os, osVersion, device, screen, language}
     # - EventRow: {site, ts, kind: "pageview"|"event"|"engagement"|"click"|"fetch", visitor, session, pageview, path,
     #   hostname, title, name, props: Hash or nil, engagedMs, scroll, link}
+    # - VitalsRow: {site, ts, session, pageview, path, lcp, inp, cls, fcp, ttfb}, one page load's Core Web Vitals
     # - Query: {site, from, to, filters: Array<{dimension, op, value}>}
     # - Bucket: {start, end}
     #
@@ -31,6 +32,8 @@ module Runlight
 
       PREFIX = Sql::PREFIX
       TABLES = Sql::TABLES
+      # The Core Web Vitals Runlight keeps, as their columns are named.
+      VITAL_METRICS = %w[lcp inp cls fcp ttfb].freeze
       # A goal's amount stays under this, a fixed one as it is saved and one sent with an event as it is summed.
       MAX_AMOUNT = 1_000_000_000
 
@@ -186,7 +189,7 @@ module Runlight
           end
         end
         transaction do |store|
-          %w[rl_events rl_sessions rl_links rl_link_domains rl_shares rl_goals rl_funnels rl_reports rl_tokens rl_rollups rl_rollup_days rl_import_days rl_imports rl_sites].each do |table|
+          %w[rl_events rl_sessions rl_vitals rl_links rl_link_domains rl_shares rl_goals rl_funnels rl_reports rl_tokens rl_rollups rl_rollup_days rl_import_days rl_imports rl_sites].each do |table|
             store.db.run("DELETE FROM #{table} WHERE #{table == "rl_sites" ? "id" : "site"} = ?", [id])
           end
         end
@@ -215,10 +218,13 @@ module Runlight
               [site, from, to + Sql::EVENT_TAIL_MS, site, from, to],
             )
             store.db.run("DELETE FROM rl_events WHERE site = ? AND ts < ?", [site, to])
+            store.db.run("DELETE FROM rl_vitals WHERE site = ? AND ts < ?", [site, to])
             store.db.run("DELETE FROM rl_sessions WHERE site = ? AND started_at < ?", [site, to])
           end
           from = next_at.call([from + piece, ts].min)
         end
+        # Vitals go by their own time, whether or not a visit that old was left to find above.
+        @db.run("DELETE FROM rl_vitals WHERE site = ? AND ts < ?", [site, ts])
         # A day that lost any of its visits is built again later, from what is left.
         clear_rollups(site, { "before" => ts })
         # Imported days go as visits do, and an import left with none goes too.
@@ -230,7 +236,7 @@ module Runlight
         @db.run("DELETE FROM rl_imports WHERE site = ? AND id NOT IN (SELECT import_id FROM rl_import_days WHERE site = ?)", [site, site])
       end
 
-      # Deletes a site's events from `from` on whose visit no longer exists, a day at a time.
+      # Deletes a site's events and vitals from `from` on whose visit no longer exists, a day at a time.
       def drop_orphans(site, from, until_at)
         piece = metered? ? 30 * Sql::PIECE_MS : Sql::PIECE_MS
         at = oldest("rl_events", "ts", site, from)
@@ -240,6 +246,15 @@ module Runlight
             [site, at, at + piece],
           )
           at = oldest("rl_events", "ts", site, at + piece)
+        end
+        # Vitals whose visit is gone go too, a piece at a time like the events.
+        at = oldest("rl_vitals", "ts", site, from)
+        while !at.nil? && at < until_at
+          @db.run(
+            "DELETE FROM rl_vitals WHERE site = ? AND ts >= ? AND ts < ? AND session <> '' AND NOT EXISTS (SELECT 1 FROM rl_sessions s WHERE s.id = rl_vitals.session)",
+            [site, at, at + piece],
+          )
+          at = oldest("rl_vitals", "ts", site, at + piece)
         end
       end
 
@@ -623,6 +638,93 @@ module Runlight
             Sql.clip(row["name"], 255), props.nil? ? nil : Json.encode(props), row["engagedMs"], row["scroll"], row["link"],
           ],
         )
+      end
+
+      # A page load's Core Web Vitals. A later report for the same page load, sent when the page is hidden again,
+      # replaces the measurements and keeps the first's time, so a page load is one row and counts once.
+      def insert_vitals(row)
+        @db.run(
+          Sql.upsert(@db.dialect, "rl_vitals", %w[site ts session pageview path lcp inp cls fcp ttfb], %w[site pageview], %w[lcp inp cls fcp ttfb]),
+          [row["site"], row["ts"], row["session"], row["pageview"], Sql.clip(row["path"], 1000), row["lcp"], row["inp"], row["cls"], row["fcp"], row["ttfb"]],
+        )
+      end
+
+      # How many page loads in the range measured each value of one vital, in each bucket, as the report needs to
+      # find percentiles: the values are rounded when they are stored, so there are few. With `paths`, for those
+      # pages only, by page instead of by bucket. Rows of {"i", "path", "value", "n"}.
+      def vitals_histogram(query, metric, buckets, paths = nil)
+        check_metric(metric)
+        w = vitals_scope(query)
+        # The bucket bounds are numbers the code made, so they go into the statement, which keeps D1's 100 values for filters.
+        bucket = if buckets && buckets.length > 1
+                   "CASE #{buckets.each_with_index.map { |b, i| "WHEN e.ts < #{b["end"].to_i} THEN #{i}" }.join(" ")} ELSE #{buckets.length - 1} END"
+                 else
+                   "0"
+                 end
+        by_path = !paths.nil?
+        return [] if by_path && paths.empty?
+
+        group = if by_path then "e.path, "
+                elsif bucket == "0" then ""
+                else "#{bucket}, "
+                end
+        rows = @db.all(
+          "SELECT #{by_path ? "e.path" : bucket} AS g, e.#{metric} AS value, COUNT(*) AS n FROM rl_vitals e
+       WHERE #{w["sql"]} AND e.#{metric} IS NOT NULL#{by_path ? " AND e.path IN (#{(["?"] * paths.length).join(", ")})" : ""}
+       GROUP BY #{group}e.#{metric}",
+          [*w["params"], *(by_path ? paths : [])],
+        )
+        rows.map do |r|
+          { "i" => by_path ? 0 : Sql.num(r["g"]), "path" => by_path ? Sql.string(r["g"]) : "", "value" => Sql.num(r["value"]), "n" => Sql.num(r["n"]) }
+        end
+      end
+
+      # Page loads measured in the range, and how many had a good LCP, INP, and CLS all at once. Only loads whose
+      # LCP and CLS were both measured count, since other browsers measure neither; one nobody interacted with
+      # has no INP, and passes on it. {"loads", "measured", "passed"}.
+      def vitals_passed(query, bands)
+        w = vitals_scope(query)
+        row = @db.all(
+          "SELECT COUNT(*) AS loads,
+         SUM(CASE WHEN e.lcp IS NOT NULL AND e.cls IS NOT NULL THEN 1 ELSE 0 END) AS measured,
+         SUM(CASE WHEN e.lcp <= #{bands["lcp"][0]} AND e.cls <= #{bands["cls"][0]} AND (e.inp IS NULL OR e.inp <= #{bands["inp"][0]}) THEN 1 ELSE 0 END) AS passed
+       FROM rl_vitals e WHERE #{w["sql"]}",
+          w["params"],
+        )[0] || {}
+        { "loads" => Sql.num(row["loads"]), "measured" => Sql.num(row["measured"]), "passed" => Sql.num(row["passed"]) }
+      end
+
+      # The countries with the most measured loads in the range, most first. A load's country is its visit's.
+      def vitals_countries(query, limit)
+        w = vitals_scope(query)
+        @db.all(
+          "SELECT s.country AS country, COUNT(*) AS loads FROM rl_vitals e JOIN rl_sessions s ON s.id = e.session
+       WHERE #{w["sql"]} AND s.country <> '' GROUP BY s.country ORDER BY loads DESC, s.country#{text_order} LIMIT ?",
+          [*w["params"], limit],
+        ).map { |r| { "country" => Sql.string(r["country"]), "loads" => Sql.num(r["loads"]) } }
+      end
+
+      # How many loads in each of `countries` measured each value of `metric`, for their percentiles.
+      def vitals_country_histogram(query, metric, countries)
+        check_metric(metric)
+        return [] if countries.empty?
+
+        w = vitals_scope(query)
+        @db.all(
+          "SELECT s.country AS country, e.#{metric} AS value, COUNT(*) AS n FROM rl_vitals e JOIN rl_sessions s ON s.id = e.session
+       WHERE #{w["sql"]} AND e.#{metric} IS NOT NULL AND s.country IN (#{(["?"] * countries.length).join(", ")})
+       GROUP BY s.country, e.#{metric}",
+          [*w["params"], *countries],
+        ).map { |r| { "country" => Sql.string(r["country"]), "value" => Sql.num(r["value"]), "n" => Sql.num(r["n"]) } }
+      end
+
+      # The pages with the most measured loads in the range, most first.
+      def vitals_pages(query, limit)
+        w = vitals_scope(query)
+        @db.all(
+          "SELECT e.path AS path, COUNT(*) AS loads FROM rl_vitals e WHERE #{w["sql"]} GROUP BY e.path ORDER BY loads DESC, e.path#{text_order} LIMIT ?",
+          [*w["params"], limit],
+        ).map { |r| { "path" => Sql.string(r["path"]), "loads" => Sql.num(r["loads"]) } }
       end
 
       # Links
@@ -1612,7 +1714,9 @@ module Runlight
         end
       end
 
-      # {"visitors", "pages", "sources", "countries", "minutes", "recent"}.
+      # {"visitors", "pages", "sources", "countries", "devices", "cities", "minutes", "recent"}. Devices are desktop,
+      # mobile, or tablet, as visits keep them; cities are where people are, to the city, for the live map, with
+      # "" for what is not known.
       def realtime(site, now)
         since = now - 5 * 60_000
         active = @db.all(
@@ -1653,8 +1757,19 @@ module Runlight
        WHERE l.n = 1 AND s.country <> '' GROUP BY s.country ORDER BY visitors DESC, s.country#{text_order} LIMIT 10",
           [site, since],
         )
+        cities = @db.all(
+          "SELECT s.country AS country, s.region AS region, s.city AS city, COUNT(*) AS visitors FROM #{latest} JOIN rl_sessions s ON s.id = l.session
+       WHERE l.n = 1 AND s.country <> '' GROUP BY s.country, s.region, s.city
+       ORDER BY visitors DESC, s.country#{text_order}, s.region#{text_order}, s.city#{text_order} LIMIT 100",
+          [site, since],
+        )
+        devices = @db.all(
+          "SELECT s.device AS value, COUNT(*) AS visitors FROM #{latest} JOIN rl_sessions s ON s.id = l.session
+       WHERE l.n = 1 AND s.device <> '' GROUP BY s.device ORDER BY visitors DESC, s.device#{text_order} LIMIT 10",
+          [site, since],
+        )
         recent = @db.all(
-          "SELECT e.ts, e.kind, e.path, e.name, s.country, s.city, s.source, s.device FROM rl_events e JOIN rl_sessions s ON s.id = e.session
+          "SELECT e.ts, e.kind, e.path, e.name, s.country, s.city, s.source, s.device, s.browser FROM rl_events e JOIN rl_sessions s ON s.id = e.session
        WHERE e.site = ? AND e.ts >= ? AND e.kind IN ('pageview', 'event') ORDER BY e.ts DESC, e.id DESC LIMIT 20",
           [site, start],
         )
@@ -1664,6 +1779,8 @@ module Runlight
           "pages" => pairs.call(pages),
           "sources" => pairs.call(sources),
           "countries" => pairs.call(countries),
+          "devices" => pairs.call(devices),
+          "cities" => cities.map { |row| { "country" => Sql.string(row["country"]), "region" => Sql.string(row["region"]), "city" => Sql.string(row["city"]), "visitors" => Sql.num(row["visitors"]) } },
           "minutes" => minutes,
           "recent" => recent.map do |r|
             {
@@ -1675,12 +1792,33 @@ module Runlight
               "city" => Sql.string(r["city"]),
               "source" => Sql.string(r["source"]),
               "device" => Sql.string(r["device"]),
+              "browser" => Sql.string(r["browser"]),
             }
           end,
         }
       end
 
       private
+
+      # A vital's name goes into SQL as a column, so it is only ever one of these.
+      def check_metric(metric)
+        raise RangeError, "Unknown vital \"#{metric}\"" unless VITAL_METRICS.include?(metric)
+      end
+
+      # Where a vitals report reads from: the site's rows in the range, and with filters, only those of the visits
+      # they pick (see Sql.visit_scope). A page filter narrows to that page's loads, as it narrows pageviews.
+      def vitals_scope(query)
+        sql = +"e.site = ? AND e.ts >= ? AND e.ts < ?"
+        params = [query["site"], query["from"], query["to"]]
+        return { "sql" => sql, "params" => params } if query["filters"].empty?
+
+        dialect = @db.dialect
+        scope = Sql.visit_scope(query["filters"], query["site"], query["from"] - Sql::EVENT_TAIL_MS, query["to"], dialect)
+        rows = Sql.row_scope(query["filters"], %w[page], dialect)
+        sql << " AND e.session IN (SELECT s.id FROM rl_sessions s WHERE s.site = ? AND s.started_at >= ? AND s.started_at < ? AND #{Sql::IS_VISIT}#{scope["sql"]})#{rows["sql"]}"
+        params.push(query["site"], query["from"] - Sql::EVENT_TAIL_MS, query["to"], *scope["params"], *rows["params"])
+        { "sql" => sql, "params" => params }
+      end
 
       # How many settings a statement changed. MySQL has no RETURNING, so it asks the connection how many rows matched.
       def setting_changed(sql, params)

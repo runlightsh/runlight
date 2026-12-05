@@ -187,6 +187,8 @@ const BASICS: Scenario[] = [
       hit({ k: "pageview", u: "https://example.com/pricing", i: "pr1" }, "192.0.2.4", CHROME, { "x-vercel-ip-country": "US" }),
       { ...hit({ k: "event", u: "https://example.com/pricing", i: "pr1", n: "Signup" }, "192.0.2.4"), advance: 20_000 },
       get("/api/realtime"),
+      // Cities, for the live map, only when asked for.
+      get("/api/realtime?cities=1"),
       { ...get("/api/realtime"), advance: 6 * 60_000 },
     ],
   },
@@ -213,6 +215,44 @@ const BASICS: Scenario[] = [
       hit({ k: "pageview", u: "https://example.com/d", i: "g3" }, "203.0.113.1", CHROME, { "sec-gpc": "1" }),
       get("/api/sites"),
       get("/api/stats?period=today&compare=off"),
+    ],
+  },
+  {
+    // Off until it is turned on: the tracker is then the build that measures Core Web Vitals, and each page
+    // load's numbers are kept once, the latest report replacing the first, at its pageview's time. A report
+    // for a pageview the install never saw, or with nothing sane in it, is let go. Times are rounded up to 10 ms
+    // and layout shift to a thousandth, so 2501 ms is kept as 2510, over Google's 2500 line.
+    name: "Core Web Vitals: the setting, the tracker, the hits, and the report",
+    site: { hostnames: ["example.com"], timezone: "UTC" },
+    start: Date.UTC(2026, 9, 6, 9, 0),
+    token: "conformance",
+    steps: [
+      { method: "GET", path: "/s.js", look: ["layout-shift", "largest-contentful-paint"] },
+      hit({ k: "pageview", u: "https://example.com/", i: "w1" }, "203.0.113.1", CHROME, { "x-vercel-ip-country": "GB" }),
+      { ...hit({ k: "vitals", u: "https://example.com/", i: "w1", v: { l: 1200, c: 0.01 } }, "203.0.113.1"), advance: 2_000 },
+      get("/api/vitals?period=today&compare=off"),
+      { method: "PATCH", path: "/api/sites/default", headers: json, body: { vitals: "yes" } },
+      { method: "PATCH", path: "/api/sites/default", headers: json, body: { vitals: true } },
+      get("/api/sites"),
+      { method: "GET", path: "/s.js", look: ["layout-shift", "largest-contentful-paint"] },
+      hit({ k: "vitals", u: "https://example.com/", i: "w1", v: { l: 2501, c: 0.07, f: 900, t: 210 } }, "203.0.113.1"),
+      { ...hit({ k: "vitals", u: "https://example.com/", i: "w1", v: { l: 2501, c: 0.1001, i: 201, f: 900, t: 210 } }, "203.0.113.1"), advance: 30_000 },
+      hit({ k: "vitals", u: "https://example.com/", i: "never", v: { l: 900 } }, "203.0.113.1"),
+      hit({ k: "vitals", u: "https://example.com/", i: "w1", v: { l: "fast", c: -1 } }, "203.0.113.1"),
+      hit({ k: "pageview", u: "https://example.com/pricing", i: "w2" }, "198.51.100.7", IPHONE, { "x-vercel-ip-country": "US" }),
+      { ...hit({ k: "vitals", u: "https://example.com/pricing", i: "w2", v: { l: 4100, c: 0.3, i: 520, f: 3100, t: 1900 } }, "198.51.100.7", IPHONE), advance: 30_000 },
+      hit({ k: "pageview", u: "https://example.com/pricing", i: "w3" }, "192.0.2.4", CHROME, { "x-vercel-ip-country": "US" }),
+      { ...hit({ k: "vitals", u: "https://example.com/pricing", i: "w3", v: { l: 1500, f: 700, t: 120 } }, "192.0.2.4"), advance: 30_000 },
+      get("/api/vitals?period=today&compare=off"),
+      get("/api/vitals?period=today&compare=previous"),
+      get("/api/vitals?period=today&compare=off&filter=device:is:mobile"),
+      get("/api/vitals?period=today&compare=off&filter=page:is:/pricing"),
+      get("/api/vitals?period=7d&compare=off"),
+      { method: "PATCH", path: "/api/sites/default", headers: json, body: { vitals: false } },
+      { method: "GET", path: "/s.js", look: ["layout-shift", "largest-contentful-paint"] },
+      hit({ k: "pageview", u: "https://example.com/later", i: "w4" }, "203.0.113.9"),
+      hit({ k: "vitals", u: "https://example.com/later", i: "w4", v: { l: 800 } }, "203.0.113.9"),
+      get("/api/vitals?period=today&compare=off"),
     ],
   },
 ];

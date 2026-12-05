@@ -749,7 +749,7 @@ PREFIX = "rl_"
 # drops these by name, never every table that starts with the prefix.
 TABLES = (
     "meta", "sites", "salts", "sessions", "events", "links", "link_domains", "shares", "goals", "settings",
-    "reports", "tokens", "funnels", "rollup_days", "rollups", "imports", "import_days", "users", "invites",
+    "reports", "tokens", "funnels", "rollup_days", "rollups", "imports", "import_days", "vitals", "users", "invites",
 )  # fmt: skip
 
 # A name in a statement, and short enough that the longest index name stays inside MySQL's 64.

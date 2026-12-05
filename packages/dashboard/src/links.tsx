@@ -4,13 +4,14 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, type Link, type LinkStats, type Row, type View } from "./api.js";
 import { Chart } from "./chart.js";
-import { count, countryName, day, flag } from "./format.js";
+import { bucketLabel, count, countryName, day, flag } from "./format.js";
 import { errorText, t, tn, type Key } from "./i18n.js";
 import { label } from "./panel.js";
 import { Empty } from "./empty.js";
 import { Icon, type IconName } from "./icons.js";
 import { useDialogFocus } from "./focus.js";
 import { openInTab, opening, openingIn } from "./open.js";
+import { whenText } from "./picker.js";
 
 /**
  * The address people click: at the root of the link's domain while that
@@ -42,13 +43,18 @@ function Copy({ text, small }: { text: string; small?: boolean }) {
       }}
     >
       <Icon name={done ? "check" : "copy"} />
-      {t(done ? "links.copied" : "links.copy")}
+      {/* Both words laid over each other, the unused one invisible, so the button is as wide as the longer
+          in every language and turning to "Copied" moves nothing beside it. */}
+      <span class="swap">
+        <span aria-hidden={done ? "true" : undefined}>{t("links.copy")}</span>
+        <span aria-hidden={done ? undefined : "true"}>{t("links.copied")}</span>
+      </span>
     </button>
   );
 }
 
 /** Modal frame shared by the link dialogs: Escape and the backdrop close it. */
-export function Sheet({ title, sub, wide, action, onClose, children }: { title: string; sub?: string; wide?: boolean; action?: ComponentChildren; onClose: () => void; children: ComponentChildren }) {
+export function Sheet({ title, sub, wide, action, extra, onClose, children }: { title: string; sub?: string; wide?: boolean; action?: ComponentChildren; extra?: string; onClose: () => void; children: ComponentChildren }) {
   const dialog = useRef<HTMLDivElement>(null);
   useDialogFocus(dialog);
   useEffect(() => {
@@ -62,7 +68,7 @@ export function Sheet({ title, sub, wide, action, onClose, children }: { title: 
   }, []);
   return (
     <div class="scrim center" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div class={wide ? "list-sheet wide link-sheet" : "list-sheet link-sheet small"} role="dialog" aria-modal="true" aria-label={title} ref={dialog}>
+      <div class={`${wide ? "list-sheet wide link-sheet" : "list-sheet link-sheet small"}${extra ? ` ${extra}` : ""}`} role="dialog" aria-modal="true" aria-label={title} ref={dialog}>
         <header class="drawer-head">
           {action ? (
             <div class="sheet-heading-actions">
@@ -288,21 +294,38 @@ export function LinkDetail({ view, id, prefix, domains, onClose }: { view: View;
         {!stats && !error ? <Loading chart /> : null}
         {stats ? (
           <>
-            <div class="link-head">
-              <div class="made">
-                <a href={address} target="_blank" rel="noopener">
+            <div class="link-hero">
+              <span class="link-hero-mark" aria-hidden="true">
+                <Icon name="share" />
+              </span>
+              <div class="link-hero-text">
+                <a class="link-hero-short" href={address} target="_blank" rel="noopener">
                   {display(address)}
                 </a>
-                <Copy text={address} />
+                <span class="link-hero-dest">
+                  <span class="visually-hidden">{t("links.destination")} </span>
+                  <span aria-hidden="true">{"\u2192"}</span>
+                  <a href={stats.link.url} target="_blank" rel="noopener" title={stats.link.url}>
+                    {display(stats.link.url)}
+                  </a>
+                </span>
               </div>
-              <p class="field-hint">
-                {t("links.destination")}{" "}
-                <a href={stats.link.url} target="_blank" rel="noopener">
-                  {display(stats.link.url)}
+              <div class="link-hero-tools">
+                <Copy text={address} small />
+                <a class="copy inline" href={address} target="_blank" rel="noopener">
+                  <Icon name="external" />
+                  {t("links.open")}
                 </a>
-                <span class="link-date-inline">{t("links.createdOn", { date: created(stats.link) })}</span>
-              </p>
+              </div>
             </div>
+            <p class="link-meta">
+              <span class="link-chip">
+                <Icon name="clock" />
+                {t("links.createdOn", { date: created(stats.link) })}
+              </span>
+              <span class="link-chip">{t("links.rangeNote", { when: whenText(view) })}</span>
+            </p>
+            <LinkTiles stats={stats} />
             <h3 class="mini-title">{t("links.clicksOverTime")}</h3>
             <div class="link-chart">
               <Chart points={stats.series} metrics={series} interval={stats.range.interval} timezone={stats.range.timezone} shared height={240} />
@@ -317,6 +340,36 @@ export function LinkDetail({ view, id, prefix, domains, onClose }: { view: View;
         ) : null}
       </div>
     </Sheet>
+  );
+}
+
+/** The link's figures at a glance: its clicks, its busiest moment, and where most of them came from. */
+function LinkTiles({ stats }: { stats: LinkStats }) {
+  const peak = stats.series.reduce<{ start: number; clicks: number } | null>((best, p) => (p.clicks > (best?.clicks ?? 0) ? p : best), null);
+  const source = stats.sources[0];
+  const country = stats.countries[0];
+  return (
+    <div class="goal-tiles link-tiles">
+      <div>
+        <span>{t("links.clicksLabel")}</span>
+        <strong>{count(stats.clicks)}</strong>
+      </div>
+      <div>
+        <span>{t("links.peak")}</span>
+        <strong>{peak ? count(peak.clicks) : "0"}</strong>
+        {peak ? <em>{bucketLabel(peak.start, stats.range.interval, stats.range.timezone)}</em> : null}
+      </div>
+      <div>
+        <span>{t("links.topSource")}</span>
+        <strong class="link-tile-text">{source ? label("source", source.value) : t("links.nothingYet")}</strong>
+        {source ? <em>{tn("links.total", Number(source.events ?? 0), { n: count(Number(source.events ?? 0)) })}</em> : null}
+      </div>
+      <div>
+        <span>{t("links.topCountry")}</span>
+        <strong class="link-tile-text">{country ? `${flag(country.value)} ${countryName(country.value)}` : t("links.nothingYet")}</strong>
+        {country ? <em>{tn("links.total", Number(country.events ?? 0), { n: count(Number(country.events ?? 0)) })}</em> : null}
+      </div>
+    </div>
   );
 }
 
@@ -456,6 +509,11 @@ export function LinkManager({ view, site, readOnly, onClose, onChanged }: { view
           </>
         )}
       </div>
+      {/* Clicks follow the dashboard's dates, so the sheet says which, as the headline does. */}
+      <p class="links-range">
+        <Icon name="clock" />
+        {t("links.rangeNote", { when: whenText(view) })}
+      </p>
       {message ? (
         <div class="import-result">
           <strong>{message.text}</strong>
@@ -480,21 +538,26 @@ export function LinkManager({ view, site, readOnly, onClose, onChanged }: { view
                       <span class="link-date">{t("links.createdOn", { date: created(l) })}</span>
                     </button>
                   </td>
-                  <td class="numeric lead">
-                    {count(l.clicks ?? 0)}
-                    <span class="link-unit">{t("links.clicks")}</span>
-                  </td>
-                  <td class="numeric link-actions">
-                    <Copy text={address} small />
-                    {readOnly ? null : (
-                      <>
-                        <button type="button" class="copy inline" onClick={() => setEditing(l)}>
-                          <Icon name="edit" />
-                          {t("links.editButton")}
-                        </button>
-                        <DeleteButton name={l.name} hint={t("links.confirmDelete", { name: l.name })} onDelete={() => api.deleteLink(site, l.id).then(changed, (e: Error) => setMessage({ text: e.message, failures: [] }))} />
-                      </>
-                    )}
+                  {/* The clicks and the buttons share one cell, so a button that grows (Confirm delete) moves only its own row. */}
+                  <td class="numeric link-end">
+                    <div class="link-end-in">
+                      <span class="link-count">
+                        {count(l.clicks ?? 0)}
+                        <span class="link-unit">{t("links.clicks")}</span>
+                      </span>
+                      <span class="link-actions">
+                        <Copy text={address} small />
+                        {readOnly ? null : (
+                          <>
+                            <button type="button" class="copy inline" onClick={() => setEditing(l)}>
+                              <Icon name="edit" />
+                              {t("links.editButton")}
+                            </button>
+                            <DeleteButton name={l.name} hint={t("links.confirmDelete", { name: l.name })} onDelete={() => api.deleteLink(site, l.id).then(changed, (e: Error) => setMessage({ text: e.message, failures: [] }))} />
+                          </>
+                        )}
+                      </span>
+                    </div>
                   </td>
                 </tr>
               );
@@ -581,14 +644,12 @@ export function LinksPanel({ view, site, readOnly }: { view: View; site: string;
           {readOnly ? null : (
             <>
               {links?.length ? (
-                <button type="button" class="box-button" onClick={() => openInTab("links:manage") || setOpen("manage")}>
+                <button type="button" class="tool" title={t("links.manage")} aria-label={t("links.manage")} onClick={() => openInTab("links:manage") || setOpen("manage")}>
                   <Icon name="list" />
-                  {t("links.manage")}
                 </button>
               ) : null}
-              <button type="button" class="box-button solid" onClick={() => openInTab("links:new") || setOpen("new")}>
+              <button type="button" class="tool" title={t("links.new")} aria-label={t("links.new")} onClick={() => openInTab("links:new") || setOpen("new")}>
                 <Icon name="plus" />
-                {t("links.new")}
               </button>
             </>
           )}

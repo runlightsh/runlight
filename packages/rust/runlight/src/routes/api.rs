@@ -663,11 +663,13 @@ impl Routes {
         };
         // A share link or an embedded dashboard sees how many are here now and what they read, but not the feed of
         // each visit, with its time and city, since anyone with the link could watch one person's way through the site.
+        // Cities go too, which with few visitors can say as much as the feed would.
         let unfeed = |mut live: Value| {
             if shared.is_some()
                 && let Value::Object(fields) = &mut live
             {
                 fields.set("recent", Value::Array(vec![]));
+                fields.remove("cities");
             }
             live
         };
@@ -713,7 +715,15 @@ impl Routes {
         }
 
         if path == "/api/realtime" {
-            return Ok(json(&unfeed(rl.store().realtime(&site.id, rl.now()).await?), 200, &[]));
+            let mut live = rl.store().realtime(&site.id, rl.now()).await?;
+            // Cities only when asked for, as the dashboard asks: a hub older than this passes a share link's request
+            // through and empties only the feed, so an answer it did not ask for must not carry them.
+            if url.search_params().get("cities") != Some("1")
+                && let Value::Object(fields) = &mut live
+            {
+                fields.remove("cities");
+            }
+            return Ok(json(&unfeed(live), 200, &[]));
         }
 
         // Statistics that fit the data, for an app that never runs the scheduled check (at most hourly).
@@ -874,6 +884,23 @@ impl Routes {
                 200,
                 &[],
             ));
+        }
+
+        if path == "/api/vitals" {
+            let earlier = compared.as_ref().map(before);
+            let report =
+                crate::vitals::vitals_report(store, query, &buckets(range, &site.timezone), earlier.as_ref()).await?;
+            let mut out = with_optional(
+                &site.id,
+                range_out,
+                compare_out,
+                vec![("measuring", Some(Value::Bool(rl.vitals(&site.id).await?)))],
+            );
+            let o = out.as_object_mut().expect("an object");
+            for (k, v) in report.iter() {
+                o.set(k, v.clone());
+            }
+            return Ok(json(&out, 200, &[]));
         }
 
         if path == "/api/rhythm" {
@@ -1150,6 +1177,14 @@ impl Routes {
                     o.set("privacySignals", rl.privacy_signals(&site.id).await?);
                 }
             }
+            // Whether the site measures Core Web Vitals. A share sees it too, so its dashboard shows the box or not.
+            if remote.is_some() {
+                if let Some(on) = rl.remote_info(&site.id).await.and_then(|i| i.vitals) {
+                    o.set("vitals", on);
+                }
+            } else {
+                o.set("vitals", rl.vitals(&site.id).await?);
+            }
             if remote.is_some()
                 && !shared
                 && let Some(info) = rl.remote_info(&site.id).await
@@ -1163,7 +1198,13 @@ impl Routes {
             &if shared {
                 obj! { "sites" => Value::Array(sites) }
             } else {
-                obj! { "sites" => Value::Array(sites), "managed" => !scoped && rl.managed_sites() }
+                // How large the tracker is gzipped, plain and with Core Web Vitals, for the setting that says what
+                // turning them on costs.
+                obj! {
+                    "sites" => Value::Array(sites),
+                    "managed" => !scoped && rl.managed_sites(),
+                    "tracker" => obj! { "bytes" => BUILD_INFO.tracker_bytes, "vitalsBytes" => BUILD_INFO.tracker_vitals_bytes },
+                }
             },
             200,
             &[],
@@ -1208,6 +1249,10 @@ impl Routes {
         if signals.is_some_and(|on| on.as_bool().is_none()) {
             return Ok(coded("privacySignals is true or false", "privacy_signals_bad", 400, None));
         }
+        let vitals = body.get("vitals");
+        if vitals.is_some_and(|on| on.as_bool().is_none()) {
+            return Ok(coded("vitals is true or false", "vitals_bad", 400, None));
+        }
         let Some(id) = crate::sources::decode_uri_component(raw) else {
             return Ok(coded("Unknown site", "unknown_site", 404, None));
         };
@@ -1220,6 +1265,9 @@ impl Routes {
             }
             if let Some(on) = signals {
                 forward.set("privacySignals", on.clone());
+            }
+            if let Some(on) = vitals {
+                forward.set("vitals", on.clone());
             }
             if let Some(tz) = body.get("timezone")
                 && Some(js::js_string(tz)) != rl.site(Some(&id)).map(|s| s.timezone)
@@ -1264,6 +1312,11 @@ impl Routes {
             {
                 patch.set("privacySignals", on.clone());
             }
+            if remote.is_none()
+                && let Some(on) = vitals
+            {
+                patch.set("vitals", on.clone());
+            }
             if let Some(name) = body.get("name") {
                 patch.set("name", js::js_string(name));
             }
@@ -1276,6 +1329,10 @@ impl Routes {
                 patch.set("hostnames", h.clone());
             }
             let site = rl.update_site(&id, &Value::Object(patch)).await?;
+            // A site that turned Core Web Vitals on or off gets the other tracker from now on.
+            if vitals.is_some() {
+                self.forget_trackers();
+            }
             // A connected site answers as the list shows it, so the dashboard keeps its install and domains.
             let Value::Object(mut o) = site.to_value() else { unreachable!() };
             if let Some(r) = &remote {

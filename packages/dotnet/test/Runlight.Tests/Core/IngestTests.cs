@@ -55,6 +55,11 @@ public sealed class IngestTests : CoreTestCase
         var live = await t.Store.RealtimeAsync("default", t.Now);
         Assert.Equal(2, live.Num("visitors"));
         Assert.Equal(4, live.Arr("recent")!.Count); // three pageviews and an event
+        foreach (JsObject r in live.Arr("recent")!.Cast<JsObject>())
+        {
+            // The browser's name ("Safari") is as coarse as the device beside it, and the Devices box already shows it.
+            Assert.Equal("[\"browser\",\"city\",\"country\",\"device\",\"kind\",\"name\",\"path\",\"source\",\"ts\"]", J(r.Select(e => e.Key).Order(StringComparer.Ordinal).Cast<object?>().ToList())); // what happened, never who
+        }
     }
 
     [Theory]

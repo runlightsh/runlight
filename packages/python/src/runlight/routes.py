@@ -446,7 +446,7 @@ def dashboard(
         '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="robots" content="noindex">\n<title>Runlight</title>\n'
         f'<link rel="icon" href="{RUNLIGHT_ICON}">\n'
         f'<link rel="stylesheet" href="{b}/assets/app.{hash_}.css">\n</head>\n<body>\n'
-        f'<div id="app" data-base="{b}"{attributes} data-world="{b}/assets/world.{assets.WORLD_HASH}.json" data-locales="{_escape_attr(_locale_urls(base))}"></div>\n'
+        f'<div id="app" data-base="{b}"{attributes} data-world="{b}/assets/world.{assets.WORLD_HASH}.json" data-places="{b}/assets/places.{assets.PLACES_HASH}.json" data-locales="{_escape_attr(_locale_urls(base))}"></div>\n'
         f'<script type="module" src="{b}/assets/app.{hash_}.js"></script>\n</body>\n</html>\n'
     )
 
@@ -459,7 +459,7 @@ SHARE_HEADER = "x-runlight-share"
 # The header an embedded dashboard sends its session in.
 EMBED_HEADER = "x-runlight-embed"
 # What a share, or the dashboard inside a CMS, can read: one site's reports, nothing that changes anything.
-SHARED_PATHS = {"/api/sites", "/api/icon", "/api/realtime", "/api/stats", "/api/series", "/api/rhythm", "/api/breakdown", "/api/goals", "/api/event-props", "/api/export", "/api/funnels", "/api/journeys"}
+SHARED_PATHS = {"/api/sites", "/api/icon", "/api/realtime", "/api/stats", "/api/series", "/api/rhythm", "/api/breakdown", "/api/goals", "/api/event-props", "/api/export", "/api/funnels", "/api/journeys", "/api/vitals"}
 
 
 def _shared_path(path: str) -> bool:
@@ -1208,9 +1208,12 @@ class Routes:
         else:
             sites = [] if self.rl.managed_sites else self.rl.sites
         rules = _js.dumps(click_rules(sites, self.rl.store.goals()))
+        # With Core Web Vitals on, the build that measures them. A script for every site of an app's own install has
+        # them when any of its sites does, and the others' vitals are let go when they come in.
+        vitals = any(self.rl.vitals(s["id"]) for s in sites)
         # Replaced once, as a plain string, so "$'" or "$&" in a selector is never read as a pattern.
-        body = assets.TRACKER.replace(RULES_PLACEHOLDER, rules, 1)
-        script = {"body": body, "etag": f'"{assets.TRACKER_HASH}-{sha256(rules)[:8]}"', "at": self.rl.now()}
+        body = (assets.TRACKER_VITALS if vitals else assets.TRACKER).replace(RULES_PLACEHOLDER, rules, 1)
+        script = {"body": body, "etag": f'"{assets.TRACKER_VITALS_HASH if vitals else assets.TRACKER_HASH}-{sha256(rules)[:8]}"', "at": self.rl.now()}
         # One entry per site at most; a query naming no real site gets the empty script without filling the map.
         if site_id is None or sites:
             self.trackers[key] = script
@@ -2329,6 +2332,9 @@ class Routes:
         # A JSON boolean only, so 0 and 1 are refused as TS refuses them.
         if signals is not _js.UNDEFINED and not isinstance(signals, bool):
             return coded("privacySignals is true or false", "privacy_signals_bad", 400)
+        vitals = _get(body, "vitals")
+        if vitals is not _js.UNDEFINED and not isinstance(vitals, bool):
+            return coded("vitals is true or false", "vitals_bad", 400)
         id_ = _decode_part(raw_id)
         if id_ is None:
             return coded("Unknown site", "unknown_site", 404)
@@ -2341,6 +2347,8 @@ class Routes:
                 forward["retentionMonths"] = retention
             if signals is not _js.UNDEFINED:
                 forward["privacySignals"] = signals
+            if vitals is not _js.UNDEFINED:
+                forward["vitals"] = vitals
             if _defined(body, "timezone") and _js.string(body["timezone"]) != (rl.site(id_) or {}).get("timezone", _js.UNDEFINED):
                 forward["timezone"] = _js.string(body["timezone"])
             if remote and forward:
@@ -2362,6 +2370,8 @@ class Routes:
                 patch["retentionMonths"] = None if retention is None else _js.number(retention)
             if not remote and signals is not _js.UNDEFINED:
                 patch["privacySignals"] = signals is True
+            if not remote and vitals is not _js.UNDEFINED:
+                patch["vitals"] = vitals is True
             if _defined(body, "name"):
                 patch["name"] = _js.string(body["name"])
             if _defined(body, "timezone"):
@@ -2369,6 +2379,9 @@ class Routes:
             if _defined(body, "hostnames") and rl.managed_sites:
                 patch["hostnames"] = body["hostnames"]
             site = rl.update_site(id_, patch)
+            # A site that turned Core Web Vitals on or off gets the other tracker from now on.
+            if vitals is not _js.UNDEFINED:
+                self.trackers.clear()
             # A connected site answers as the list shows it, so the dashboard keeps its install and domains.
             if remote:
                 site = {**site, "remote": remote["url"], "remoteSite": remote["site"], "manage": remote.get("scope") == "manage", "hostnames": remote["hostnames"]}
@@ -2432,13 +2445,20 @@ class Routes:
                 # does not say.
                 if not shared:
                     row["privacySignals"] = _field(rl.remote_info(site["id"]), "privacySignals") if remote else rl.privacy_signals(site["id"])
+                # Whether the site measures Core Web Vitals. A share sees it too, so its dashboard shows the box or not.
+                row["vitals"] = _field(rl.remote_info(site["id"]), "vitals") if remote else rl.vitals(site["id"])
                 # Whether a connected install still takes this server's token, so the dashboard offers to connect it
                 # again only when it no longer does.
                 if remote and not shared:
                     row["connection"] = _field(rl.remote_info(site["id"]), "connection")
                 sites.append(row)
             # A share never learns how the install is run.
-            return json({"sites": sites} if shared else {"sites": sites, "managed": not (scoped and scoped.get("site") is not None) and rl.managed_sites})
+            if shared:
+                return json({"sites": sites})
+            # How large the tracker is gzipped, plain and with Core Web Vitals, for the setting that says what turning
+            # them on costs.
+            tracker = {"bytes": assets.TRACKER_BYTES, "vitalsBytes": assets.TRACKER_VITALS_BYTES}
+            return json({"sites": sites, "managed": not (scoped and scoped.get("site") is not None) and rl.managed_sites, "tracker": tracker})
 
         if shared:
             site = rl.site(shared["site"])
@@ -2455,9 +2475,9 @@ class Routes:
 
         # A share link or an embedded dashboard sees how many are here now and what they read, but not the feed of
         # each visit, with its time and city, since anyone with the link could watch one person's way through the
-        # site.
+        # site. Cities go too, which with few visitors can say as much as the feed would.
         def unfeed(live: dict[str, Any]) -> dict[str, Any]:
-            return {**live, "recent": []} if shared else live
+            return {**live, "recent": [], "cities": _js.UNDEFINED} if shared else live
 
         if remote:
             answer = _pass_through(rl, remote, path, url, request)
@@ -2493,7 +2513,12 @@ class Routes:
             )
 
         if path == "/api/realtime":
-            return json(unfeed(dict(store.realtime(site["id"], rl.now()))))
+            live = dict(store.realtime(site["id"], rl.now()))
+            # Cities only when asked for, as the dashboard asks: a hub older than this passes a share link's request
+            # through and empties only the feed, so an answer it did not ask for must not carry them.
+            if params.get("cities") != "1":
+                live.pop("cities", None)
+            return json(unfeed(live))
 
         from .time import buckets, local_weekday_hour
 
@@ -2564,6 +2589,12 @@ class Routes:
             # Comparison points line up with the main ones by position.
             previous = store.series(query, buckets(compared, site["timezone"]))[: len(points)] if compared else _js.UNDEFINED
             return json({"site": site["id"], "range": range_out, "compare": compare_out, "points": points, "previous": previous})
+
+        if path == "/api/vitals":
+            from .vitals import vitals_report
+
+            report = vitals_report(store, query, buckets(range_, site["timezone"]), before)
+            return json({"site": site["id"], "range": range_out, "compare": compare_out, "measuring": rl.vitals(site["id"]), **report})
 
         if path == "/api/rhythm":
             # Visits per weekday and hour, plus each cell's details for its tooltip.
@@ -2789,6 +2820,8 @@ class Routes:
 
         if path == f"/assets/world.{assets.WORLD_HASH}.json" and method == "GET":
             return Response(assets.WORLD_JSON, 200, {"content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=31536000, immutable"})
+        if path == f"/assets/places.{assets.PLACES_HASH}.json" and method == "GET":
+            return Response(assets.PLACES_JSON, 200, {"content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=31536000, immutable"})
 
         locale = re.fullmatch(r"/assets/locale\.([a-z]{2,3})\.([a-f0-9]+)\.json", path)
         locales = assets.LOCALES

@@ -1,3 +1,4 @@
+import { TRACKER_BYTES, TRACKER_VITALS_BYTES } from "../src/generated/tracker.js";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { runlight } from "../src/index.js";
@@ -23,7 +24,7 @@ for (const kind of STORES) {
     };
 
     const empty = await call("GET", "/api/sites");
-    assert.deepEqual(empty.body, { sites: [], managed: true }, "no sites until one is added; the site in code is ignored");
+    assert.deepEqual(empty.body, { sites: [], managed: true, tracker: { bytes: TRACKER_BYTES, vitalsBytes: TRACKER_VITALS_BYTES } }, "no sites until one is added; the site in code is ignored");
 
     assert.equal((await call("POST", "/api/sites", { name: "Blog" })).status, 400, "a site needs its domain");
     assert.equal((await call("POST", "/api/sites", { hostnames: "not a domain" })).status, 400);

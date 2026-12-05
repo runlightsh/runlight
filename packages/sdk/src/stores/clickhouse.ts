@@ -1,5 +1,5 @@
 import { publicAddress } from "../safefetch.js";
-import { CARRIED_COLUMNS, EVENT_TAIL_MS, SqlStore, clip, type Db, type EventRow, type GoalRow, type LinkRow, type SessionRow } from "../store.js";
+import { CARRIED_COLUMNS, EVENT_TAIL_MS, SqlStore, clip, type Db, type EventRow, type GoalRow, type LinkRow, type SessionRow, type VitalsRow } from "../store.js";
 
 export interface ClickHouseOptions {
   /**
@@ -183,10 +183,29 @@ const SCHEMA = [
     INDEX name_index name TYPE bloom_filter GRANULARITY 4,
     INDEX link_index link TYPE bloom_filter GRANULARITY 4
   ) ENGINE = MergeTree PARTITION BY toYYYYMM(fromUnixTimestamp64Milli(ts)) ORDER BY (site, kind, ts)`,
+  // Core Web Vitals beside the visits they are filtered by. A page load can be reported again as it goes on,
+  // so its rows are kept by page load and the latest report (at) wins; rl_vitals is the table the other
+  // databases have, read through FINAL. A page load's time (ts) is its pageview's, the same in every report.
+  `CREATE TABLE IF NOT EXISTS rl_vitals_rows (
+    site LowCardinality(String), ts Int64, at Int64, session String, pageview String, path String,
+    lcp Nullable(Int32), inp Nullable(Int32), cls Nullable(Int32), fcp Nullable(Int32), ttfb Nullable(Int32),
+    INDEX ts_index ts TYPE minmax GRANULARITY 4,
+    INDEX session_index session TYPE bloom_filter GRANULARITY 4
+  ) ENGINE = ReplacingMergeTree(at) ORDER BY (site, pageview)`,
+  `CREATE VIEW IF NOT EXISTS rl_vitals AS SELECT site, ts, session, pageview, path, lcp, inp, cls, fcp, ttfb FROM rl_vitals_rows FINAL`,
 ];
 
 /** The version of the tables above, kept in ClickHouse's own rl_meta. 2 added the visits' columns to the events. */
 const SCHEMA_VERSION = 2;
+
+/** The columns of a page load's Core Web Vitals, as rl_vitals has them in every database. */
+const VITALS_COLUMNS = ["site", "ts", "session", "pageview", "path", "lcp", "inp", "cls", "fcp", "ttfb"] as const;
+
+/** A row of the other store's rl_vitals, as ClickHouse's rl_vitals_rows takes it. */
+function vitalsFrom(r: Record<string, unknown>): Record<string, unknown> {
+  const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  return { site: String(r.site), ts: Number(r.ts), at: Number(r.ts), session: String(r.session ?? ""), pageview: String(r.pageview), path: String(r.path ?? ""), lcp: n(r.lcp), inp: n(r.inp), cls: n(r.cls), fcp: n(r.fcp), ttfb: n(r.ttfb) };
+}
 
 /** A ClickHouse type for a value bound to a placeholder, and the value as ClickHouse reads a parameter. */
 function typed(value: unknown): { type: string; text: string } {
@@ -781,6 +800,25 @@ export class ClickHouseStore extends SqlStore {
   override hourly(...a: Parameters<SqlStore["hourly"]>) {
     return this.visits.hourly(...a);
   }
+  // Core Web Vitals are kept in ClickHouse, beside the visits their filters and countries read.
+  override async insertVitals(row: VitalsRow): Promise<void> {
+    await this.clickhouse.insert("rl_vitals_rows", [{ ...row, path: clip(row.path, 1000), at: Date.now() }]);
+  }
+  override vitalsHistogram(...a: Parameters<SqlStore["vitalsHistogram"]>) {
+    return this.visits.vitalsHistogram(...a);
+  }
+  override vitalsPassed(...a: Parameters<SqlStore["vitalsPassed"]>) {
+    return this.visits.vitalsPassed(...a);
+  }
+  override vitalsPages(...a: Parameters<SqlStore["vitalsPages"]>) {
+    return this.visits.vitalsPages(...a);
+  }
+  override vitalsCountries(...a: Parameters<SqlStore["vitalsCountries"]>) {
+    return this.visits.vitalsCountries(...a);
+  }
+  override vitalsCountryHistogram(...a: Parameters<SqlStore["vitalsCountryHistogram"]>) {
+    return this.visits.vitalsCountryHistogram(...a);
+  }
   override realtime(...a: Parameters<SqlStore["realtime"]>) {
     return this.visits.realtime(...a);
   }
@@ -1043,6 +1081,7 @@ export class ClickHouseStore extends SqlStore {
 
   /** A site's visits and events go from ClickHouse, then everything else from the other store. */
   override async deleteSite(id: string): Promise<void> {
+    await this.clickhouse.mutate("rl_vitals_rows", `DELETE FROM rl_vitals_rows WHERE site = ?`, [id]);
     await this.clickhouse.mutate("rl_events", `DELETE FROM rl_events WHERE site = ?`, [id]);
     await this.clickhouse.mutate("rl_visits", `DELETE FROM rl_visits WHERE site = ?`, [id]);
     this.keys.clear();
@@ -1057,6 +1096,10 @@ export class ClickHouseStore extends SqlStore {
     // The other store too: until drop-old empties it, it still holds the visits from before ClickHouse took
     // over, and those are no more to be kept than ClickHouse's. Cheap when it holds none that old.
     await this.rows.dropBefore(site, ts);
+    // Vitals go by their own time, looked for first as the visits are, so retention costs nothing when none are that old.
+    if ((await this.clickhouse.all(`SELECT 1 AS x FROM rl_vitals_rows WHERE site = ? AND ts < ? LIMIT 1`, [site, ts])).length) {
+      await this.clickhouse.mutate("rl_vitals_rows", `DELETE FROM rl_vitals_rows WHERE site = ? AND ts < ?`, [site, ts]);
+    }
     // Only the months before the cutoff are read, which once retention has run hold nothing.
     const any = await this.clickhouse.all(
       `SELECT 1 AS x FROM (SELECT 1 FROM rl_visits WHERE site = ? AND started_at < ? LIMIT 1 UNION ALL SELECT 1 FROM rl_events WHERE site = ? AND ts < ? LIMIT 1)`,
@@ -1073,6 +1116,11 @@ export class ClickHouseStore extends SqlStore {
     await this.clickhouse.mutate(
       "rl_events",
       `DELETE FROM rl_events WHERE site = ? AND ts >= ? AND ts < ? AND session <> '' AND session NOT IN (SELECT id FROM rl_visits WHERE site = ?)`,
+      [site, from, until, site],
+    );
+    await this.clickhouse.mutate(
+      "rl_vitals_rows",
+      `DELETE FROM rl_vitals_rows WHERE site = ? AND ts >= ? AND ts < ? AND session <> '' AND session NOT IN (SELECT id FROM rl_visits WHERE site = ?)`,
       [site, from, until, site],
     );
   }
@@ -1312,6 +1360,8 @@ export class ClickHouseStore extends SqlStore {
       this.still();
       await this.clickhouse.mutate("rl_visits", `DELETE FROM rl_visits WHERE started_at >= ? AND started_at < ?`, [from, to]);
       await this.clickhouse.mutate("rl_events", `DELETE FROM rl_events WHERE ts >= ? AND ts < ? AND id >= ${COPIED_ID}`, [from, to]);
+      // Vitals before the move began came only from the copy, so the piece's are cleared to be copied again.
+      await this.clickhouse.mutate("rl_vitals_rows", `DELETE FROM rl_vitals_rows WHERE ts >= ? AND ts < ?`, [from, to]);
     }
     for (const site of sites) await this.copyPiece(site, from, to);
     this.still();
@@ -1354,6 +1404,21 @@ export class ClickHouseStore extends SqlStore {
       const last = rows[rows.length - 1]!;
       next = { ts: Number(last.ts), id: Number(last.row_id) };
     }
+    // The piece's Core Web Vitals, by their own time.
+    let mark: { ts: number; id: number } | null = null;
+    for (;;) {
+      const rows: Array<Record<string, unknown>> = await this.db.all(
+        `SELECT id AS row_id, site, ts, session, pageview, path, lcp, inp, cls, fcp, ttfb FROM rl_vitals
+         WHERE site = ? AND ts >= ? AND ts < ?${mark ? " AND (ts > ? OR (ts = ? AND id > ?))" : ""} ORDER BY ts, id LIMIT ${COPY_BATCH}`,
+        [site, from, to, ...(mark ? [mark.ts, mark.ts, mark.id] : [])],
+      );
+      if (!rows.length) break;
+      this.still();
+      await this.clickhouse.insert("rl_vitals_rows", rows.map(vitalsFrom), { batched: true });
+      if (rows.length < COPY_BATCH) break;
+      const last = rows[rows.length - 1]!;
+      mark = { ts: Number(last.ts), id: Number(last.row_id) };
+    }
   }
 
   /**
@@ -1392,7 +1457,7 @@ export class ClickHouseStore extends SqlStore {
       await this.rows.clearRollups(site);
     }
     // Rows of sites deleted since, which nothing reads, and the rollups, which ClickHouse does without.
-    for (const table of ["rl_events", "rl_sessions"]) await this.db.run(`DELETE FROM ${table} WHERE site NOT IN (SELECT id FROM rl_sites)`);
+    for (const table of ["rl_events", "rl_sessions", "rl_vitals"]) await this.db.run(`DELETE FROM ${table} WHERE site NOT IN (SELECT id FROM rl_sites)`);
     for (const table of ["rl_rollups", "rl_rollup_days"]) await this.db.run(`DELETE FROM ${table}`);
   }
 
@@ -1402,7 +1467,7 @@ export class ClickHouseStore extends SqlStore {
       await this.rows.dropBefore(site, Number.MAX_SAFE_INTEGER);
       await this.rows.clearRollups(site);
     }
-    for (const table of ["rl_events", "rl_sessions", "rl_rollups", "rl_rollup_days"]) await this.db.run(`DELETE FROM ${table}`);
+    for (const table of ["rl_events", "rl_sessions", "rl_vitals", "rl_rollups", "rl_rollup_days"]) await this.db.run(`DELETE FROM ${table}`);
   }
 
   /**
@@ -1438,6 +1503,7 @@ export class ClickHouseStore extends SqlStore {
     }
     await this.clickhouse.run(`TRUNCATE TABLE rl_visits`);
     await this.clickhouse.run(`TRUNCATE TABLE rl_events`);
+    await this.clickhouse.run(`TRUNCATE TABLE rl_vitals_rows`);
     this.keys.clear();
     this.moved = false;
     // Switched on again later, ClickHouse copies everything afresh.
@@ -1482,6 +1548,18 @@ export class ClickHouseStore extends SqlStore {
           const last = rows[rows.length - 1]!;
           next = { ts: Number(last.ts), id: String(last.row_id) };
         }
+      }
+      // The site's Core Web Vitals, the latest report of each page load, in pages by page load.
+      let last = "";
+      for (;;) {
+        const rows: Array<Record<string, unknown>> = await this.clickhouse.all(
+          `SELECT ${VITALS_COLUMNS.join(", ")} FROM rl_vitals WHERE site = ? AND pageview > ? ORDER BY pageview LIMIT ${COPY_BATCH}`,
+          [site, last],
+        );
+        if (!rows.length) break;
+        await this.insertRows("rl_vitals", [...VITALS_COLUMNS], rows);
+        if (rows.length < COPY_BATCH) break;
+        last = String(rows[rows.length - 1]!.pageview);
       }
     }
   }

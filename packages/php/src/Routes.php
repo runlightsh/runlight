@@ -63,7 +63,7 @@ final class Routes
     /** The header an embedded dashboard sends its session in. */
     public const EMBED_HEADER = 'x-runlight-embed';
     /** What a share, or the dashboard inside a CMS, can read: one site's reports, nothing that changes anything. */
-    public const SHARED_PATHS = ['/api/sites', '/api/icon', '/api/realtime', '/api/stats', '/api/series', '/api/rhythm', '/api/breakdown', '/api/goals', '/api/event-props', '/api/export', '/api/funnels', '/api/journeys'];
+    public const SHARED_PATHS = ['/api/sites', '/api/icon', '/api/realtime', '/api/stats', '/api/series', '/api/rhythm', '/api/breakdown', '/api/goals', '/api/event-props', '/api/export', '/api/funnels', '/api/journeys', '/api/vitals'];
     /** Where the tracker's click rules go; the script ships with this string in their place. */
     private const RULES_PLACEHOLDER = '"__RUNLIGHT_RULES__"';
     /** Where the picker's one allowed receiver goes, the dashboard origin its ticket names. */
@@ -606,7 +606,7 @@ final class Routes
         return "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"robots\" content=\"noindex\">\n<title>Runlight</title>\n"
             . '<link rel="icon" href="' . Brand::runlightIcon() . "\">\n"
             . "<link rel=\"stylesheet\" href=\"$b/assets/app.$hash.css\">\n</head>\n<body>\n"
-            . "<div id=\"app\" data-base=\"$b\"$attributes data-world=\"$b/assets/world." . self::hash('worldHash') . '.json" data-locales="' . self::escapeAttr(self::localeUrls($base)) . "\"></div>\n"
+            . "<div id=\"app\" data-base=\"$b\"$attributes data-world=\"$b/assets/world." . self::hash('worldHash') . ".json\" data-places=\"$b/assets/places." . self::hash('placesHash') . '.json" data-locales="' . self::escapeAttr(self::localeUrls($base)) . "\"></div>\n"
             . "<script type=\"module\" src=\"$b/assets/app.$hash.js\"></script>\n</body>\n</html>\n";
     }
 
@@ -1392,10 +1392,19 @@ final class Routes
         $this->rl->init();
         $sites = $siteId !== null ? array_values(array_filter($this->sites(), fn (array $s) => $s['id'] === $siteId)) : ($this->rl->managedSites ? [] : $this->sites());
         $rules = Json::encode((object) Goals::clickRules($sites, $this->store()->goals()));
-        $tracker = self::asset('tracker.js');
+        // With Core Web Vitals on, the build that measures them. A script for every site of an app's own install
+        // has them when any of its sites does, and the others' vitals are let go when they come in.
+        $vitals = false;
+        foreach ($sites as $site) {
+            if ($this->rl->vitals($site['id'])) {
+                $vitals = true;
+                break;
+            }
+        }
+        $tracker = self::asset($vitals ? 'tracker-vitals.js' : 'tracker.js');
         $at = strpos($tracker, self::RULES_PLACEHOLDER);
         $body = $at === false ? $tracker : substr_replace($tracker, $rules, $at, strlen(self::RULES_PLACEHOLDER));
-        $script = ['body' => $body, 'etag' => '"' . self::hash('trackerHash') . '-' . substr(Hash::sha256($rules), 0, 8) . '"', 'at' => $this->rl->now()];
+        $script = ['body' => $body, 'etag' => '"' . self::hash($vitals ? 'trackerVitalsHash' : 'trackerHash') . '-' . substr(Hash::sha256($rules), 0, 8) . '"', 'at' => $this->rl->now()];
         // One entry per site at most; a query naming no real site gets the empty script without filling the map.
         if ($siteId === null || $sites) {
             $this->trackers[$key] = $script;
@@ -2737,6 +2746,10 @@ final class Routes
         if (!($signals instanceof Undefined) && !is_bool($signals)) {
             return self::coded('privacySignals is true or false', 'privacy_signals_bad', 400);
         }
+        $vitals = Js::get($body, 'vitals');
+        if (!($vitals instanceof Undefined) && !is_bool($vitals)) {
+            return self::coded('vitals is true or false', 'vitals_bad', 400);
+        }
         $id = self::decodePart($rawId);
         if ($id === null) {
             return self::coded('Unknown site', 'unknown_site', 404);
@@ -2751,6 +2764,9 @@ final class Routes
             }
             if (!($signals instanceof Undefined)) {
                 $forward['privacySignals'] = $signals;
+            }
+            if (!($vitals instanceof Undefined)) {
+                $forward['vitals'] = $vitals;
             }
             if (self::defined($body, 'timezone') && Js::string(Js::get($body, 'timezone')) !== ($rl->site($id)['timezone'] ?? null)) {
                 $forward['timezone'] = Js::string(Js::get($body, 'timezone'));
@@ -2778,6 +2794,9 @@ final class Routes
             if ($remote === null && !($signals instanceof Undefined)) {
                 $patch['privacySignals'] = $signals === true;
             }
+            if ($remote === null && !($vitals instanceof Undefined)) {
+                $patch['vitals'] = $vitals === true;
+            }
             if (self::defined($body, 'name')) {
                 $patch['name'] = Js::string(Js::get($body, 'name'));
             }
@@ -2788,6 +2807,10 @@ final class Routes
                 $patch['hostnames'] = self::plain(Js::get($body, 'hostnames'));
             }
             $site = $rl->updateSite($id, $patch);
+            // A site that turned Core Web Vitals on or off gets the other tracker from now on.
+            if (!($vitals instanceof Undefined)) {
+                $this->trackers = [];
+            }
             // A connected site answers as the list shows it, so the dashboard keeps its install and domains.
             if ($remote !== null) {
                 $site['remote'] = $remote['url'];
@@ -2869,6 +2892,8 @@ final class Routes
                     // Whether hits asking not to be tracked are dropped; left out like retention when a connected install does not say.
                     $row['privacySignals'] = $remote !== null ? self::field($rl->remoteInfo($site['id']), 'privacySignals') : $rl->privacySignals($site['id']);
                 }
+                // Whether the site measures Core Web Vitals. A share sees it too, so its dashboard shows the box or not.
+                $row['vitals'] = $remote !== null ? self::field($rl->remoteInfo($site['id']), 'vitals') : $rl->vitals($site['id']);
                 // Whether a connected install still takes this server's token, so the dashboard offers to connect it
                 // again only when it no longer does.
                 if ($remote !== null && $shared === null) {
@@ -2876,8 +2901,10 @@ final class Routes
                 }
                 $sites[] = $row;
             }
+            // How large the tracker is gzipped, plain and with Core Web Vitals, for the setting that says what turning them on costs.
+            $tracker = ['bytes' => Version::build()['trackerBytes'], 'vitalsBytes' => Version::build()['trackerVitalsBytes']];
             // A share never learns how the install is run.
-            return self::json($shared !== null ? ['sites' => $sites] : ['sites' => $sites, 'managed' => !isset($scoped['site']) && $rl->managedSites]);
+            return self::json($shared !== null ? ['sites' => $sites] : ['sites' => $sites, 'managed' => !isset($scoped['site']) && $rl->managedSites, 'tracker' => $tracker]);
         }
 
         $site = $shared !== null ? $rl->site($shared['site']) : ($only !== null ? $rl->site($params->get('site') ?? $only) : $this->querySite($url));
@@ -2890,9 +2917,11 @@ final class Routes
         $remote = $rl->remote($site['id']);
         // A share link or an embedded dashboard sees how many are here now and what they read, but not the feed of
         // each visit, with its time and city, since anyone with the link could watch one person's way through the site.
+        // Cities go too, which with few visitors can say as much as the feed would.
         $unfeed = static function (array $live) use ($shared): array {
             if ($shared !== null) {
                 $live['recent'] = [];
+                unset($live['cities']);
             }
             return $live;
         };
@@ -2924,7 +2953,13 @@ final class Routes
         }
 
         if ($path === '/api/realtime') {
-            return self::json($unfeed($store->realtime($site['id'], $rl->now())));
+            $live = $store->realtime($site['id'], $rl->now());
+            // Cities only when asked for, as the dashboard asks: a hub older than this passes a share link's request
+            // through and empties only the feed, so an answer it did not ask for must not carry them.
+            if ($params->get('cities') !== '1') {
+                unset($live['cities']);
+            }
+            return self::json($unfeed($live));
         }
 
         // Statistics that fit the data, for an app that never runs the scheduled check (at most hourly).
@@ -2984,6 +3019,11 @@ final class Routes
             // Comparison points line up with the main ones by position.
             $previous = $compared !== null ? array_slice($store->series($query, Time::buckets($compared, $site['timezone'])), 0, count($points)) : Undefined::value();
             return self::json(['site' => $site['id'], 'range' => $rangeOut, 'compare' => $compareOut, 'points' => $points, 'previous' => $previous]);
+        }
+
+        if ($path === '/api/vitals') {
+            $report = Vitals::report($store, $query, Time::buckets($range, $site['timezone']), $before);
+            return self::json(['site' => $site['id'], 'range' => $rangeOut, 'compare' => $compareOut, 'measuring' => $rl->vitals($site['id']), ...$report]);
         }
 
         if ($path === '/api/rhythm') {
@@ -3236,6 +3276,9 @@ final class Routes
 
         if ($path === '/assets/world.' . self::hash('worldHash') . '.json' && $method === 'GET') {
             return new Response(self::asset('world.json'), 200, ['content-type' => 'application/json; charset=utf-8', 'cache-control' => 'public, max-age=31536000, immutable']);
+        }
+        if ($path === '/assets/places.' . self::hash('placesHash') . '.json' && $method === 'GET') {
+            return new Response(self::asset('places.json'), 200, ['content-type' => 'application/json; charset=utf-8', 'cache-control' => 'public, max-age=31536000, immutable']);
         }
 
         if (preg_match('/^\/assets\/locale\.([a-z]{2,3})\.([a-f0-9]+)\.json\z/', $path, $locale) && $locale[2] === self::hash('localesHash') && Js::truthy(self::locales()[$locale[1]] ?? null) && $method === 'GET') {

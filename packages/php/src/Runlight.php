@@ -158,6 +158,8 @@ final class Runlight
     private array $remoteSeen = [];
     /** @var array<string, array{at: int, on: bool}> each site's privacySignals as tracker hits read it, kept for half a minute */
     private array $signalCache = [];
+    /** @var array<string, array{at: int, on: bool}> each site's vitals setting as vitals hits read it, kept for half a minute */
+    private array $vitalsCache = [];
     /** @var array<string, array{name?: string, timezone?: string}> */
     private array $overrides = [];
     /** @var (callable(string): ?array)|null */
@@ -686,11 +688,11 @@ final class Runlight
     /**
      * What a connected install says about its site: its last visit, how long it keeps visits, and whether
      * it drops hits that ask not to be tracked, asked at most once a minute. Retention is Undefined while the
-     * install cannot be reached, privacySignals is Undefined when the install does not say, and `connection`
+     * install cannot be reached, privacySignals and vitals are Undefined when the install does not say, and `connection`
      * says whether it answered ("ok"), refused this server's token ("refused"), or could not be reached
      * ("unreachable").
      *
-     * @return array{lastSeen: int|float|null, retentionMonths: int|float|null|Undefined, privacySignals: bool|Undefined, connection: string}|null
+     * @return array{lastSeen: int|float|null, retentionMonths: int|float|null|Undefined, privacySignals: bool|Undefined, vitals: bool|Undefined, connection: string}|null
      */
     public function remoteInfo(string $id): ?array
     {
@@ -703,7 +705,7 @@ final class Runlight
             unset($cached['at']);
             return $cached;
         }
-        $info = ['lastSeen' => $cached['lastSeen'] ?? null, 'retentionMonths' => Undefined::value(), 'privacySignals' => Undefined::value(), 'connection' => 'unreachable'];
+        $info = ['lastSeen' => $cached['lastSeen'] ?? null, 'retentionMonths' => Undefined::value(), 'privacySignals' => Undefined::value(), 'vitals' => Undefined::value(), 'connection' => 'unreachable'];
         try {
             $answer = Safefetch::installFetch("{$remote['url']}/api/sites", ['headers' => ['authorization' => "Bearer {$remote['token']}"], 'timeoutMs' => 8000, 'maxBytes' => self::REMOTE_MAX_BYTES, 'local' => $this->localInstalls], $this->fetcher);
             if ($answer->status === 401 || $answer->status === 403) {
@@ -723,6 +725,7 @@ final class Runlight
                         'lastSeen' => $s['lastSeen'] ?? null,
                         'retentionMonths' => $s['retentionMonths'] ?? null,
                         'privacySignals' => array_key_exists('privacySignals', $s) ? $s['privacySignals'] === true : Undefined::value(),
+                        'vitals' => array_key_exists('vitals', $s) ? $s['vitals'] === true : Undefined::value(),
                         'connection' => 'ok',
                     ];
                     break;
@@ -939,6 +942,8 @@ final class Runlight
         $this->store->setSetting("retention:$id", null);
         $this->store->setSetting("signals:$id", null);
         unset($this->signalCache[$id]);
+        $this->store->setSetting("vitals:$id", null);
+        unset($this->vitalsCache[$id]);
         $this->store->setSetting("observe-key:$id", null);
         $this->store->setSetting("rollup-zone:$id", null);
         $this->store->setSetting("orphans-swept:$id", null);
@@ -965,7 +970,7 @@ final class Runlight
      * built days and a shorter retention deletes visits, and pruning starts only once saved.
      * A key left out of `$patch` is left alone, as TS's undefined is.
      *
-     * @param array{name?: mixed, timezone?: mixed, hostnames?: mixed, retentionMonths?: int|float|null, privacySignals?: mixed} $patch
+     * @param array{name?: mixed, timezone?: mixed, hostnames?: mixed, retentionMonths?: int|float|null, privacySignals?: mixed, vitals?: mixed} $patch
      */
     public function updateSite(string $id, array $patch): array
     {
@@ -1003,6 +1008,9 @@ final class Runlight
         if (array_key_exists('privacySignals', $patch)) {
             $this->checkPrivacySignals($id, $patch['privacySignals']);
         }
+        if (array_key_exists('vitals', $patch)) {
+            $this->checkVitals($id, $patch['vitals']);
+        }
         if ($timezone !== null && $timezone !== ($this->site($id)['timezone'] ?? null)) {
             $this->zoneChanged($id, $timezone);
         }
@@ -1036,7 +1044,49 @@ final class Runlight
         if (array_key_exists('privacySignals', $patch)) {
             $this->setPrivacySignals($id, $patch['privacySignals']);
         }
+        if (array_key_exists('vitals', $patch)) {
+            $this->setVitals($id, $patch['vitals']);
+        }
         return $this->site($id);
+    }
+
+    /**
+     * Whether a site measures Core Web Vitals. Off unless it is turned on: its tracker then has the code that
+     * measures them built in, which makes it a little larger (see build.json's trackerVitalsBytes).
+     */
+    public function vitals(string $site): bool
+    {
+        return $this->store->setting("vitals:$site") === '1';
+    }
+
+    private function checkVitals(string $site, mixed $on): void
+    {
+        if ($this->site($site) === null || isset($this->remotes[$site])) {
+            throw new SettingsError('Unknown site', 'unknown_site');
+        }
+        if (!is_bool($on)) {
+            throw new SettingsError('vitals is true or false', 'vitals_bad');
+        }
+    }
+
+    public function setVitals(string $site, mixed $on): void
+    {
+        $this->checkVitals($site, $on);
+        $this->store->setSetting("vitals:$site", $on ? '1' : null);
+        unset($this->vitalsCache[$site]);
+    }
+
+    /** The setting as vitals hits read it, kept for half a minute so each costs no query. */
+    private function measuresVitals(string $site): bool
+    {
+        $now = $this->now();
+        $cached = $this->vitalsCache[$site] ?? null;
+        if ($cached !== null && $now - $cached['at'] < 30_000) {
+            return $cached['on'];
+        }
+        $on = $this->vitals($site);
+        $this->vitalsCache[$site] = ['at' => $now, 'on' => $on];
+        return $on;
     }
 
     /**
@@ -1686,6 +1736,10 @@ final class Runlight
             $this->engagement($site, $payload, $now, $done);
             return;
         }
+        if ($payload['kind'] === 'vitals') {
+            $this->recordVitals($site, $payload, $now);
+            return;
+        }
 
         $page = Sources::parsePage($url);
         $session = $done['session'] ?? null;
@@ -2028,6 +2082,23 @@ final class Runlight
             'scroll' => $payload['scroll'] ?? null,
             'link' => '',
         ]);
+    }
+
+    /**
+     * Records a page's Core Web Vitals, on a site that measures them, against the pageview they were measured on.
+     * One that names no pageview Runlight recorded, or one from a visit too old for reports to look at, is let go.
+     */
+    private function recordVitals(array $site, array $payload, int $now): void
+    {
+        if ($payload['vitals'] === null || !$this->measuresVitals($site['id'])) {
+            return;
+        }
+        $pageview = $this->store->pageview($site['id'], $payload['pageviewId']);
+        if ($pageview === null || $now - $pageview['startedAt'] >= SqlStore::EVENT_TAIL_MS) {
+            return;
+        }
+        // At the page load's own time, however late the report came, so a page load counts on the day it happened.
+        $this->store->insertVitals(['site' => $site['id'], 'ts' => $pageview['ts'], 'session' => $pageview['session'], 'pageview' => $payload['pageviewId'], 'path' => $pageview['path'], ...$payload['vitals']]);
     }
 
     /**

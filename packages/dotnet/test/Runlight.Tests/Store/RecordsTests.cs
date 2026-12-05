@@ -197,7 +197,7 @@ public sealed class RecordsTests : StoreTestCase
         Assert.Equal(30, minutes.Count);
         Same(2, minutes[26]);
         var recent = live.Arr("recent")!;
-        Same(new JsObject { ["ts"] = t + 1000, ["kind"] = "event", ["path"] = "/pricing", ["name"] = "Signup", ["country"] = "GB", ["city"] = "London", ["source"] = "Google", ["device"] = "Desktop" }, recent[0]);
+        Same(new JsObject { ["ts"] = t + 1000, ["kind"] = "event", ["path"] = "/pricing", ["name"] = "Signup", ["country"] = "GB", ["city"] = "London", ["source"] = "Google", ["device"] = "Desktop", ["browser"] = "Chrome" }, recent[0]);
         Assert.Equal(3, recent.Count);
     }
 

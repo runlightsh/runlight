@@ -49,7 +49,7 @@ module Runlight
     EMBED_HEADER = "x-runlight-embed"
     # What a share, or the dashboard inside a CMS, can read: one site's reports, nothing that changes anything.
     SHARED_PATHS = %w[/api/sites /api/icon /api/realtime /api/stats /api/series /api/rhythm /api/breakdown /api/goals
-                      /api/event-props /api/export /api/funnels /api/journeys].freeze
+                      /api/event-props /api/export /api/funnels /api/journeys /api/vitals].freeze
     # Where the tracker's click rules go; the script ships with this string in their place.
     RULES_PLACEHOLDER = '"__RUNLIGHT_RULES__"'
     # Where the picker's one allowed receiver goes, the dashboard origin its ticket names.
@@ -425,7 +425,7 @@ module Runlight
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"robots\" content=\"noindex\">\n<title>Runlight</title>\n" \
           "<link rel=\"icon\" href=\"#{Brand.runlight_icon}\">\n" \
           "<link rel=\"stylesheet\" href=\"#{b}/assets/app.#{hash}.css\">\n</head>\n<body>\n" \
-          "<div id=\"app\" data-base=\"#{b}\"#{attributes} data-world=\"#{b}/assets/world.#{build_hash("worldHash")}.json\" data-locales=\"#{escape_attr(locale_urls(base))}\"></div>\n" \
+          "<div id=\"app\" data-base=\"#{b}\"#{attributes} data-world=\"#{b}/assets/world.#{build_hash("worldHash")}.json\" data-places=\"#{b}/assets/places.#{build_hash("placesHash")}.json\" data-locales=\"#{escape_attr(locale_urls(base))}\"></div>\n" \
           "<script type=\"module\" src=\"#{b}/assets/app.#{hash}.js\"></script>\n</body>\n</html>\n"
       end
 
@@ -1193,8 +1193,11 @@ module Runlight
                  sites.select { |s| s["id"] == site_id }
                end
       rules = Json.encode(Goals.click_rules(chosen, store.goals))
-      body = replace_once(asset("tracker.js"), RULES_PLACEHOLDER, rules)
-      script = { "body" => body, "etag" => "\"#{build_hash("trackerHash")}-#{Hashing.sha256(rules)[0, 8]}\"", "at" => @rl.now }
+      # With Core Web Vitals on, the build that measures them. A script for every site of an app's own install
+      # has them when any of its sites does, and the others' vitals are let go when they come in.
+      vitals = chosen.any? { |s| @rl.vitals(s["id"]) }
+      body = replace_once(asset(vitals ? "tracker-vitals.js" : "tracker.js"), RULES_PLACEHOLDER, rules)
+      script = { "body" => body, "etag" => "\"#{build_hash(vitals ? "trackerVitalsHash" : "trackerHash")}-#{Hashing.sha256(rules)[0, 8]}\"", "at" => @rl.now }
       # One entry per site at most; a query naming no real site gets the empty script without filling the map.
       @trackers[key] = script if site_id.nil? || !chosen.empty?
       script
@@ -2391,6 +2394,8 @@ module Runlight
       unless signals.equal?(UNDEFINED) || signals == true || signals == false
         return coded("privacySignals is true or false", "privacy_signals_bad", 400)
       end
+      vitals = Js.get(body, "vitals")
+      return coded("vitals is true or false", "vitals_bad", 400) unless vitals.equal?(UNDEFINED) || vitals == true || vitals == false
       id = decode_part(raw_id)
       return coded("Unknown site", "unknown_site", 404) if id.nil?
 
@@ -2401,6 +2406,7 @@ module Runlight
         forward = {}
         forward["retentionMonths"] = retention unless retention.equal?(UNDEFINED)
         forward["privacySignals"] = signals unless signals.equal?(UNDEFINED)
+        forward["vitals"] = vitals unless vitals.equal?(UNDEFINED)
         if given?(body, "timezone") && Js.string(Js.get(body, "timezone")) != rl.site(id)&.[]("timezone")
           forward["timezone"] = Js.string(Js.get(body, "timezone"))
         end
@@ -2421,10 +2427,13 @@ module Runlight
         patch = {}
         patch["retentionMonths"] = retention.nil? ? nil : Js.number(retention) if remote.nil? && !retention.equal?(UNDEFINED)
         patch["privacySignals"] = signals == true if remote.nil? && !signals.equal?(UNDEFINED)
+        patch["vitals"] = vitals == true if remote.nil? && !vitals.equal?(UNDEFINED)
         patch["name"] = Js.string(Js.get(body, "name")) if given?(body, "name")
         patch["timezone"] = Js.string(Js.get(body, "timezone")) if given?(body, "timezone")
         patch["hostnames"] = plain(Js.get(body, "hostnames")) if given?(body, "hostnames") && rl.managed_sites
         site = rl.update_site(id, patch).dup
+        # A site that turned Core Web Vitals on or off gets the other tracker from now on.
+        @trackers = {} unless vitals.equal?(UNDEFINED)
         # A connected site answers as the list shows it, so the dashboard keeps its install and domains.
         unless remote.nil?
           site["remote"] = remote["url"]
@@ -2495,13 +2504,19 @@ module Runlight
           row["retentionMonths"] = remote.nil? ? rl.retention(site["id"]) : field(rl.remote_info(site["id"]), "retentionMonths") if shared.nil?
           # Whether hits asking not to be tracked are dropped; left out like retention when a connected install does not say.
           row["privacySignals"] = remote.nil? ? rl.privacy_signals(site["id"]) : field(rl.remote_info(site["id"]), "privacySignals") if shared.nil?
+          # Whether the site measures Core Web Vitals. A share sees it too, so its dashboard shows the box or not.
+          row["vitals"] = remote.nil? ? rl.vitals(site["id"]) : field(rl.remote_info(site["id"]), "vitals")
           # Whether a connected install still takes this server's token, so the dashboard offers to connect it
           # again only when it no longer does.
           row["connection"] = field(rl.remote_info(site["id"]), "connection") if !remote.nil? && shared.nil?
           row
         end
         # A share never learns how the install is run.
-        return json(shared.nil? ? { "sites" => rows, "managed" => !(scoped && scoped["site"]) && rl.managed_sites } : { "sites" => rows })
+        return json({ "sites" => rows }) unless shared.nil?
+
+        # How large the tracker is gzipped, plain and with Core Web Vitals, for the setting that says what turning them on costs.
+        tracker = { "bytes" => Version.build["trackerBytes"], "vitalsBytes" => Version.build["trackerVitalsBytes"] }
+        return json({ "sites" => rows, "managed" => !(scoped && scoped["site"]) && rl.managed_sites, "tracker" => tracker })
       end
 
       site = if !shared.nil?
@@ -2517,7 +2532,8 @@ module Runlight
       remote = rl.remote(site["id"])
       # A share link or an embedded dashboard sees how many are here now and what they read, but not the feed of
       # each visit, with its time and city, since anyone with the link could watch one person's way through the site.
-      unfeed = ->(live) { shared.nil? ? live : live.merge("recent" => []) }
+      # Cities go too, which with few visitors can say as much as the feed would.
+      unfeed = ->(live) { shared.nil? ? live : live.merge("recent" => []).except("cities") }
       unless remote.nil?
         live_for_share = path == "/api/realtime" && !shared.nil?
         answer = pass_through(remote, path, url, request, live_for_share ? REALTIME_MAX_BYTES : nil)
@@ -2549,7 +2565,13 @@ module Runlight
         })
       end
 
-      return json(unfeed.call(store.realtime(site["id"], @rl.now))) if path == "/api/realtime"
+      if path == "/api/realtime"
+        live = store.realtime(site["id"], @rl.now)
+        # Cities only when asked for, as the dashboard asks: a hub older than this passes a share link's request
+        # through and empties only the feed, so an answer it did not ask for must not carry them.
+        live.delete("cities") unless params.get("cities") == "1"
+        return json(unfeed.call(live))
+      end
 
       # Statistics that fit the data, for an app that never runs the scheduled check (at most hourly).
       @rl.freshen_statistics
@@ -2612,6 +2634,11 @@ module Runlight
         # Comparison points line up with the main ones by position.
         previous = compared.nil? ? UNDEFINED : store.series(query, Dates.buckets(compared, site["timezone"])).first(points.length)
         return json({ "site" => site["id"], "range" => range_out, "compare" => compare_out, "points" => points, "previous" => previous })
+      end
+
+      if path == "/api/vitals"
+        report = Vitals.report(store, query, Dates.buckets(range, site["timezone"]), before)
+        return json({ "site" => site["id"], "range" => range_out, "compare" => compare_out, "measuring" => rl.vitals(site["id"]) }.merge(report))
       end
 
       if path == "/api/rhythm"
@@ -2797,6 +2824,9 @@ module Runlight
 
       if path == "/assets/world.#{build_hash("worldHash")}.json" && method == "GET"
         return Http::Response.new(asset("world.json"), status: 200, headers: { "content-type" => "application/json; charset=utf-8", "cache-control" => "public, max-age=31536000, immutable" })
+      end
+      if path == "/assets/places.#{build_hash("placesHash")}.json" && method == "GET"
+        return Http::Response.new(asset("places.json"), status: 200, headers: { "content-type" => "application/json; charset=utf-8", "cache-control" => "public, max-age=31536000, immutable" })
       end
 
       locale = path.match(%r{\A/assets/locale\.([a-z]{2,3})\.([a-f0-9]+)\.json\z})

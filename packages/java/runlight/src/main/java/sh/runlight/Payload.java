@@ -9,9 +9,14 @@ import sh.runlight.http.Url;
 /**
  * What the tracker sends, after validation. Anything malformed is dropped.
  *
- * <p>A payload is an object with kind (pageview, event, or engagement), site, url (a {@link Url}),
- * referrer, title, screenWidth and screenHeight (a number or null), language, name, props (an
- * object of strings, or null), pageviewId, engagedMs, and scroll (a number or null).
+ * <p>A payload is an object with kind (pageview, event, engagement, or vitals), site, url (a {@link
+ * Url}), referrer, title, screenWidth and screenHeight (a number or null), language, name, props
+ * (an object of strings, or null), pageviewId, engagedMs, scroll (a number or null), and vitals.
+ *
+ * <p>vitals is null but on a vitals hit, where it is the page's Core Web Vitals as they are stored:
+ * lcp, inp, cls, fcp, and ttfb, times in milliseconds and layout shift in thousandths, each rounded
+ * (see {@link #roundVital}), or null when the browser could not measure it. INP is null on a page
+ * nobody interacted with.
  */
 public final class Payload {
   private Payload() {}
@@ -22,6 +27,9 @@ public final class Payload {
   private static final long MAX_ENGAGED_MS = 30 * 60 * 1000;
 
   private static final int MAX_PROPS = 30;
+
+  /** No page takes a minute to paint; anything longer is a clock that jumped, and is dropped. */
+  private static final double MAX_VITAL_MS = 60_000;
 
   private static final Pattern ID = Pattern.compile("^[a-z0-9]+\\z", Pattern.CASE_INSENSITIVE);
 
@@ -124,6 +132,63 @@ public final class Payload {
   }
 
   /**
+   * A time as it is kept: rounded up to 10 ms, or 100 ms past ten seconds. Up, so a value never
+   * grades better than it was: Google's lines all fall on a step, and 2501 ms is kept as 2510, over
+   * the 2500 line, where rounding to the nearest would keep it as 2500, good. The steps keep the
+   * values a report sorts through few.
+   */
+  public static long roundVital(double ms) {
+    double step = ms <= 10_000 ? 10 : 100;
+    return (long) (Math.ceil(ms / step) * step);
+  }
+
+  /**
+   * Layout shift in thousandths, rounded up for the same reason: to one thousandth up to 1, then to
+   * ten, up to 10. Google's lines (0.1 and 0.25) fall on a step.
+   */
+  public static long roundShift(double score) {
+    // In whole ten-thousandths first, as the tracker sends it, so 0.07 is 700 and not
+    // 70.00000000000001 thousandths.
+    long tenThousandths = (long) Js.round(Math.min(10, score) * 10_000);
+    return tenThousandths <= 10_000
+        ? (long) Math.ceil(tenThousandths / 10.0)
+        : (long) Math.ceil(tenThousandths / 100.0) * 10;
+  }
+
+  private static Long time(Object value) {
+    if (!Js.isFinite(value)) {
+      return null;
+    }
+    double ms = ((Number) value).doubleValue();
+    return ms >= 0 && ms <= MAX_VITAL_MS ? roundVital(ms) : null;
+  }
+
+  private static Map<String, Object> vitals(Object value) {
+    if (!(value instanceof Map<?, ?> map)) {
+      return null;
+    }
+    Map<String, Object> v = Js.map(map);
+    Object c = v.get("c");
+    Long shift =
+        Js.isFinite(c) && ((Number) c).doubleValue() >= 0
+            ? roundShift(((Number) c).doubleValue())
+            : null;
+    Map<String, Object> out =
+        Json.object(
+            "lcp", time(v.get("l")),
+            "inp", time(v.get("i")),
+            "cls", shift,
+            "fcp", time(v.get("f")),
+            "ttfb", time(v.get("t")));
+    for (Object x : out.values()) {
+      if (x != null) {
+        return out;
+      }
+    }
+    return null;
+  }
+
+  /**
    * The events the tracker sends on its own for a link that was followed, each with the link as
    * url.
    */
@@ -157,7 +222,10 @@ public final class Payload {
     Map<String, Object> body = Js.map(parsed.value());
 
     Object kind = body.get("k");
-    if (!"pageview".equals(kind) && !"event".equals(kind) && !"engagement".equals(kind)) {
+    if (!"pageview".equals(kind)
+        && !"event".equals(kind)
+        && !"engagement".equals(kind)
+        && !"vitals".equals(kind)) {
       return null;
     }
 
@@ -178,24 +246,43 @@ public final class Payload {
     if (!pageviewId.isEmpty() && !ID.matcher(pageviewId).matches()) {
       return null;
     }
-    if (kind.equals("engagement") && pageviewId.isEmpty()) {
+    if ((kind.equals("engagement") || kind.equals("vitals")) && pageviewId.isEmpty()) {
+      return null;
+    }
+    Map<String, Object> measured = kind.equals("vitals") ? vitals(body.get("v")) : null;
+    if (kind.equals("vitals") && measured == null) {
       return null;
     }
 
     Long engaged = kind.equals("engagement") ? integer(body.get("e"), 0, MAX_ENGAGED_MS) : null;
     return Json.object(
-        "kind", kind,
-        "site", stored(body.get("s"), 64),
-        "url", url,
-        "referrer", str(body.get("r"), 2048),
-        "title", stored(body.get("t"), 500),
-        "screenWidth", integer(body.get("w"), 0, 20000),
-        "screenHeight", integer(body.get("h"), 0, 20000),
-        "language", stored(body.get("l"), 35),
-        "name", name,
-        "props", kind.equals("event") ? linkProps(name, props(body.get("p"))) : null,
-        "pageviewId", pageviewId,
-        "engagedMs", engaged == null ? 0L : engaged,
-        "scroll", integer(body.get("d"), 0, 100));
+        "kind",
+        kind,
+        "site",
+        stored(body.get("s"), 64),
+        "url",
+        url,
+        "referrer",
+        str(body.get("r"), 2048),
+        "title",
+        stored(body.get("t"), 500),
+        "screenWidth",
+        integer(body.get("w"), 0, 20000),
+        "screenHeight",
+        integer(body.get("h"), 0, 20000),
+        "language",
+        stored(body.get("l"), 35),
+        "name",
+        name,
+        "props",
+        kind.equals("event") ? linkProps(name, props(body.get("p"))) : null,
+        "pageviewId",
+        pageviewId,
+        "engagedMs",
+        engaged == null ? 0L : engaged,
+        "scroll",
+        integer(body.get("d"), 0, 100),
+        "vitals",
+        measured);
   }
 }

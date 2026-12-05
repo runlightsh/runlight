@@ -4,6 +4,13 @@ Every notable change to Runlight is listed here, newest first. The library, the 
 
 ## Unreleased
 
+### Added
+
+- Core Web Vitals. Turn on **Measure Core Web Vitals** in Settings, Core Web Vitals, and the tracker measures LCP, INP, CLS, FCP, and TTFB in visitors' browsers, the way Google's web-vitals library does, and keeps one set of numbers per page load. A **Core Web Vitals** box on the dashboard shows the share of page loads good on LCP, INP, and CLS at once, Google's verdict for the site, and a tile for each vital with its p75, grade, change, trend, and split. A tile opens the vital in full, with p50, p75, and p90, a histogram against Google's lines, the slowest pages and countries, the vital over time, and a switch for phones and desktops. The same `s.js` carries the measuring code while it is on, so the script goes from 2.0 kB to 2.7 kB gzipped, and the snippet stays the same. Times are kept rounded up, so a value never grades better than it was, and the numbers go with the site's retention. The report is also at `GET /api/vitals`, open to share links. Off by default.
+- The live view (**here now**) has a map with a dot for each place people are in now, on their city when it is known or else the middle of their state, province, or country, from Natural Earth's populated places. It also has a Devices tab, and each line of the feed names the browser and device. `GET /api/realtime` adds `devices`, a `browser` on each recent visit, and, with `cities=1`, `cities`. A share link gets no cities.
+- A link to the docs, in the dashboard's language, in the Settings sidebar.
+- A refreshed dashboard design, in light and dark.
+
 ### Fixed
 
 - A HEAD request for the tracker script (`s.js`) was answered 404, so uptime monitors, link checkers, and CDNs that ask with HEAD first reported the tracker as missing. It now gets the same status and headers as a GET, including the 304 for a matching etag, with no body. Browsers load the script with GET, so visitors were never affected.

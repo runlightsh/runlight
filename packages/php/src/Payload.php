@@ -9,10 +9,14 @@ use Runlight\Http\Url;
 /**
  * What the tracker sends, after validation. Anything malformed is dropped.
  *
- * A payload is an array{kind: 'pageview'|'event'|'engagement', site: string, url: Url, referrer: string,
+ * A payload is an array{kind: 'pageview'|'event'|'engagement'|'vitals', site: string, url: Url, referrer: string,
  * title: string, screenWidth: ?int, screenHeight: ?int, language: string, name: string,
- * props: array<string, string>|null, pageviewId: string, engagedMs: int, scroll: ?int}, where null stands
- * for TypeScript's undefined.
+ * props: array<string, string>|null, pageviewId: string, engagedMs: int, scroll: ?int, vitals: ?array}, where
+ * null stands for TypeScript's undefined (or, for vitals, its null).
+ *
+ * `vitals` is a page's Core Web Vitals as they are stored, array{lcp: ?int, inp: ?int, cls: ?int, fcp: ?int,
+ * ttfb: ?int}: times in milliseconds and layout shift in thousandths, each rounded (see roundVital), or null
+ * when the browser could not measure it. INP is null on a page nobody interacted with.
  *
  * `props` keeps JavaScript's key order (keys that are array indexes first, in number order, then the rest
  * as sent). PHP turns a key like "0" into an integer, so write props out with Json::encode(Json::object($props)),
@@ -64,6 +68,45 @@ final class Payload
             return null;
         }
         return (int) min($max, max($min, Js::round($value)));
+    }
+
+    /** No page takes a minute to paint; anything longer is a clock that jumped, and is dropped. */
+    private const MAX_VITAL_MS = 60_000;
+
+    /**
+     * A time as it is kept: rounded up to 10 ms, or 100 ms past ten seconds. Up, so a value never grades better
+     * than it was: Google's lines all fall on a step, and 2501 ms is kept as 2510, over the 2500 line, where
+     * rounding to the nearest would keep it as 2500, good. The steps keep the values a report sorts through few.
+     */
+    public static function roundVital(int|float $ms): int
+    {
+        $step = $ms <= 10_000 ? 10 : 100;
+        return (int) (ceil($ms / $step) * $step);
+    }
+
+    /**
+     * Layout shift in thousandths, rounded up for the same reason: to one thousandth up to 1, then to ten, up
+     * to 10. Google's lines (0.1 and 0.25) fall on a step.
+     */
+    public static function roundShift(int|float $score): int
+    {
+        // In whole ten-thousandths first, as the tracker sends it, so 0.07 is 700 and not 70.00000000000001 thousandths.
+        $tenThousandths = Js::round(min(10, $score) * 10_000);
+        return (int) ($tenThousandths <= 10_000 ? ceil($tenThousandths / 10) : ceil($tenThousandths / 100) * 10);
+    }
+
+    /** @return array{lcp: ?int, inp: ?int, cls: ?int, fcp: ?int, ttfb: ?int}|null */
+    private static function vitals(mixed $value): ?array
+    {
+        if (!$value instanceof \stdClass) {
+            return null;
+        }
+        $get = static fn (string $key): mixed => property_exists($value, $key) ? $value->{$key} : null;
+        $sane = static fn (mixed $x): bool => (is_int($x) || is_float($x)) && is_finite((float) $x) && $x >= 0;
+        $time = static fn (mixed $x): ?int => $sane($x) && $x <= self::MAX_VITAL_MS ? self::roundVital($x) : null;
+        $shift = $get('c');
+        $out = ['lcp' => $time($get('l')), 'inp' => $time($get('i')), 'cls' => $sane($shift) ? self::roundShift($shift) : null, 'fcp' => $time($get('f')), 'ttfb' => $time($get('t'))];
+        return array_filter($out, static fn (?int $x): bool => $x !== null) ? $out : null;
     }
 
     /** The events the tracker sends on its own for a link that was followed, each with the link as `url`. */
@@ -179,7 +222,7 @@ final class Payload
     /**
      * @return array{kind: string, site: string, url: Url, referrer: string, title: string, screenWidth: ?int,
      *   screenHeight: ?int, language: string, name: string, props: array<string, string>|null, pageviewId: string,
-     *   engagedMs: int, scroll: ?int}|null
+     *   engagedMs: int, scroll: ?int, vitals: array{lcp: ?int, inp: ?int, cls: ?int, fcp: ?int, ttfb: ?int}|null}|null
      */
     public static function parsePayload(string $text): ?array
     {
@@ -198,7 +241,7 @@ final class Payload
         $get = fn (string $key): mixed => property_exists($body, $key) ? $body->{$key} : null;
 
         $kind = $get('k');
-        if ($kind !== 'pageview' && $kind !== 'event' && $kind !== 'engagement') {
+        if ($kind !== 'pageview' && $kind !== 'event' && $kind !== 'engagement' && $kind !== 'vitals') {
             return null;
         }
 
@@ -216,7 +259,11 @@ final class Payload
         if ($pageviewId !== '' && !preg_match('/^[a-z0-9]+$/iD', $pageviewId)) {
             return null;
         }
-        if ($kind === 'engagement' && $pageviewId === '') {
+        if (($kind === 'engagement' || $kind === 'vitals') && $pageviewId === '') {
+            return null;
+        }
+        $measured = $kind === 'vitals' ? self::vitals($get('v')) : null;
+        if ($kind === 'vitals' && $measured === null) {
             return null;
         }
 
@@ -234,6 +281,7 @@ final class Payload
             'pageviewId' => $pageviewId,
             'engagedMs' => $kind === 'engagement' ? self::int($get('e'), 0, self::MAX_ENGAGED_MS) ?? 0 : 0,
             'scroll' => self::int($get('d'), 0, 100),
+            'vitals' => $measured,
         ];
     }
 }

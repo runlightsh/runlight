@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { bucketLabel } from "./format.js";
 import { t } from "./i18n.js";
 import { MAX_FILLED, metricLabel, type MetricDef } from "./metrics.js";
@@ -50,6 +50,7 @@ export function Chart({ points, previous, metrics, interval, timezone, shared, h
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
   const [hover, setHover] = useState<number | null>(null);
+  const fadeId = `fade${useId()}`;
 
   useEffect(() => {
     const el = box.current;
@@ -113,7 +114,19 @@ export function Chart({ points, previous, metrics, interval, timezone, shared, h
           const area = points.length ? `${line}L${x(points.length - 1).toFixed(1)},${baseline}L${x(0).toFixed(1)},${baseline}Z` : "";
           return (
             <g class={`series s${m.slot}`}>
-              {metrics.length <= MAX_FILLED && (!shared || m === metrics[0]) ? <path class="area" d={area} /> : null}
+              {/* The fill fades towards the baseline, in the series' own colour; the id is this chart's own, as
+                  several charts can be on the page at once. */}
+              {metrics.length <= MAX_FILLED && (!shared || m === metrics[0]) ? (
+                <>
+                  <defs>
+                    <linearGradient id={`${fadeId}-s${m.slot}`} x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0" class="fade-top" />
+                      <stop offset="1" class="fade-bottom" />
+                    </linearGradient>
+                  </defs>
+                  <path class="area" d={area} style={{ fill: `url(#${fadeId}-s${m.slot})` }} />
+                </>
+              ) : null}
               <path class="line" d={line} />
             </g>
           );

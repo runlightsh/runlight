@@ -19,7 +19,7 @@ use crate::payload::{MAX_BODY, Payload, parse_payload};
 use crate::re::{js_re, test};
 use crate::safefetch::{Lookup, public_address};
 use crate::sources::{Page, attribute, decode_uri_component, parse_page, strip_www};
-use crate::store::{EVENT_TAIL_MS, EventRow, SessionRow, SiteOverrides, SiteRow, SqlStore};
+use crate::store::{EVENT_TAIL_MS, EventRow, SessionRow, SiteOverrides, SiteRow, SqlStore, VitalsRow};
 use crate::time::{add_days, is_timezone, local_date, start_of};
 use crate::ua::{ClientHints, ai_agent, is_bot, parse_client};
 use crate::{BoxError, BoxFuture};
@@ -234,6 +234,8 @@ pub struct RemoteInfo {
     pub retention_months: Option<Option<f64>>,
     /// Whether it drops hits that ask not to be tracked: `None` when it does not say.
     pub privacy_signals: Option<bool>,
+    /// Whether it measures Core Web Vitals: `None` when it does not say.
+    pub vitals: Option<bool>,
     /// `ok`, `refused`, or `unreachable`.
     pub connection: &'static str,
 }
@@ -318,6 +320,8 @@ struct State {
     link_domains: Option<(i64, HashSet<String>)>,
     /// Each site's privacy signals setting as tracker hits read it, and when it was read.
     signals: HashMap<String, (i64, bool)>,
+    /// Each site's Core Web Vitals setting as vitals hits read it, and when it was read.
+    vitals: HashMap<String, (i64, bool)>,
     /// When the link domains last could not be read, after which they are not asked for again for a while.
     link_domains_failed: Option<std::time::Instant>,
     salts: HashMap<String, (String, String, Option<String>)>,
@@ -750,6 +754,7 @@ impl Runlight {
             last_seen: cached.as_ref().and_then(|c| c.1.last_seen),
             retention_months: None,
             privacy_signals: None,
+            vitals: None,
             connection: "unreachable",
         };
         let init = FetchInit::default()
@@ -771,6 +776,7 @@ impl Runlight {
                     last_seen: there.get("lastSeen").and_then(Value::as_f64),
                     retention_months: Some(there.get("retentionMonths").and_then(Value::as_f64)),
                     privacy_signals: there.get("privacySignals").map(|v| *v == Value::Bool(true)),
+                    vitals: there.get("vitals").map(|v| *v == Value::Bool(true)),
                     connection: "ok",
                 };
             }
@@ -995,7 +1001,7 @@ impl Runlight {
         }
         let store = &self.0.store;
         store.delete_site(id).await?;
-        for key in ["retention", "signals", "observe-key", "rollup-zone", "orphans-swept"] {
+        for key in ["retention", "signals", "vitals", "observe-key", "rollup-zone", "orphans-swept"] {
             store.set_setting(&format!("{key}:{id}"), None).await?;
         }
         // A site made again with the same id starts its Umami import from the beginning.
@@ -1012,6 +1018,7 @@ impl Runlight {
         state.configured.retain(|s| s.id != id);
         state.overrides.remove(id);
         state.signals.remove(id);
+        state.vitals.remove(id);
         Ok(())
     }
 
@@ -1061,6 +1068,10 @@ impl Runlight {
             Some(on) => Some(self.check_privacy_signals(id, on)?),
             None => None,
         };
+        let vitals = match patch.get("vitals") {
+            Some(on) => Some(self.check_vitals(id, on)?),
+            None => None,
+        };
         if let Some(tz) = &timezone
             && Some(tz.clone()) != self.site(Some(id)).map(|s| s.timezone)
         {
@@ -1099,7 +1110,44 @@ impl Runlight {
         if let Some(on) = signals {
             self.set_privacy_signals(id, on).await?;
         }
+        if let Some(on) = vitals {
+            self.set_vitals(id, on).await?;
+        }
         self.site(Some(id)).ok_or_else(|| Error::Range("Unknown site".into()))
+    }
+
+    /// Whether a site measures Core Web Vitals. Off unless it is turned on: its tracker then has the code that
+    /// measures them built in, which makes it a little larger (see the build's trackerVitalsBytes).
+    pub async fn vitals(&self, site: &str) -> Result<bool, Error> {
+        Ok(self.0.store.setting(&format!("vitals:{site}")).await?.as_deref() == Some("1"))
+    }
+
+    fn check_vitals(&self, site: &str, on: &Value) -> Result<bool, Error> {
+        if self.site(Some(site)).is_none() || self.is_remote(site) {
+            return Err(Error::settings("Unknown site", "unknown_site", &[]));
+        }
+        on.as_bool().ok_or_else(|| Error::settings("vitals is true or false", "vitals_bad", &[]))
+    }
+
+    /// Turns a site's Core Web Vitals on or off.
+    pub async fn set_vitals(&self, site: &str, on: bool) -> Result<(), Error> {
+        self.check_vitals(site, &Value::Bool(on))?;
+        self.0.store.set_setting(&format!("vitals:{site}"), on.then_some("1")).await?;
+        self.state().vitals.remove(site);
+        Ok(())
+    }
+
+    /// The setting as vitals hits read it, kept for half a minute so each costs no query.
+    async fn measures_vitals(&self, site: &str) -> Result<bool, Error> {
+        let now = self.now();
+        if let Some((at, on)) = self.state().vitals.get(site)
+            && now - at < 30_000
+        {
+            return Ok(*on);
+        }
+        let on = self.vitals(site).await?;
+        self.state().vitals.insert(site.to_string(), (now, on));
+        Ok(on)
     }
 
     /// Whether a site drops hits from browsers that ask not to be tracked, with Do Not Track (`DNT: 1`) or
@@ -1587,6 +1635,9 @@ impl Runlight {
         if payload.kind == "engagement" {
             return self.engagement(&site, payload, now, done).await;
         }
+        if payload.kind == "vitals" {
+            return self.record_vitals(&site, payload, now).await;
+        }
         let store = &self.0.store;
         let page = parse_page(&payload.url);
         let mut session: Option<(String, String)> = done.session.clone();
@@ -1950,6 +2001,32 @@ impl Runlight {
                 engaged_ms: payload.engaged_ms,
                 scroll: payload.scroll,
                 link: String::new(),
+            })
+            .await?;
+        Ok(())
+    }
+
+    /// Records a page's Core Web Vitals, on a site that measures them, against the pageview they were measured on.
+    /// One that names no pageview Runlight recorded, or one from a visit too old for reports to look at, is let go.
+    async fn record_vitals(&self, site: &SiteRow, payload: &Payload, now: i64) -> Result<(), Error> {
+        let Some(vitals) = payload.vitals else { return Ok(()) };
+        if !self.measures_vitals(&site.id).await? {
+            return Ok(());
+        }
+        let store = &self.0.store;
+        let Some(pageview) = store.pageview(&site.id, &payload.pageview_id).await? else { return Ok(()) };
+        if now - pageview.started_at >= EVENT_TAIL_MS {
+            return Ok(());
+        }
+        // At the page load's own time, however late the report came, so a page load counts on the day it happened.
+        store
+            .insert_vitals(&VitalsRow {
+                site: site.id.clone(),
+                ts: pageview.ts,
+                session: pageview.session,
+                pageview: payload.pageview_id.clone(),
+                path: pageview.path,
+                vitals,
             })
             .await?;
         Ok(())

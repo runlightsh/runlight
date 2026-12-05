@@ -103,7 +103,8 @@ test("a visit: pageviews, an event, engagement, and the reports that follow", as
   assert.equal(live.recent.length, 4, "three pageviews and an event");
   assert.ok(live.recent[0].ts >= live.recent[3].ts, "newest first");
   for (const r of live.recent) {
-    assert.deepEqual(Object.keys(r).sort(), ["city", "country", "device", "kind", "name", "path", "source", "ts"], "what happened, never who");
+    // The browser's name ("Safari") is as coarse as the device beside it, and the Devices box already shows it.
+    assert.deepEqual(Object.keys(r).sort(), ["browser", "city", "country", "device", "kind", "name", "path", "source", "ts"], "what happened, never who");
   }
 });
 

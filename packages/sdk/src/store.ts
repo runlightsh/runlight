@@ -340,6 +340,29 @@ export interface Bucket {
   end: number;
 }
 
+/** The Core Web Vitals Runlight keeps, as their columns are named. */
+export const VITAL_METRICS = ["lcp", "inp", "cls", "fcp", "ttfb"] as const;
+export type VitalMetric = (typeof VITAL_METRICS)[number];
+
+/** A vital's name goes into SQL as a column, so it is only ever one of these. */
+function checkMetric(metric: string): asserts metric is VitalMetric {
+  if (!(VITAL_METRICS as readonly string[]).includes(metric)) throw new RangeError(`Unknown vital "${metric}"`);
+}
+
+/** One page load's Core Web Vitals, as rl_vitals keeps them. */
+export interface VitalsRow {
+  site: string;
+  ts: number;
+  session: string;
+  pageview: string;
+  path: string;
+  lcp: number | null;
+  inp: number | null;
+  cls: number | null;
+  fcp: number | null;
+  ttfb: number | null;
+}
+
 export interface SeriesPoint {
   start: number;
   visitors: number;
@@ -378,10 +401,14 @@ export interface Realtime {
   pages: Array<{ value: string; visitors: number }>;
   sources: Array<{ value: string; visitors: number }>;
   countries: Array<{ value: string; visitors: number }>;
+  /** desktop, mobile, or tablet, as visits keep them. Optional, as an install older than 0.7 does not send it. */
+  devices?: Array<{ value: string; visitors: number }>;
+  /** Where people are, to the city, for the live map; "" for what is not known. Optional like devices. */
+  cities?: Array<{ country: string; region: string; city: string; visitors: number }>;
   /** Pageviews per minute for the last 30 minutes, oldest first. */
   minutes: number[];
   /** The latest pageviews and events, newest first: what happened, never who. */
-  recent: Array<{ ts: number; kind: string; path: string; name: string; country: string; city: string; source: string; device: string }>;
+  recent: Array<{ ts: number; kind: string; path: string; name: string; country: string; city: string; source: string; device: string; browser?: string }>;
 }
 
 /** A session's bounce: one page, nothing clicked that was tracked, under ten seconds engaged. */
@@ -428,7 +455,7 @@ export const PREFIX = "rl_";
  */
 export const TABLES = [
   "meta", "sites", "salts", "sessions", "events", "links", "link_domains", "shares", "goals", "settings",
-  "reports", "tokens", "funnels", "rollup_days", "rollups", "imports", "import_days", "users", "invites",
+  "reports", "tokens", "funnels", "rollup_days", "rollups", "imports", "import_days", "vitals", "users", "invites",
 ] as const;
 
 /** The prefix each prefixed Db was made with, so a store over one keeps it. */
@@ -541,7 +568,7 @@ const IS_VISIT = "(s.pageviews > 0 OR s.events > 0)";
 /** Engaged time, or for imported visits with none, first to last request. */
 const DURATION = "COALESCE(s.engaged_ms, s.last_at - s.started_at)";
 
-const SCHEMA_VERSION = 12;
+const SCHEMA_VERSION = 13;
 
 /**
  * MySQL's text collation: UTF-8 compared and sorted by code point, case and trailing spaces included,
@@ -661,6 +688,14 @@ function schema(dialect: Db["dialect"]): string[] {
       site ${site} NOT NULL, day ${str(32)} NOT NULL, import_id ${key} NOT NULL, start_at BIGINT NOT NULL, end_at BIGINT NOT NULL,
       PRIMARY KEY (site, day))${table}`,
     `CREATE INDEX IF NOT EXISTS rl_import_days_import ON rl_import_days (import_id)`,
+    // Version 13: Core Web Vitals, one row for each page load measured, on a site that turned them on, which
+    // a later report for the same page load replaces. Times in milliseconds and layout shift in thousandths,
+    // rounded up as payload.ts says; null when not measured.
+    `CREATE TABLE IF NOT EXISTS rl_vitals (
+      id ${id}, site ${site} NOT NULL, ts BIGINT NOT NULL, session ${text(100)}, pageview ${str(100)} NOT NULL, path ${text(path)},
+      lcp INTEGER, inp INTEGER, cls INTEGER, fcp INTEGER, ttfb INTEGER)${table}`,
+    `CREATE INDEX IF NOT EXISTS rl_vitals_site_ts ON rl_vitals (site, ts)`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS rl_vitals_pageview ON rl_vitals (${my ? "pageview, site" : "site, pageview"})`,
   ];
 }
 
@@ -1202,14 +1237,14 @@ export class SqlStore {
       }
     }
     await this.transaction(async (store) => {
-      for (const table of ["rl_events", "rl_sessions", "rl_links", "rl_link_domains", "rl_shares", "rl_goals", "rl_funnels", "rl_reports", "rl_tokens", "rl_rollups", "rl_rollup_days", "rl_import_days", "rl_imports", "rl_sites"]) {
+      for (const table of ["rl_events", "rl_sessions", "rl_vitals", "rl_links", "rl_link_domains", "rl_shares", "rl_goals", "rl_funnels", "rl_reports", "rl_tokens", "rl_rollups", "rl_rollup_days", "rl_import_days", "rl_imports", "rl_sites"]) {
         await store.db.run(`DELETE FROM ${table} WHERE ${table === "rl_sites" ? "id" : "site"} = ?`, [id]);
       }
     });
   }
 
   /** When a site's oldest row at or after `from` is, or null when there is none. */
-  private async oldest(table: "rl_events" | "rl_sessions", col: "ts" | "started_at", site: string, from: number): Promise<number | null> {
+  private async oldest(table: "rl_events" | "rl_sessions" | "rl_vitals", col: "ts" | "started_at", site: string, from: number): Promise<number | null> {
     const [row] = await this.db.all(`SELECT MIN(${col}) AS t FROM ${table} WHERE site = ?${from === -Infinity ? "" : ` AND ${col} >= ?`}`, from === -Infinity ? [site] : [site, from]);
     return row?.t === null || row?.t === undefined ? null : num(row.t);
   }
@@ -1234,10 +1269,13 @@ export class SqlStore {
           [site, from, to + EVENT_TAIL_MS, site, from, to],
         );
         await store.db.run(`DELETE FROM rl_events WHERE site = ? AND ts < ?`, [site, to]);
+        await store.db.run(`DELETE FROM rl_vitals WHERE site = ? AND ts < ?`, [site, to]);
         await store.db.run(`DELETE FROM rl_sessions WHERE site = ? AND started_at < ?`, [site, to]);
       });
       await pause();
     }
+    // Vitals go by their own time, whether or not a visit that old was left to find above.
+    await this.db.run(`DELETE FROM rl_vitals WHERE site = ? AND ts < ?`, [site, ts]);
     // A day that lost any of its visits is built again later, from what is left.
     await this.clearRollups(site, { before: ts });
     // Imported days go as visits do, and an import left with none goes too.
@@ -1256,6 +1294,14 @@ export class SqlStore {
     for (let at = await this.oldest("rl_events", "ts", site, from); at !== null && at < until; at = await this.oldest("rl_events", "ts", site, at + piece)) {
       await this.db.run(
         `DELETE FROM rl_events WHERE site = ? AND ts >= ? AND ts < ? AND session <> '' AND NOT EXISTS (SELECT 1 FROM rl_sessions s WHERE s.id = rl_events.session)`,
+        [site, at, at + piece],
+      );
+      await pause();
+    }
+    // Vitals whose visit is gone go too, a piece at a time like the events.
+    for (let at = await this.oldest("rl_vitals", "ts", site, from); at !== null && at < until; at = await this.oldest("rl_vitals", "ts", site, at + piece)) {
+      await this.db.run(
+        `DELETE FROM rl_vitals WHERE site = ? AND ts >= ? AND ts < ? AND session <> '' AND NOT EXISTS (SELECT 1 FROM rl_sessions s WHERE s.id = rl_vitals.session)`,
         [site, at, at + piece],
       );
       await pause();
@@ -1826,6 +1872,107 @@ export class SqlStore {
         clip(row.name, 255), row.props ? JSON.stringify(row.props) : null, row.engagedMs, row.scroll, row.link,
       ],
     );
+  }
+
+  /**
+   * A page load's Core Web Vitals. A later report for the same page load, sent when the page is hidden again,
+   * replaces the measurements and keeps the first's time, so a page load is one row and counts once.
+   */
+  async insertVitals(row: VitalsRow): Promise<void> {
+    await this.db.run(
+      upsert(this.db.dialect, "rl_vitals", ["site", "ts", "session", "pageview", "path", "lcp", "inp", "cls", "fcp", "ttfb"], ["site", "pageview"], ["lcp", "inp", "cls", "fcp", "ttfb"]),
+      [row.site, row.ts, row.session, row.pageview, clip(row.path, 1000), row.lcp, row.inp, row.cls, row.fcp, row.ttfb],
+    );
+  }
+
+  /**
+   * Where a vitals report reads from: the site's rows in the range, and with filters, only those of the visits
+   * they pick (see visitScope). A page filter narrows to that page's loads, as it narrows pageviews.
+   */
+  private vitalsScope(query: Query): { sql: string; params: unknown[] } {
+    let sql = "e.site = ? AND e.ts >= ? AND e.ts < ?";
+    const params: unknown[] = [query.site, query.from, query.to];
+    if (!query.filters.length) return { sql, params };
+    const scope = visitScope(query.filters, query.site, query.from - EVENT_TAIL_MS, query.to, this.db.dialect);
+    const rows = rowScope(query.filters, ["page"], this.db.dialect);
+    sql += ` AND e.session IN (SELECT s.id FROM rl_sessions s WHERE s.site = ? AND s.started_at >= ? AND s.started_at < ? AND ${IS_VISIT}${scope.sql})${rows.sql}`;
+    params.push(query.site, query.from - EVENT_TAIL_MS, query.to, ...scope.params, ...rows.params);
+    return { sql, params };
+  }
+
+  /**
+   * How many page loads in the range measured each value of one vital, in each bucket, as the report needs to
+   * find percentiles: the values are rounded when they are stored, so there are few. With `paths`, for those
+   * pages only, by page instead of by bucket.
+   */
+  async vitalsHistogram(query: Query, metric: VitalMetric, buckets: Bucket[] | null, paths?: string[]): Promise<Array<{ i: number; path: string; value: number; n: number }>> {
+    checkMetric(metric);
+    const w = this.vitalsScope(query);
+    // The bucket bounds are numbers the code made, so they go into the statement, which keeps D1's 100 values for filters.
+    const bucket = buckets && buckets.length > 1 ? `CASE ${buckets.map((b, i) => `WHEN e.ts < ${Math.trunc(b.end)} THEN ${i}`).join(" ")} ELSE ${buckets.length - 1} END` : "0";
+    const byPath = paths !== undefined;
+    if (byPath && paths.length === 0) return [];
+    const rows = await this.db.all(
+      `SELECT ${byPath ? "e.path" : bucket} AS g, e.${metric} AS value, COUNT(*) AS n FROM rl_vitals e
+       WHERE ${w.sql} AND e.${metric} IS NOT NULL${byPath ? ` AND e.path IN (${paths.map(() => "?").join(", ")})` : ""}
+       GROUP BY ${byPath ? "e.path, " : bucket === "0" ? "" : `${bucket}, `}e.${metric}`,
+      [...w.params, ...(byPath ? paths : [])],
+    );
+    return rows.map((r) => ({ i: byPath ? 0 : num(r.g), path: byPath ? String(r.g) : "", value: num(r.value), n: num(r.n) }));
+  }
+
+  /**
+   * Page loads measured in the range, and how many had a good LCP, INP, and CLS all at once. Only loads whose
+   * LCP and CLS were both measured count, since other browsers measure neither; one nobody interacted with
+   * has no INP, and passes on it.
+   */
+  async vitalsPassed(query: Query, bands: Record<VitalMetric, readonly [number, number]>): Promise<{ loads: number; measured: number; passed: number }> {
+    const w = this.vitalsScope(query);
+    const [row] = await this.db.all(
+      `SELECT COUNT(*) AS loads,
+         SUM(CASE WHEN e.lcp IS NOT NULL AND e.cls IS NOT NULL THEN 1 ELSE 0 END) AS measured,
+         SUM(CASE WHEN e.lcp <= ${bands.lcp[0]} AND e.cls <= ${bands.cls[0]} AND (e.inp IS NULL OR e.inp <= ${bands.inp[0]}) THEN 1 ELSE 0 END) AS passed
+       FROM rl_vitals e WHERE ${w.sql}`,
+      w.params,
+    );
+    return { loads: num(row?.loads), measured: num(row?.measured), passed: num(row?.passed) };
+  }
+
+  /**
+   * The countries with the most measured loads in the range, most first, and how many loads in each measured
+   * each value of `metric`, for their percentiles. A load's country is its visit's.
+   */
+  async vitalsCountries(query: Query, limit: number): Promise<Array<{ country: string; loads: number }>> {
+    const w = this.vitalsScope(query);
+    const rows = await this.db.all(
+      `SELECT s.country AS country, COUNT(*) AS loads FROM rl_vitals e JOIN rl_sessions s ON s.id = e.session
+       WHERE ${w.sql} AND s.country <> '' GROUP BY s.country ORDER BY loads DESC, s.country${this.textOrder} LIMIT ?`,
+      [...w.params, limit],
+    );
+    return rows.map((r) => ({ country: String(r.country), loads: num(r.loads) }));
+  }
+
+  async vitalsCountryHistogram(query: Query, metric: VitalMetric, countries: string[]): Promise<Array<{ country: string; value: number; n: number }>> {
+    checkMetric(metric);
+    if (!countries.length) return [];
+    const w = this.vitalsScope(query);
+    const rows = await this.db.all(
+      `SELECT s.country AS country, e.${metric} AS value, COUNT(*) AS n FROM rl_vitals e JOIN rl_sessions s ON s.id = e.session
+       WHERE ${w.sql} AND e.${metric} IS NOT NULL AND s.country IN (${countries.map(() => "?").join(", ")})
+       GROUP BY s.country, e.${metric}`,
+      [...w.params, ...countries],
+    );
+    return rows.map((r) => ({ country: String(r.country), value: num(r.value), n: num(r.n) }));
+  }
+
+  /** The pages with the most measured loads in the range, most first. */
+  async vitalsPages(query: Query, limit: number): Promise<Array<{ path: string; loads: number }>> {
+    const w = this.vitalsScope(query);
+    const rows = await this.db.all(
+      `SELECT e.path AS path, COUNT(*) AS loads FROM rl_vitals e WHERE ${w.sql} GROUP BY e.path ORDER BY loads DESC, e.path${this.textOrder} LIMIT ?`,
+      [...w.params, limit],
+    );
+    return rows.map((r) => ({ path: String(r.path), loads: num(r.loads) }));
   }
 
   // Imports
@@ -3048,8 +3195,19 @@ export class SqlStore {
        WHERE l.n = 1 AND s.country <> '' GROUP BY s.country ORDER BY visitors DESC, s.country${this.textOrder} LIMIT 10`,
       [site, since],
     );
+    const cities = await this.db.all(
+      `SELECT s.country AS country, s.region AS region, s.city AS city, COUNT(*) AS visitors FROM ${latest} JOIN rl_sessions s ON s.id = l.session
+       WHERE l.n = 1 AND s.country <> '' GROUP BY s.country, s.region, s.city
+       ORDER BY visitors DESC, s.country${this.textOrder}, s.region${this.textOrder}, s.city${this.textOrder} LIMIT 100`,
+      [site, since],
+    );
+    const devices = await this.db.all(
+      `SELECT s.device AS value, COUNT(*) AS visitors FROM ${latest} JOIN rl_sessions s ON s.id = l.session
+       WHERE l.n = 1 AND s.device <> '' GROUP BY s.device ORDER BY visitors DESC, s.device${this.textOrder} LIMIT 10`,
+      [site, since],
+    );
     const recent = await this.db.all(
-      `SELECT e.ts, e.kind, e.path, e.name, s.country, s.city, s.source, s.device FROM rl_events e JOIN rl_sessions s ON s.id = e.session
+      `SELECT e.ts, e.kind, e.path, e.name, s.country, s.city, s.source, s.device, s.browser FROM rl_events e JOIN rl_sessions s ON s.id = e.session
        WHERE e.site = ? AND e.ts >= ? AND e.kind IN ('pageview', 'event') ORDER BY e.ts DESC, e.id DESC LIMIT 20`,
       [site, start],
     );
@@ -3059,6 +3217,8 @@ export class SqlStore {
       pages: pairs(pages),
       sources: pairs(sources),
       countries: pairs(countries),
+      devices: pairs(devices),
+      cities: cities.map((row) => ({ country: String(row.country), region: String(row.region ?? ""), city: String(row.city ?? ""), visitors: num(row.visitors) })),
       minutes,
       recent: recent.map((r) => ({
         ts: num(r.ts),
@@ -3069,6 +3229,7 @@ export class SqlStore {
         city: String(r.city ?? ""),
         source: String(r.source ?? ""),
         device: String(r.device ?? ""),
+        browser: String(r.browser ?? ""),
       })),
     };
   }

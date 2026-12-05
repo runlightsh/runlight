@@ -89,11 +89,11 @@ public sealed class TablesTests : IAsyncLifetime
         Assert.DoesNotContain(made, name => !name.StartsWith("wp_rl_", StringComparison.Ordinal));
         Assert.Equal(Sql.Tables.Select(t => "wp_rl_" + t), other.Tables());
         Assert.Equal("wp_rl_", other.Prefix);
-        Assert.DoesNotContain(other.Tables().Take(17), t => !made.Contains(t));
+        Assert.DoesNotContain(other.Tables().Take(18), t => !made.Contains(t));
 
         await plain.MigrateAsync();
         var plainNames = (await NamesAsync(plain.Db)).Where(name => name.StartsWith(Sql.Prefix, StringComparison.Ordinal)).ToList();
-        Assert.Equal(17, plainNames.Count(name => Sql.Tables.Contains(name[Sql.Prefix.Length..])));
+        Assert.Equal(18, plainNames.Count(name => Sql.Tables.Contains(name[Sql.Prefix.Length..])));
         await plain.UpsertSiteAsync(Site("first"), 1);
         await other.UpsertSiteAsync(Site("second"), 1);
         Assert.Equal(["first"], (await plain.SitesAsync()).Select(s => s.Str("id")));

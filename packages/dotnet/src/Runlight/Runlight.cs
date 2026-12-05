@@ -125,6 +125,9 @@ public sealed partial class Runlight
     /// <summary>Each site's privacySignals setting as tracker hits read it, and when, kept for half a minute so a hit asking not to be tracked costs no query.</summary>
     private readonly ConcurrentDictionary<string, (long At, bool On)> _signalCache = new(StringComparer.Ordinal);
 
+    /// <summary>Each site's vitals setting as vitals hits read it, and when, kept for half a minute so each costs no query.</summary>
+    private readonly ConcurrentDictionary<string, (long At, bool On)> _vitalsCache = new(StringComparer.Ordinal);
+
     /// <summary>How soon the link domains are asked for again after the database could not give them; a test sets another.</summary>
     internal int LinkDomainRetryMs { get; set; } = 5000;
 
@@ -749,9 +752,9 @@ public sealed partial class Runlight
     }
 
     /// <summary>
-    /// What a connected install says about its site: { lastSeen, retentionMonths, privacySignals, connection },
+    /// What a connected install says about its site: { lastSeen, retentionMonths, privacySignals, vitals, connection },
     /// asked at most once a minute. Retention is Undefined while the install cannot be reached, privacySignals
-    /// is Undefined too when the install does not say, and <c>connection</c> says
+    /// and vitals are Undefined too when the install does not say, and <c>connection</c> says
     /// whether it answered ("ok"), refused this server's token ("refused"), or could not be reached
     /// ("unreachable"). Null for a site that is not connected.
     /// </summary>
@@ -765,7 +768,7 @@ public sealed partial class Runlight
         {
             return Without(cached, "at");
         }
-        var info = new JsObject { ["lastSeen"] = cached?.Get("lastSeen"), ["retentionMonths"] = Undefined.Value, ["privacySignals"] = Undefined.Value, ["connection"] = "unreachable" };
+        var info = new JsObject { ["lastSeen"] = cached?.Get("lastSeen"), ["retentionMonths"] = Undefined.Value, ["privacySignals"] = Undefined.Value, ["vitals"] = Undefined.Value, ["connection"] = "unreachable" };
         try
         {
             var answer = await Safefetch.InstallFetchAsync(remote.Str("url") + "/api/sites", new PublicFetchInit
@@ -795,11 +798,13 @@ public sealed partial class Runlight
                     if (Same(site.Prop("id"), remote.Prop("site")))
                     {
                         object? signals = site.Prop("privacySignals");
+                        object? vitals = site.Prop("vitals");
                         info = new JsObject
                         {
                             ["lastSeen"] = Coalesce(site.Prop("lastSeen")),
                             ["retentionMonths"] = Coalesce(site.Prop("retentionMonths")),
                             ["privacySignals"] = signals is Undefined ? Undefined.Value : signals is true,
+                            ["vitals"] = vitals is Undefined ? Undefined.Value : vitals is true,
                             ["connection"] = "ok",
                         };
                         break;
@@ -1063,6 +1068,8 @@ public sealed partial class Runlight
         await Store.SetSettingAsync("retention:" + id, null, cancellationToken).ConfigureAwait(false);
         await Store.SetSettingAsync("signals:" + id, null, cancellationToken).ConfigureAwait(false);
         _signalCache.TryRemove(id, out _);
+        await Store.SetSettingAsync("vitals:" + id, null, cancellationToken).ConfigureAwait(false);
+        _vitalsCache.TryRemove(id, out _);
         await Store.SetSettingAsync("observe-key:" + id, null, cancellationToken).ConfigureAwait(false);
         await Store.SetSettingAsync("rollup-zone:" + id, null, cancellationToken).ConfigureAwait(false);
         await Store.SetSettingAsync("orphans-swept:" + id, null, cancellationToken).ConfigureAwait(false);
@@ -1088,7 +1095,7 @@ public sealed partial class Runlight
     }
 
     /// <summary>
-    /// Changes a site's name, timezone, retention, or privacy signals from the dashboard. Stored apart from the settings in code,
+    /// Changes a site's name, timezone, retention, privacy signals, or Core Web Vitals from the dashboard. Stored apart from the settings in code,
     /// which keep being written on every start. A managed site has no settings in code, so its changes, hostnames
     /// too, go to its row. A key left out of <paramref name="patch"/> (or Undefined) is left alone. Every field is
     /// checked before anything changes, since a new timezone clears the built days and a shorter retention
@@ -1130,6 +1137,11 @@ public sealed partial class Runlight
         if (signals is not Undefined)
         {
             CheckPrivacySignals(id, signals);
+        }
+        object? vitals = patch.Prop("vitals");
+        if (vitals is not Undefined)
+        {
+            CheckVitals(id, vitals);
         }
         if (timezone != null && timezone != Site(id)?.Str("timezone"))
         {
@@ -1181,7 +1193,53 @@ public sealed partial class Runlight
         {
             await SetPrivacySignalsAsync(id, signals is true, cancellationToken).ConfigureAwait(false);
         }
+        if (vitals is not Undefined)
+        {
+            await SetVitalsAsync(id, vitals is true, cancellationToken).ConfigureAwait(false);
+        }
         return Site(id)!;
+    }
+
+    // ---- Core Web Vitals
+
+    /// <summary>
+    /// Whether a site measures Core Web Vitals. Off unless it is turned on: its tracker then has the code that
+    /// measures them built in, which makes it a little larger (see the tracker's vitalsBytes in /api/sites).
+    /// </summary>
+    public async Task<bool> VitalsAsync(string site, CancellationToken cancellationToken = default) =>
+        await Store.SettingAsync("vitals:" + site, cancellationToken).ConfigureAwait(false) == "1";
+
+    /// <summary>Turns a site's <see cref="VitalsAsync"/> setting on or off.</summary>
+    public async Task SetVitalsAsync(string site, bool on, CancellationToken cancellationToken = default)
+    {
+        CheckVitals(site, on);
+        await Store.SetSettingAsync("vitals:" + site, on ? "1" : null, cancellationToken).ConfigureAwait(false);
+        _vitalsCache.TryRemove(site, out _);
+    }
+
+    private void CheckVitals(string site, object? on)
+    {
+        if (Site(site) == null || _remotes.ContainsKey(site))
+        {
+            throw new SettingsError("Unknown site", "unknown_site");
+        }
+        if (on is not bool)
+        {
+            throw new SettingsError("vitals is true or false", "vitals_bad");
+        }
+    }
+
+    /// <summary>The setting as vitals hits read it, kept for half a minute so each costs no query.</summary>
+    private async Task<bool> MeasuresVitalsAsync(string site, CancellationToken cancellationToken)
+    {
+        long now = Now();
+        if (_vitalsCache.TryGetValue(site, out var cached) && now - cached.At < 30_000)
+        {
+            return cached.On;
+        }
+        bool on = await VitalsAsync(site, cancellationToken).ConfigureAwait(false);
+        _vitalsCache[site] = (now, on);
+        return on;
     }
 
     // ---- privacy signals
@@ -1889,6 +1947,11 @@ public sealed partial class Runlight
             await EngagementAsync(site, payload, now, done, cancellationToken).ConfigureAwait(false);
             return;
         }
+        if (payload.Kind == "vitals")
+        {
+            await RecordVitalsAsync(site, payload, now, cancellationToken).ConfigureAwait(false);
+            return;
+        }
 
         var page = Sources.ParsePage(url);
         (string Id, string Visitor)? session = done.Session;
@@ -2050,6 +2113,32 @@ public sealed partial class Runlight
             }
             turn.SetResult();
         }
+    }
+
+    /// <summary>
+    /// Records a page's Core Web Vitals, on a site that measures them, against the pageview they were measured on.
+    /// One that names no pageview Runlight recorded, or one from a visit too old for reports to look at, is let go.
+    /// </summary>
+    private async Task RecordVitalsAsync(JsObject site, Payload payload, long now, CancellationToken cancellationToken)
+    {
+        if (payload.Vitals == null || !await MeasuresVitalsAsync(Id(site), cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+        var pageview = await Store.PageviewAsync(Id(site), payload.PageviewId, cancellationToken).ConfigureAwait(false);
+        if (pageview == null || now - pageview.Num("startedAt") >= SqlStore.EventTailMs)
+        {
+            return;
+        }
+        // At the page load's own time, however late the report came, so a page load counts on the day it happened.
+        await Store.InsertVitalsAsync(new JsObject
+        {
+            ["site"] = Id(site),
+            ["ts"] = pageview.Long("ts"),
+            ["session"] = pageview.Get("session"),
+            ["pageview"] = payload.PageviewId,
+            ["path"] = pageview.Get("path"),
+        }.With(payload.Vitals), cancellationToken).ConfigureAwait(false);
     }
 
     private async Task EngagementAsync(JsObject site, Payload payload, long now, Progress done, CancellationToken cancellationToken)
