@@ -191,6 +191,9 @@ pub(crate) fn tls_config() -> Result<std::sync::Arc<tokio_rustls::rustls::Client
     static CONFIG: OnceLock<Result<Arc<rustls::ClientConfig>, String>> = OnceLock::new();
     CONFIG
         .get_or_init(|| {
+            // rustls 0.23.48 deprecates the ring provider, which lacks post-quantum key exchange. Runlight
+            // keeps ring so the crate builds without aws-lc's C toolchain.
+            #[allow(deprecated)]
             let provider = Arc::new(rustls::crypto::ring::default_provider());
             let config = rustls::ClientConfig::builder_with_provider(provider)
                 .with_safe_default_protocol_versions()
