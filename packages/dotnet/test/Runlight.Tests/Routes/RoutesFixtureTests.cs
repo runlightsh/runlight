@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Runlight.Http;
 using Xunit;
@@ -101,23 +100,9 @@ public sealed class RoutesFixtureTests : RoutesTestCase
             }
             else
             {
-                string wantText = MadeToken(answer.Str("text")!);
-                string gotText = MadeToken(Js.Decode(body));
-                Assert.True(wantText == gotText, label + ": body\n" + wantText + "\n" + gotText);
+                Assert.True(answer.Str("text") == Js.Decode(body), label + ": body\n" + answer.Str("text") + "\n" + Js.Decode(body));
             }
         }
-    }
-
-    private static readonly Regex MadeTokenText = new("^\\{\"token\":\\{\"id\":\"[a-f0-9]{24}\"(.*\"hint\":\")[a-f0-9]{4}(\".*\"secret\":\"rl_)[a-f0-9]{40}\"\\}\\z", RegexOptions.CultureInvariant);
-
-    /// <summary>
-    /// A token the owner just made, with its random id, hint, and secret masked: a manage token for every site is
-    /// made now, where it once was refused, so the fixture holds one made in TypeScript.
-    /// </summary>
-    private static string MadeToken(string text)
-    {
-        var made = MadeTokenText.Match(text);
-        return made.Success ? "{\"token\":{\"id\":\"*\"" + made.Groups[1].Value + "*" + made.Groups[2].Value + "*\"}" : text;
     }
 
     [Fact]

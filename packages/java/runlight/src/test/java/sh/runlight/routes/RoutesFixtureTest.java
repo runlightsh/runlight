@@ -9,8 +9,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -144,25 +142,9 @@ class RoutesFixtureTest {
             HexFormat.of().formatHex(Hash.sha256Bytes(response.bytes())),
             label + ": body");
       } else {
-        assertEquals(
-            madeToken((String) answer.get("text")), madeToken(response.text()), label + ": body");
+        assertEquals(answer.get("text"), response.text(), label + ": body");
       }
     }
-  }
-
-  private static final Pattern MADE_TOKEN =
-      Pattern.compile(
-          "^\\{\"token\":\\{\"id\":\"[a-f0-9]{24}\"(.*\"hint\":\")[a-f0-9]{4}(\".*\"secret\":\"rl_)[a-f0-9]{40}\"\\}\\z");
-
-  /**
-   * A token the owner just made, with its random id, hint, and secret masked: a manage token for
-   * every site is made now, where it once was refused, so the fixture holds one made in TypeScript.
-   */
-  private static String madeToken(String text) {
-    Matcher made = text == null ? null : MADE_TOKEN.matcher(text);
-    return made != null && made.matches()
-        ? "{\"token\":{\"id\":\"*\"" + made.group(1) + "*" + made.group(2) + "*\"}"
-        : text;
   }
 
   @Test
