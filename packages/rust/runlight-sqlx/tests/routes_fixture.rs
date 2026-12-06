@@ -11,16 +11,6 @@ use runlight::js::{self, Object, Value};
 use runlight::routes::{coded_with, host_name, manage_path};
 use runlight::{RoutesOptions, Runlight, RunlightOptions, SiteOptions, TokenOption};
 
-/// An answer with a token made just now, its id, secret, and hint put aside: they are random, so the
-/// TypeScript's and this replay's can never be the same.
-fn made_token(method: &str, path: &str, body: &str) -> String {
-    if method != "POST" || !path.ends_with("/api/tokens") {
-        return body.to_string();
-    }
-    let parts = fancy_regex::Regex::new(r#""(id|hint|secret)":"(rl_)?[a-f0-9]+""#).unwrap();
-    parts.replace_all(body, r#""$1":"<random>""#).into_owned()
-}
-
 fn s(v: &Value, key: &str) -> String {
     v.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
 }
@@ -134,12 +124,8 @@ async fn every_exchange_answers_as_the_typescript_does() {
                 if runlight::hash::sha256(&text) != *sum {
                     failures.push(format!("{label}: body"));
                 }
-            } else {
-                let path = s(ask, "path");
-                let (want, got) = (made_token(&method, &path, &s(answer, "text")), made_token(&method, &path, &text));
-                if got != want {
-                    failures.push(format!("{label}: body\n  expected {want}\n  actual   {got}"));
-                }
+            } else if text != s(answer, "text") {
+                failures.push(format!("{label}: body\n  expected {}\n  actual   {text}", s(answer, "text")));
             }
         }
     }
