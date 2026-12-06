@@ -37,7 +37,7 @@ module Runlight
 
       # Light until someone picks otherwise, as in the dashboard, which shares the choice through localStorage.
       DARK = "color-scheme: dark; --page: #09090b; --card: #141417; --ink: #fafafa; --muted: #a1a1aa; --line: #27272a; --field: #0c0c0e; --bad: #f87171;"
-      private_constant :MARK, :DARK
+      private_constant :DARK
 
       AUTH_CSS = <<~CSS.chomp
         :root { color-scheme: light; --page: #f4f4f5; --card: #fff; --ink: #111827; --muted: #6b7280; --line: #e5e7eb; --field: #fff; --bad: #b91c1c; }
