@@ -669,6 +669,22 @@ impl Routes {
             return CanRead::Yes;
         }
         let inner = &self.0;
+        // An app signed in where there are no accounts was allowed by the owner, so it acts as the owner.
+        if inner.web.is_none() {
+            match self.app_token(request).await {
+                Err(_) => return CanRead::No,
+                Ok(Some(app)) => {
+                    let now = self.rl().now();
+                    if app.last_used_at.is_none_or(|l| now - l > 60_000)
+                        && self.rl().store().touch_token(&app.id, now).await.is_err()
+                    {
+                        return CanRead::No;
+                    }
+                    return CanRead::Yes;
+                }
+                Ok(None) => {}
+            }
+        }
         if inner.options.authorize.is_some() || inner.web.is_some() {
             // A script's bearer token still has full access beside the sign-ins.
             let given = bearer(request);
@@ -735,7 +751,8 @@ impl Routes {
         }
     }
 
-    /// An API token from the bearer header: read-only, and maybe limited to one site.
+    /// An API token from the bearer header: read-only, and maybe limited to one site. An app's sign-in (the
+    /// account scope) is not one: it acts as a person, so it is answered as a sign-in (app_token).
     pub(crate) async fn api_token(&self, request: &Request) -> Result<Option<TokenRow>, crate::Error> {
         let given = bearer(request);
         if !given.starts_with(TOKEN_PREFIX) {
@@ -743,13 +760,27 @@ impl Routes {
         }
         self.rl().init().await?;
         let store = self.rl().store();
-        let Some(row) = store.token_by_hash(&sha256(&given)).await? else { return Ok(None) };
+        let Some(row) = store.token_by_hash(&sha256(&given)).await?.filter(|row| row.scope != "account") else {
+            return Ok(None);
+        };
         let now = self.rl().now();
         // At most once a minute, so a busy assistant does not write on every call.
         if row.last_used_at.is_none_or(|l| now - l > 60_000) {
             store.touch_token(&row.id, now).await?;
         }
         Ok(Some(row))
+    }
+
+    /// An app's sign-in from the bearer header: a token Sign in with Runlight made, which acts as the account that
+    /// allowed it. Where there are accounts, the account side answers who that is; where there are none, only the
+    /// owner could allow it, so it acts as the owner.
+    pub(crate) async fn app_token(&self, request: &Request) -> Result<Option<TokenRow>, crate::Error> {
+        let given = bearer(request);
+        if !given.starts_with(TOKEN_PREFIX) {
+            return Ok(None);
+        }
+        self.rl().init().await?;
+        Ok(self.rl().store().token_by_hash(&sha256(&given)).await?.filter(|row| row.scope == "account"))
     }
 
     /// Who may read stats: the owner, an API token or a read-only sign-in, or nobody.

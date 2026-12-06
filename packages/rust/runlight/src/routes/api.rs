@@ -33,7 +33,9 @@ impl Routes {
             let assistant =
                 (path == "/api/assistant" && method == "GET") || (path == "/api/assistant/chat" && method == "POST");
             let manage = user.role == crate::accounts::Role::Member && manage_path(method, path);
-            if !read && !assistant && !manage {
+            // An app signed in as the account asks who it is, and signs itself out, which says nothing of other sites.
+            let own = path == "/api/token" && (method == "GET" || method == "DELETE");
+            if !read && !assistant && !manage && !own {
                 return Ok(coded("Your account only has access to its assigned site", "site_access", 403, None));
             }
             if path == "/api/assistant/chat"
@@ -68,14 +70,38 @@ impl Routes {
                 &[],
             ));
         }
-        // A hub asks what its token may do before offering to change anything.
+        // A hub asks what its token may do before offering to change anything, and an app who it is signed in as.
         if path == "/api/token" && method == "GET" {
-            let Some(token) = self.api_token(request).await? else { return Ok(self.denied(CanRead::No)) };
-            return Ok(json(&obj! { "scope" => token.scope, "site" => token.site }, 200, &[]));
+            if let Some(token) = self.api_token(request).await? {
+                return Ok(json(&obj! { "scope" => token.scope, "site" => token.site }, 200, &[]));
+            }
+            if self.app_token(request).await?.is_none() {
+                return Ok(self.denied(CanRead::No));
+            }
+            // Where there are accounts, the person it acts as; where there are none, the owner.
+            let Some(web) = &self.0.web else {
+                return Ok(json(&obj! { "scope" => "account", "site" => "", "role" => "owner" }, 200, &[]));
+            };
+            let Some(user) = web.signed_in(request).await? else { return Ok(self.denied(CanRead::No)) };
+            return Ok(json(
+                &obj! {
+                    "scope" => "account",
+                    "site" => user.site.clone().unwrap_or_default(),
+                    "role" => user.role.as_str(),
+                    "email" => user.email.clone(),
+                },
+                200,
+                &[],
+            ));
         }
-        // A token can delete itself, which a hub does when it disconnects a site or gets a new token.
+        // A token can delete itself, which a hub does when it disconnects a site or gets a new token, and an app
+        // does when someone signs out of it.
         if path == "/api/token" && method == "DELETE" {
-            let Some(token) = self.api_token(request).await? else { return Ok(self.denied(CanRead::No)) };
+            let token = match self.api_token(request).await? {
+                Some(token) => Some(token),
+                None => self.app_token(request).await?,
+            };
+            let Some(token) = token else { return Ok(self.denied(CanRead::No)) };
             rl.store().delete_token(&token.id).await?;
             return Ok(json(&obj! { "ok" => true }, 200, &[]));
         }
@@ -189,7 +215,16 @@ impl Routes {
             let site_match = crate::re::group(js_re!(r"^/api/sites/([^/]+)$"), path, 1);
             // An id with broken escapes never names the token's site.
             let named = site_match.as_deref().map(crate::sources::decode_uri_component);
-            if asked.as_deref().is_some_and(|a| !a.is_empty() && a != t.site)
+            if t.site.is_empty() {
+                // A token for every site changes one site at a time, and only the sites that live here.
+                let target = match named {
+                    Some(named) => named.unwrap_or_default(),
+                    None => asked.unwrap_or_default(),
+                };
+                if !target.is_empty() && (rl.site(Some(&target)).is_none() || rl.is_remote(&target)) {
+                    return Ok(coded("Unknown site", "unknown_site", 404, None));
+                }
+            } else if asked.as_deref().is_some_and(|a| !a.is_empty() && a != t.site)
                 || named.is_some_and(|n| n.as_deref() != Some(t.site.as_str()))
             {
                 return Ok(coded("Unknown site", "unknown_site", 404, None));
@@ -203,9 +238,11 @@ impl Routes {
                 // Where a site lives stays with its owner: a hub may rename it, never move it.
                 return Ok(coded("A connected hub cannot change a site's domains", "hub_domains", 403, None));
             }
-            let mut params = url.search_params();
-            params.set("site", &t.site);
-            url.set_search_params(&params);
+            if !t.site.is_empty() {
+                let mut params = url.search_params();
+                params.set("site", &t.site);
+                url.set_search_params(&params);
+            }
             *call.managed.lock().unwrap_or_else(|e| e.into_inner()) = Some(t.clone());
         }
         // A token this install made that tries a change it may not make is known, just not allowed, as for a viewer.

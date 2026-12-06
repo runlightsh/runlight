@@ -186,8 +186,10 @@ pub struct TokenRow {
     pub name: String,
     /// "" reads every site; otherwise the one site it may read.
     pub site: String,
-    /// `read`, `manage`, or `embed` (a CMS plugin's key, which only gets tickets that open its one site's
-    /// read-only dashboard inside the CMS).
+    /// `read`, `manage`, `embed` (a CMS plugin's key, which only gets tickets that open its one site's
+    /// read-only dashboard inside the CMS), or `account`, which only Sign in with Runlight makes and which acts
+    /// as the account that allowed it, as that person's own sign-in does. A `manage` token with no site changes
+    /// every site's settings, and only an owner or an admin makes one.
     pub scope: String,
     /// The token's hash.
     pub hash: String,

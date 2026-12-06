@@ -84,6 +84,7 @@ fn token_row(r: &Row) -> TokenRow {
         scope: match r.text("scope").as_str() {
             "manage" => "manage".into(),
             "embed" => "embed".into(),
+            "account" => "account".into(),
             _ => "read".into(),
         },
         hash: r.text("hash"),

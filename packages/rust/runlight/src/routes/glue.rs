@@ -113,6 +113,10 @@ impl crate::oauth::OAuthHost for Routes {
         self.0.sign_in.as_deref()
     }
 
+    fn has_accounts(&self) -> bool {
+        self.0.web.is_some()
+    }
+
     fn account_of<'a>(&'a self, request: &'a Request) -> BoxFuture<'a, Result<Option<String>, Error>> {
         Box::pin(account_of(self, request))
     }

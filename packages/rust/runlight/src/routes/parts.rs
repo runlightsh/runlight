@@ -846,11 +846,13 @@ impl Routes {
                 Some("embed") => "embed",
                 _ => "read",
             };
-            if scope == "manage" && site.is_empty() {
+            // A token that changes every site is as strong as an admin over them, so only the owner or an admin
+            // makes one.
+            if scope == "manage" && site.is_empty() && (call.is_member() || self.restricted(request, call).await?) {
                 return Ok(coded(
-                    "A token that changes settings is for one site. Pick the site.",
-                    "token_site",
-                    400,
+                    "Only the owner or an admin can make a token that changes every site",
+                    "token_all_sites",
+                    403,
                     None,
                 ));
             }

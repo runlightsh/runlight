@@ -1177,6 +1177,22 @@ impl Accounts {
         })
     }
 
+    /// A mark for an app's sign-in token, signed as a session is, so whatever ends the account's sessions (a new
+    /// password, two-factor switched on or off, signing out everywhere) ends the app's sign-in too.
+    pub fn app_mark(&self, user: &User, token: &str) -> R<String> {
+        self.sign(&format!("app.{token}"), &Self::session_key(user))
+    }
+
+    /// The account an app's sign-in token acts as, while its mark still holds, or `None`.
+    pub async fn from_app_mark(&self, id: &str, token: &str, mark: &str) -> R<Option<User>> {
+        let Some(user) = self.by_id(id).await? else { return Ok(None) };
+        Ok(if same_text(&self.sign(&format!("app.{token}"), &Self::session_key(&user))?, mark) {
+            Some(user)
+        } else {
+            None
+        })
+    }
+
     /// Ends every session an account has, in every browser, as signing out does.
     pub async fn end_sessions(&self, id: &str) -> R<()> {
         self.init().await?;

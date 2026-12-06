@@ -73,6 +73,8 @@ const HTML: [(&str, &str); 5] = [
 const DEVICE_COOKIE: &str = "runlight_device";
 /// Who made each token, kept beside it as a setting, so removing someone or making them a viewer deletes them.
 const MADE_BY: &str = "token-by:";
+/// An app sign-in's mark, signed as a session is (`Accounts::app_mark`), kept beside its token.
+const APP_MARK: &str = "token-mark:";
 
 impl From<AuthError> for Error {
     fn from(e: AuthError) -> Error {
@@ -351,11 +353,11 @@ impl AccountsWeb {
         }
     }
 
-    /// The account a request's session cookie signs in, or `None`.
+    /// The account a request's session cookie signs in, or an app's sign-in sent as a bearer, or `None`.
     pub async fn signed_in(&self, request: &Request) -> R<Option<User>> {
         let value = read_cookie(request, SESSION_COOKIE);
         if value.is_empty() {
-            return Ok(None);
+            return self.app_signed_in(request).await;
         }
         // A cookie that is not valid percent-encoding is nobody's session, never an error.
         let Some(decoded) = decode_uri_component(&value) else { return Ok(None) };
@@ -379,15 +381,18 @@ impl AccountsWeb {
     }
 
     /// Notes who made a token. A viewer makes no tokens; someone removed or made a viewer since allowing an app
-    /// gets none for it, and false takes the token back.
+    /// gets none for it, and false takes the token back. An app's sign-in is the exception: it acts as the person,
+    /// so anyone may sign in to an app.
     pub async fn token_made(&self, token: &TokenRow, by: &str) -> R<bool> {
-        match self.0.accounts.by_id(by).await?.filter(|u| u.site.is_none()).map(|u| u.role) {
-            None | Some(Role::Viewer) => Ok(false),
-            Some(_) => {
-                self.0.store.set_setting(&format!("{MADE_BY}{}", token.id), Some(by)).await?;
-                Ok(true)
-            }
+        let Some(user) = self.0.accounts.by_id(by).await? else { return Ok(false) };
+        if token.scope == "account" {
+            let mark = self.0.accounts.app_mark(&user, &token.id)?;
+            self.0.store.set_setting(&format!("{APP_MARK}{}", token.id), Some(&mark)).await?;
+        } else if user.site.is_some() || user.role == Role::Viewer {
+            return Ok(false);
         }
+        self.0.store.set_setting(&format!("{MADE_BY}{}", token.id), Some(by)).await?;
+        Ok(true)
     }
 
     /// The ids of the tokens an account made.
@@ -403,13 +408,48 @@ impl AccountsWeb {
             .collect())
     }
 
-    async fn drop_tokens_of(&self, id: &str) -> R<()> {
+    /// Someone signed in through an app: a token of the account scope, sent as a bearer, acts as the account that
+    /// allowed it, for as long as that account's sessions would last.
+    async fn app_signed_in(&self, request: &Request) -> R<Option<User>> {
+        let given = crate::routes::bearer(request);
+        if !given.starts_with(crate::routes::TOKEN_PREFIX) {
+            return Ok(None);
+        }
+        self.0.rl.init().await?;
+        let store = &self.0.store;
+        let Some(row) = store.token_by_hash(&crate::hash::sha256(&given)).await?.filter(|row| row.scope == "account")
+        else {
+            return Ok(None);
+        };
+        let by = store.setting(&format!("{MADE_BY}{}", row.id)).await?.unwrap_or_default();
+        let mark = store.setting(&format!("{APP_MARK}{}", row.id)).await?.unwrap_or_default();
+        if by.is_empty() || mark.is_empty() {
+            return Ok(None);
+        }
+        let user = self.0.accounts.from_app_mark(&by, &row.id, &mark).await?;
+        // At most once a minute, so an app checking every few seconds does not write each time.
+        let now = self.now();
+        if user.is_some() && row.last_used_at.is_none_or(|l| now - l > 60_000) {
+            store.touch_token(&row.id, now).await?;
+        }
+        Ok(user)
+    }
+
+    /// Deletes the tokens an account made. With `keep_app_sign_ins`, for someone made a viewer, its apps' sign-ins
+    /// stay, since those act as the person and so now only read.
+    async fn drop_tokens_of(&self, id: &str, keep_app_sign_ins: bool) -> R<()> {
         for (key, value) in self.0.store.settings_starting_with(MADE_BY).await? {
             if value != id {
                 continue;
             }
-            self.0.store.delete_token(&key[MADE_BY.len()..]).await?;
+            let token = &key[MADE_BY.len()..];
+            let mark_key = format!("{APP_MARK}{token}");
+            if keep_app_sign_ins && self.0.store.setting(&mark_key).await?.is_some_and(|m| !m.is_empty()) {
+                continue;
+            }
+            self.0.store.delete_token(token).await?;
             self.0.store.set_setting(&key, None).await?;
+            self.0.store.set_setting(&mark_key, None).await?;
         }
         Ok(())
     }
@@ -988,7 +1028,7 @@ impl AccountsWeb {
                 Ok(updated) => {
                     // Asked for after a password got out: the tokens and apps the account made could still read on.
                     if input.get("revokeTokens") == Some(&Value::Bool(true)) {
-                        self.drop_tokens_of(&user.id).await?;
+                        self.drop_tokens_of(&user.id, false).await?;
                     }
                     // The new password ends every other sign-in; this browser gets a fresh one.
                     Ok(reply(&obj! { "ok" => true }, 200, &[("set-cookie", &self.fresh_session(request, &updated)?)]))
@@ -1210,13 +1250,14 @@ impl AccountsWeb {
             return match changed {
                 Ok(None) => {
                     // The tokens they made, and the apps they connected, stop working with them.
-                    self.drop_tokens_of(&id).await?;
+                    self.drop_tokens_of(&id, false).await?;
                     Ok(reply(&obj! { "ok" => true }, 200, &[]))
                 }
                 Ok(Some((changed, role))) => {
-                    // A viewer changes nothing, so the tokens they made before go too.
+                    // A viewer changes nothing, so the tokens they made before go too. Their apps' sign-ins stay,
+                    // since those act as the person and so now only read.
                     if role == Role::Viewer {
-                        self.drop_tokens_of(&id).await?;
+                        self.drop_tokens_of(&id, true).await?;
                     }
                     Ok(reply(&obj! { "person" => person(&changed) }, 200, &[]))
                 }

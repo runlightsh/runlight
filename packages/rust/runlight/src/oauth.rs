@@ -11,10 +11,13 @@
 //! The token is an ordinary API token, so it appears in Settings, API and AI,
 //! beside the others, and deleting it there disconnects the app. It reads
 //! stats, or with the "manage" scope (asked for by a Runlight hub) it also
-//! changes one site's settings. With the "cms" scope (asked for by the
-//! WordPress, Drupal, and Craft plugins) it is the site's dashboard key, which
-//! only opens its read-only dashboard in the CMS, and the answer also carries
-//! the site's agents key, so connecting fills in the plugin's settings.
+//! changes one site's settings. With the "account" scope (asked for by the
+//! Runlight apps for iPhone and Mac, as Sign in with Runlight) it acts as the
+//! account that allowed it: whatever that person can read and change. With
+//! the "cms" scope (asked for by the WordPress, Drupal, and Craft plugins) it
+//! is the site's dashboard key, which only opens its read-only dashboard in
+//! the CMS, and the answer also carries the site's agents key, so connecting
+//! fills in the plugin's settings.
 
 use std::sync::{Arc, Mutex, Weak};
 
@@ -34,7 +37,7 @@ use crate::sources::encode_uri_component;
 use crate::store::TokenRow;
 use crate::{BoxFuture, arr, obj};
 
-const SCOPES: [&str; 3] = ["read", "manage", "cms"];
+const SCOPES: [&str; 4] = ["read", "manage", "cms", "account"];
 /// The scope the MCP endpoint offers. An MCP client asks for every scope it is offered, so it is offered
 /// only read: manage and cms are for a hub and the CMS plugins, which ask for them by name.
 pub const MCP_SCOPE: &str = "read";
@@ -104,6 +107,10 @@ pub trait OAuthHost: Send + Sync {
     }
     /// Where to send someone to sign in, when there is such a page (the standalone server's).
     fn sign_in(&self) -> Option<&str>;
+    /// Whether the app has accounts, so that every app's sign-in is a person's.
+    fn has_accounts(&self) -> bool {
+        false
+    }
     /// The account a request comes from, where the app has accounts.
     fn account_of<'a>(&'a self, request: &'a Request) -> BoxFuture<'a, Result<Option<String>, Error>>;
     /// Notes who made a token; false when they can no longer make one, which takes it back.
@@ -258,11 +265,22 @@ pub fn s256(verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
 
-/// Redirect addresses a client may register: https, or a local app's own loopback address, and one that parses
-/// as an address at all.
+/// Where an app may be sent back to: an https address, one on this computer, or a native app's own address as
+/// RFC 8252 describes, a scheme named for a domain it owns such as sh.runlight.mac:/oauth, and one that parses as
+/// an address at all. Another app could claim the same scheme on a phone, so the code is only good with the PKCE
+/// verifier the real app kept.
 fn allowed_redirect(value: &str) -> bool {
-    (test(js_re!(r"^https://[^/]+"), value) || test(js_re!(r"^http://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?/"), value))
+    (test(js_re!(r"^https://[^/]+"), value)
+        || test(js_re!(r"^http://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?/"), value)
+        || test(js_re!(r"^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+:\/[^/]"), value))
         && Url::can_parse(value)
+}
+
+/// What the consent page names as where the answer goes: the site's host, or a native app's scheme.
+fn destination(redirect: &str) -> Result<String, Error> {
+    let to = Url::parse(redirect).ok_or_else(|| Error::Other("TypeError: Invalid URL".into()))?;
+    let protocol = to.protocol();
+    Ok(if protocol == "https:" || protocol == "http:" { to.host() } else { protocol.trim_end_matches(':').to_string() })
 }
 
 /// The most an OAuth request's body may be: a registration, a consent form, or a code swap is far smaller.
@@ -372,7 +390,11 @@ pub async fn oauth_response(
             _ => vec![],
         };
         if redirects.is_empty() {
-            return Ok(Some(oauth_error("invalid_redirect_uri", "Register at least one https redirect address", 400)));
+            return Ok(Some(oauth_error(
+                "invalid_redirect_uri",
+                "Register at least one https redirect address, or a native app's own scheme such as com.example.app:/callback",
+                400,
+            )));
         }
         let name = match body.as_ref().and_then(|b| b.get("client_name")) {
             None | Some(Value::Null) => "An app".to_string(),
@@ -466,6 +488,8 @@ async fn authorize(host: &dyn OAuthHost, request: &Request, url: &Url) -> Result
     }
     let cms = scopes == ["cms"];
     let manage = scopes == ["manage"];
+    // An app signing in as the person, such as Runlight for iPhone, which can do what they can.
+    let account = scopes == ["account"];
     // A CMS plugin is for the site it runs on: one of the sites counting its admin's domain, or a new one for it.
     let host_name = site_host(&redirect)?;
     // As the tracker counts: a site that lists the domain, or the only site here when it lists none, which counts any.
@@ -477,7 +501,9 @@ async fn authorize(host: &dyn OAuthHost, request: &Request, url: &Url) -> Result
     };
     let name = esc(&client.name_text());
 
-    if !host.is_owner(request).await {
+    // Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can.
+    let allowed = host.is_owner(request).await || (account && host.is_reader(request).await);
+    if !allowed {
         // Someone signed in who may only read would be sent to sign in again and again.
         if host.is_reader(request).await {
             let words = if host.is_site_only(request).await { "oauth.siteAccount" } else { "oauth.viewer" };
@@ -519,7 +545,7 @@ async fn authorize(host: &dyn OAuthHost, request: &Request, url: &Url) -> Result
             hidden.push_str(&format!("<input type=\"hidden\" name=\"csrf\" value=\"{}\">", esc(&csrf)));
         }
         // The app names itself, so the page also shows where the answer goes, which it cannot fake.
-        let to_host = Url::parse(&redirect).ok_or_else(|| Error::Other("TypeError: Invalid URL".into()))?.host();
+        let to_host = destination(&redirect)?;
         let sends_to = format!(
             "<p class=\"note\">{}</p>",
             h("oauth.sendsTo", &[("host", &format!("<strong>{}</strong>", esc(&to_host)))])
@@ -574,6 +600,23 @@ async fn authorize(host: &dyn OAuthHost, request: &Request, url: &Url) -> Result
 {buttons}",
                     detail = h("oauth.cmsDetail", &[]),
                     note = h("oauth.cmsNote", &[("app", &name)]),
+                ),
+                200,
+            ));
+        }
+        if account {
+            return Ok(page(
+                &connect_title,
+                &format!(
+                    "<p>{intro}</p>
+<p>{detail}</p>
+{sends_to}
+<form method=\"post\" action=\"{action}/oauth/authorize\">{hidden}
+<p class=\"note\">{note}</p>
+{buttons}",
+                    intro = h("oauth.accountIntro", &[("app", &format!("<strong>{name}</strong>"))]),
+                    detail = h("oauth.accountDetail", &[]),
+                    note = h("oauth.accountNote", &[("app", &name)]),
                 ),
                 200,
             ));
@@ -686,6 +729,10 @@ async fn authorize(host: &dyn OAuthHost, request: &Request, url: &Url) -> Result
     if manage && (site.is_empty() || runlight.is_remote(&site)) {
         return back(&[("error", "invalid_request"), ("error_description", "Pick the site to manage")]);
     }
+    // The person's own sign-in reaches the sites their account does, so it names none.
+    if account {
+        site.clear();
+    }
     let code = random_id(32);
     let by = host.account_of(request).await?.filter(|b| !b.is_empty());
     let mut grant = obj! {
@@ -693,7 +740,7 @@ async fn authorize(host: &dyn OAuthHost, request: &Request, url: &Url) -> Result
         "redirect" => redirect.clone(),
         "challenge" => challenge,
         "site" => site,
-        "scope" => if cms { "cms" } else if manage { "manage" } else { "read" },
+        "scope" => if cms { "cms" } else if manage { "manage" } else if account { "account" } else { "read" },
         "expires" => runlight.now() + CODE_MS,
     };
     if let (Some(by), Value::Object(o)) = (by, &mut grant) {
@@ -759,8 +806,13 @@ async fn token(host: &dyn OAuthHost, request: &Request) -> Result<Response, Erro
     let scope = match grant.get("scope").and_then(Value::as_str) {
         Some("cms") => "cms",
         Some("manage") => "manage",
+        Some("account") => "account",
         _ => "read",
     };
+    // Where there are accounts, an app's sign-in is a person's, so one allowed by nobody in particular cannot be made.
+    if scope == "account" && host.has_accounts() && !grant.get("by").is_some_and(js::truthy) {
+        return Ok(oauth_error("invalid_grant", "Sign in to Runlight to allow this app", 400));
+    }
     let name = match found.as_ref().and_then(Client::name) {
         None | Some(Value::Null) => "An app".to_string(),
         Some(v) => js::js_string(v),
@@ -906,6 +958,12 @@ mod tests {
         assert!(allowed_redirect("http://[::1]/cb"));
         assert!(!allowed_redirect("http://evil.example/cb"));
         assert!(!allowed_redirect("javascript:alert(1)"));
+        // A native app's own scheme, named for a domain it owns, as RFC 8252 describes.
+        assert!(allowed_redirect("sh.runlight.mac:/oauth"));
+        assert!(!allowed_redirect("runlight:/oauth"));
+        assert!(!allowed_redirect("sh.runlight.mac://oauth"));
+        assert_eq!(destination("sh.runlight.mac:/oauth").unwrap(), "sh.runlight.mac");
+        assert_eq!(destination("https://claude.ai:8443/cb").unwrap(), "claude.ai:8443");
     }
 
     #[test]
