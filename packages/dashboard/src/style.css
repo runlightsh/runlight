@@ -73,12 +73,12 @@
     --s6: #008300;
     --s7: #9085e9;
     --s8: #e66767;
-    --q1: #0d366b;
-    --q2: #184f95;
-    --q3: #256abf;
-    --q4: #3987e5;
-    --q5: #6da7ec;
-    --q6: #9ec5f4;
+    --q1: #14294a;
+    --q2: #1a3d70;
+    --q3: #215699;
+    --q4: #2b6fc4;
+    --q5: #3a8aeb;
+    --q6: #5ea6ff;
     --fill: 0.2;
     --shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
     --lift: 0 0 0 1px rgba(255, 255, 255, 0.015), 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -115,12 +115,12 @@
   --s6: #008300;
   --s7: #9085e9;
   --s8: #e66767;
-  --q1: #0d366b;
-  --q2: #184f95;
-  --q3: #256abf;
-  --q4: #3987e5;
-  --q5: #6da7ec;
-  --q6: #9ec5f4;
+  --q1: #14294a;
+  --q2: #1a3d70;
+  --q3: #215699;
+  --q4: #2b6fc4;
+  --q5: #3a8aeb;
+  --q6: #5ea6ff;
   --fill: 0.2;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
   --lift: 0 0 0 1px rgba(255, 255, 255, 0.015), 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -2897,8 +2897,11 @@ h1 .home:hover {
   margin-bottom: 16px;
 }
 
-.status.live {
+/* Receiving visits: a soft green of its own (the header's "here now" pill is .live, and its no-wrap must not reach here). */
+.status.receiving {
   border-color: color-mix(in srgb, var(--up) 40%, var(--line));
+  background: color-mix(in srgb, var(--lamp) 10%, var(--card));
+  color: var(--ink);
 }
 
 .code {
@@ -5902,6 +5905,11 @@ button.verdict {
   flex: 1 1 220px;
 }
 
+/* The name takes a line of its own, so its hint reads in full; what the token can do and its button go under it. */
+.token-form input.value {
+  flex-basis: 100%;
+}
+
 .token-form select.value {
   flex: 1 1 auto;
 }
@@ -8520,4 +8528,389 @@ button.empty-setup { padding: 0; border: 0; background: none; font: inherit; fon
   background: var(--lamp);
   color: #fff;
   transform: scale(1.04);
+}
+
+/* ------------------------------------------------------------------------------------------------------------
+ * Polish: one type for row buttons and list headings, full lists that fit their rows and keep their box's tabs,
+ * calmer footer and setup buttons, and the phone layouts that ran off the screen or wrapped untidily.
+ * ------------------------------------------------------------------------------------------------------------ */
+
+/* Row buttons (Edit, Delete, Send a sample now, Open) speak the page's type, as the Links manager's do. */
+.copy.inline {
+  font: 500 12.5px var(--sans);
+  color: var(--ink);
+}
+
+.copy.inline:not(.primary):not(.danger):hover {
+  background: var(--sunk);
+  border-color: color-mix(in srgb, var(--ink) 18%, var(--line));
+}
+
+/* Full lists head their columns as the boxes do. */
+.sheet-table th {
+  font: 600 11px var(--sans);
+  letter-spacing: 0.06em;
+}
+
+/* A full list's bar starts after the rank, so a short one never reads as a pill around the number. */
+.sheet-name .bar {
+  width: calc(var(--share, 0) * 100%);
+}
+
+.sheet-name:has(.sheet-rank) .bar {
+  left: 30px;
+  width: calc(var(--share, 0) * (100% - 30px));
+}
+
+/* A full list stands as tall as its rows, up to the usual height, so six browsers leave no empty half. */
+.list-sheet.rows-sheet {
+  height: auto;
+  min-height: min(420px, calc(82 * var(--vh)));
+  max-height: min(calc(82 * var(--vh)), 900px);
+}
+
+/* The box's tabs, in the full list's header, where the subtitle pill would be. */
+.sheet-tabs {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+  margin-right: auto;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sheet-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.list-sheet:has(.sheet-tabs) .sheet-download {
+  margin-left: 0;
+}
+
+/* Google's verdict sits at the box's right edge, so its note opens leftwards and never widens a phone's page. */
+.verdict .hover-tip {
+  left: auto;
+  right: 0;
+  max-width: min(260px, calc(100vw - 48px));
+  text-align: left;
+  transform: translate(0, 4px);
+}
+
+.verdict:hover .hover-tip,
+.verdict:focus-visible .hover-tip {
+  transform: translate(0, 0);
+}
+
+.verdict .hover-tip::after {
+  left: auto;
+  right: 22px;
+  transform: none;
+}
+
+/* The share that passed reads as one sentence, its "?" at the end of the words. */
+.vitals-sentence {
+  min-width: 0;
+}
+
+/* Clipped sideways, as the keys are, so the closed tip never widens a phone's page; fitTip keeps it inside. */
+.vitals-line {
+  overflow-x: clip;
+}
+
+.vitals-line .vitals-sentence .mix-help {
+  top: 0;
+  margin-left: 2px;
+  vertical-align: 3px;
+}
+
+/* The five vitals in rows that end full: three and two, then pairs with the last one across. */
+@media (max-width: 1100px) {
+  .vital-tiles {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .vital-tile {
+    grid-column: span 2;
+  }
+
+  .vital-tile:nth-child(n + 4) {
+    grid-column: span 3;
+  }
+}
+
+@media (max-width: 900px) {
+  .vital-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .vital-tile,
+  .vital-tile:nth-child(n + 4) {
+    grid-column: auto;
+  }
+
+  .vital-tile:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Setup's "Copy prompt" is a helper, not the step itself, so it stands quieter than the section's own button. */
+.copy.prompt-button {
+  border-color: var(--line);
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.copy.prompt-button:hover {
+  border-color: color-mix(in srgb, var(--ink) 18%, var(--line));
+  background: var(--sunk);
+  color: var(--ink);
+  opacity: 1;
+}
+
+/* Links manager: Copy keeps its word, Edit and Delete are icons until Delete asks to be sure. */
+.link-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.link-actions .copy + .copy {
+  margin-left: 0;
+}
+
+.link-actions .copy,
+.link-actions .copy:first-child,
+.link-actions .copy:last-child {
+  border-radius: 8px;
+}
+
+.copy.inline.icon-only {
+  width: 30px;
+  padding: 0;
+}
+
+/* The Account sheet's sections end in their buttons on the sheet, as Settings' do, not on a grey band each. */
+.list-sheet.small .account-body .link-form > .settings-actions:last-child {
+  margin: 0;
+  padding: 0;
+  border-top: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.account-body > .link-form:last-child {
+  padding-bottom: 24px;
+}
+
+/* An event's properties button shows on its row's hover, where a pointer can hover; on touch it stays. */
+@media (hover: hover) {
+  .rows .row-detail {
+    opacity: 0;
+    transition: opacity 0.12s, background-color 0.12s;
+  }
+
+  .rows li:hover .row-detail,
+  .rows .row-detail:focus-visible {
+    opacity: 1;
+  }
+}
+
+/* When people visit fills its box beside Locations: the rows grow a little taller, and the scale keeps to the
+   bottom, level with the other box's Show more. */
+.panel:has(> .rhythm) {
+  display: flex;
+  flex-direction: column;
+}
+
+.panel > .rhythm {
+  flex: 1;
+  container-type: inline-size;
+}
+
+.panel > .rhythm > .rhythm-row:not(.hours) {
+  flex: 1 1 auto;
+  align-items: stretch;
+  min-height: calc((100cqw - 103px) / 24);
+  max-height: calc((100cqw - 103px) / 24 * 1.45);
+}
+
+.panel > .rhythm > .rhythm-row:not(.hours) .cell {
+  aspect-ratio: auto;
+}
+
+.panel > .rhythm > .rhythm-row:not(.hours) .rhythm-day {
+  align-self: center;
+}
+
+.panel > .rhythm > .rhythm-scale {
+  margin-top: auto;
+  padding-top: 10px;
+}
+
+/* The live map's visitors in the accent blue, lighter on the page than ink-black dots. */
+.live-dot {
+  fill: var(--s1);
+}
+
+/* Footer: Export, Account, and Sign out stand as the language and theme controls beside them do. */
+.foot .sign-out {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  font: 12px var(--sans);
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.foot .sign-out:hover {
+  border-color: var(--faint);
+  color: var(--ink);
+}
+
+/* Around the world on a narrow screen: the map above its list, not squeezed to nothing beside it. */
+@media (max-width: 860px) {
+  .map-sheet-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 720px) {
+  /* A sheet's title stays on one line; its pill goes under it when there is no room beside it. */
+  .list-sheet > .drawer-head h2,
+  .map-sheet > .drawer-head h2 {
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    row-gap: 6px;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  /* Download CSV as its icon, and the tabs on a row of their own. */
+  .list-sheet .sheet-download {
+    width: 32px;
+    margin-right: 0;
+    padding: 0;
+  }
+
+  .sheet-download-label {
+    display: none;
+  }
+
+  .list-sheet > .drawer-head:has(.sheet-tabs) {
+    flex-wrap: wrap;
+    row-gap: 12px;
+  }
+
+  .sheet-tabs {
+    order: 3;
+    flex-basis: 100%;
+    margin-right: 0;
+  }
+}
+
+@media (max-width: 560px) {
+  /* A box's tabs stay on one line and scroll sideways, with its buttons beside them. */
+  .panel-head .head-tools {
+    flex-wrap: nowrap;
+    width: 100%;
+  }
+
+  .panel-head .tabs {
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
+  }
+
+  .panel-head .tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .panel-head .head-tools > .tool,
+  .panel-head .head-tools > .box-button {
+    flex: none;
+  }
+
+  /* A full list keeps the name, the main number, and the share; the rest are a computer's columns. */
+  .sheet-table.many th.numeric:not(.lead):not(.share),
+  .sheet-table.many td.numeric:not(.lead):not(.share) {
+    display: none;
+  }
+
+  /* A vital's grade goes under its name when both will not fit across the tile. */
+  .vital-tile-head {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  /* The Links box keeps its names whole and leaves the short address to the link's own sheet. */
+  .rows .link-slug {
+    display: none;
+  }
+
+  /* Links manager: each link's name and addresses across the top, its clicks and buttons under them. */
+  .links-table,
+  .links-table tbody {
+    display: block;
+  }
+
+  .links-table tr {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .links-table td.sheet-name {
+    width: auto;
+    max-width: none;
+    height: auto;
+    border-bottom: 0;
+  }
+
+  .links-table td.link-end {
+    width: auto;
+    padding: 0 12px 14px;
+    text-align: left;
+  }
+
+  .link-end-in {
+    justify-content: space-between;
+  }
+
+  .link-actions {
+    padding-right: 0;
+  }
+
+  .links-table tbody tr:hover td:first-child {
+    border-radius: 10px 10px 0 0;
+  }
+
+  .links-table tbody tr:hover td:last-child {
+    border-radius: 0 0 10px 10px;
+  }
+
+  /* Footer: Runlight, then the dates, then the controls, each on a line of its own. */
+  .foot {
+    gap: 12px 8px;
+  }
+
+  .foot-range {
+    order: 1;
+  }
+
+  .powered-version {
+    margin-left: 0;
+  }
+
+  .foot .language,
+  .foot .theme,
+  .foot .export,
+  .foot > .sign-out {
+    order: 2;
+  }
 }

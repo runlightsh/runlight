@@ -5,7 +5,7 @@ import { bucketLabel, count, countryName, exact, flag, readablePath } from "./fo
 import { intlLocale, rich, t, tn, type Key } from "./i18n.js";
 import { Sheet } from "./links.js";
 import { smooth } from "./chart.js";
-import { label } from "./panel.js";
+import { fitTip, label } from "./panel.js";
 import { Empty } from "./empty.js";
 import { Loading } from "./loading.js";
 
@@ -306,18 +306,21 @@ export function VitalsPanel({ view, site }: { view: View; site: Site }) {
         <>
           {passed !== null ? (
             <p class="vitals-line">
-              {rich("vitals.headline", { share: <strong>{fraction(passed)}</strong> })}
+              {/* One run of text, so on a phone the sentence wraps as words and its "?" stays at its end. */}
+              <span class="vitals-sentence">
+                {rich("vitals.headline", { share: <strong>{fraction(passed)}</strong> })}{" "}
+                <button type="button" class="mix-help has-tip" aria-label={t("vitals.howPassed")} aria-describedby="vitals-passed-note" onPointerEnter={fitTip} onFocus={fitTip}>
+                  ?
+                  <span class="hover-tip" role="tooltip" id="vitals-passed-note">
+                    {t("vitals.passedNote")}
+                  </span>
+                </button>
+              </span>
               {before !== null ? (
                 <span class={`vitals-was ${passed >= before ? "up" : "down"}`} title={t("delta.title")}>
                   {Math.abs(passed - before) < 0.005 ? t("delta.none") : `${passed > before ? "↑" : "↓"} ${tn("vitals.points", Math.abs(Math.round((passed - before) * 100)), { n: Math.abs(Math.round((passed - before) * 100)) })}`}
                 </span>
               ) : null}
-              <button type="button" class="mix-help has-tip" aria-label={t("vitals.howPassed")} aria-describedby="vitals-passed-note">
-                ?
-                <span class="hover-tip" role="tooltip" id="vitals-passed-note">
-                  {t("vitals.passedNote")}
-                </span>
-              </button>
             </p>
           ) : null}
           <div class="vital-tiles">

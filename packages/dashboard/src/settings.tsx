@@ -852,7 +852,7 @@ export function Install({ site, sites, canAddDomain = false }: { site: Site; sit
 
   return (
     <>
-      <p class={site.lastSeen ? "status live" : "status"}>
+      <p class={site.lastSeen ? "status receiving" : "status"}>
         <span class={site.lastSeen ? "beat on" : "beat"} aria-hidden="true" />
         {site.lastSeen ? t("install.live", { when: ago(site.lastSeen) }) : t("install.none")}
       </p>

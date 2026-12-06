@@ -631,6 +631,7 @@
   "funnels.title": "Trichter",
   "funnels.intro": "Ein Trichter folgt den Schritten, die ein Besuch nehmen soll, etwa die Preisseite und dann die Anmeldung, und zeigt, wie viele Besuche jeden Schritt der Reihe nach geschafft haben.",
   "funnels.none": "Füge unten einen hinzu, um zu sehen, wo Leute unterwegs aufhören.",
+  "funnels.pastNote": "Trichter werden aus den vorhandenen Besuchen berechnet, ein neuer Trichter zeigt also auch vergangene Besuche.",
   "funnels.add": "Trichter hinzufügen",
   "funnels.name": "Name",
   "funnels.namePlaceholder": "Anmeldung",

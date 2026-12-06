@@ -631,6 +631,7 @@
   "funnels.title": "Entonnoirs",
   "funnels.intro": "Un entonnoir suit les étapes qu’une visite devrait franchir, par exemple la page des tarifs puis l’inscription, et montre combien de visites ont franchi chaque étape, dans l’ordre.",
   "funnels.none": "Ajoutez-en un ci-dessous pour voir où les gens s’arrêtent en chemin.",
+  "funnels.pastNote": "Les entonnoirs se calculent sur les visites déjà là, donc un nouvel entonnoir montre aussi les visites passées.",
   "funnels.add": "Ajouter un entonnoir",
   "funnels.name": "Nom",
   "funnels.namePlaceholder": "Inscription",

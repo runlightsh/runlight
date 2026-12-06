@@ -13,6 +13,8 @@ Every notable change to Runlight is listed here, newest first. The library, the 
 
 ### Fixed
 
+- Visits with no source read "(none)" in the Sources and Referrers lists and in a goal's sources. They now read Direct, as the Channels tab already called them.
+- Export, in the dashboard's footer, gave no sign of working while a busy site's ZIP was put together, and a failure showed at the top of the page. It now says it is exporting until the download starts, and a failure shows beside it.
 - A HEAD request for the tracker script (`s.js`) was answered 404, so uptime monitors, link checkers, and CDNs that ask with HEAD first reported the tracker as missing. It now gets the same status and headers as a GET, including the 304 for a matching etag, with no body. Browsers load the script with GET, so visitors were never affected.
 - Ruby: on macOS, an SMTP server that refused the connection was reported as one that closed it (`mail_failed`), where every other system says it could not connect (`mail_unreachable`). With a timeout, Ruby's `Socket.tcp` takes the "already connected" that macOS answers a refused connect with for success, so Runlight now reads the socket's own error before using it.
 
