@@ -786,6 +786,23 @@ public sealed class Accounts
         return Crypto.SameText(Sign(id + "." + expires, SessionKey(user)), signature) ? user : null;
     }
 
+    /// <summary>
+    /// A mark for an app's sign-in token, signed as a session is, so whatever ends the account's sessions (a new
+    /// password, two-factor switched on or off, signing out everywhere) ends the app's sign-in too.
+    /// </summary>
+    public string AppMark(JsObject user, string token) => Sign("app." + token, SessionKey(user));
+
+    /// <summary>The account an app's sign-in token acts as, while its mark still holds, or null.</summary>
+    public async Task<JsObject?> FromAppMarkAsync(string id, string token, string mark, CancellationToken cancellationToken = default)
+    {
+        var user = await ByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        if (user == null)
+        {
+            return null;
+        }
+        return Crypto.SameText(Sign("app." + token, SessionKey(user)), mark) ? user : null;
+    }
+
     /// <summary>Ends every session an account has, in every browser, as signing out does.</summary>
     public async Task EndSessionsAsync(string id, CancellationToken cancellationToken = default)
     {

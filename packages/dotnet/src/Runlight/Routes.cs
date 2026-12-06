@@ -847,6 +847,21 @@ public sealed class Routes
         {
             return true;
         }
+        // An app signed in where there are no accounts was allowed by the owner, so it acts as the owner.
+        if (_web == null)
+        {
+            var app = await AppTokenAsync(request, cancellationToken).ConfigureAwait(false);
+            if (app != null)
+            {
+                long now = _rl.Now();
+                object? lastUsed = app.Get("lastUsedAt");
+                if (lastUsed == null || now - Js.Num(lastUsed) > 60_000)
+                {
+                    await Store.TouchTokenAsync(app.Str("id")!, now, cancellationToken).ConfigureAwait(false);
+                }
+                return true;
+            }
+        }
         var authorize = _options.Authorize;
         if (authorize != null || _web != null)
         {
@@ -910,7 +925,10 @@ public sealed class Routes
         || (path == "/api/observe-key/new" && method == "POST")
         || (SitePath.IsMatch(path) && method == "DELETE");
 
-    /// <summary>An API token from the bearer header: read-only, and maybe limited to one site.</summary>
+    /// <summary>
+    /// An API token from the bearer header: read-only, and maybe limited to one site. An app's sign-in (the account
+    /// scope) is not one: it acts as a person, so it is answered as a sign-in (AppTokenAsync).
+    /// </summary>
     private async Task<JsObject?> ApiTokenAsync(Request request, CancellationToken cancellationToken)
     {
         string given = Bearer(request);
@@ -920,7 +938,7 @@ public sealed class Routes
         }
         await _rl.InitAsync(cancellationToken).ConfigureAwait(false);
         var row = await Store.TokenByHashAsync(Hash.Sha256(given), cancellationToken).ConfigureAwait(false);
-        if (row == null)
+        if (row == null || row.Str("scope") == "account")
         {
             return null;
         }
@@ -932,6 +950,23 @@ public sealed class Routes
             await Store.TouchTokenAsync(row.Str("id")!, now, cancellationToken).ConfigureAwait(false);
         }
         return row;
+    }
+
+    /// <summary>
+    /// An app's sign-in from the bearer header: a token Sign in with Runlight made, which acts as the account that
+    /// allowed it. Where there are accounts, the account side answers who that is; where there are none, only the
+    /// owner could allow it, so it acts as the owner.
+    /// </summary>
+    private async Task<JsObject?> AppTokenAsync(Request request, CancellationToken cancellationToken)
+    {
+        string given = Bearer(request);
+        if (!given.StartsWith(TokenPrefix, StringComparison.Ordinal))
+        {
+            return null;
+        }
+        await _rl.InitAsync(cancellationToken).ConfigureAwait(false);
+        var row = await Store.TokenByHashAsync(Hash.Sha256(given), cancellationToken).ConfigureAwait(false);
+        return row?.Str("scope") == "account" ? row : null;
     }
 
     /// <summary>Who may read stats: the owner (true), an API token or a read-only sign-in (a token row), or nobody (false or "unconfigured").</summary>
@@ -2166,9 +2201,10 @@ public sealed class Routes
                 "embed" => "embed",
                 _ => "read",
             };
-            if (scope == "manage" && site.Length == 0)
+            // A token that changes every site is as strong as an admin over them, so only the owner or an admin makes one.
+            if (scope == "manage" && site.Length == 0 && (IsMember(request) || await RestrictedAsync(request, cancellationToken).ConfigureAwait(false)))
             {
-                return Coded("A token that changes settings is for one site. Pick the site.", "token_site", 400);
+                return Coded("Only the owner or an admin can make a token that changes every site", "token_all_sites", 403);
             }
             if (scope == "embed" && site.Length == 0)
             {
@@ -2252,7 +2288,9 @@ public sealed class Routes
                 bool read = method == "GET" && SharedPath(path);
                 bool assistant = (path == "/api/assistant" && method == "GET") || (path == "/api/assistant/chat" && method == "POST");
                 bool manage = scopedAccount.Str("role") == "member" && ManagePath(method, path);
-                if (!read && !assistant && !manage) return Coded("Your account only has access to its assigned site", "site_access", 403);
+                // An app signed in as the account asks who it is, and signs itself out, which says nothing of other sites.
+                bool own = path == "/api/token" && method is ("GET" or "DELETE");
+                if (!read && !assistant && !manage && !own) return Coded("Your account only has access to its assigned site", "site_access", 403);
                 if (path == "/api/assistant/chat" && (!Json.TryParse(request.Text(), out var input) || input is not JsObject body || body.Str("site") != allowedSite)) return Coded("Unknown site", "unknown_site", 404);
                 if (sitePath.Success && IsJson(request))
                 {
@@ -2280,20 +2318,36 @@ public sealed class Routes
             return JsonResponse(new JsObject { ["name"] = "runlight", ["version"] = Version.Current, ["api"] = (long)Version.Api }.With(Implementation));
         }
 
-        // A hub asks what its token may do before offering to change anything.
+        // A hub asks what its token may do before offering to change anything, and an app who it is signed in as.
         if (path == "/api/token" && method == "GET")
         {
             var own = await ApiTokenAsync(request, cancellationToken).ConfigureAwait(false);
-            if (own == null)
+            if (own != null)
+            {
+                return JsonResponse(new JsObject { ["scope"] = own.Get("scope"), ["site"] = own.Get("site") });
+            }
+            if (await AppTokenAsync(request, cancellationToken).ConfigureAwait(false) == null)
             {
                 return Denied(false);
             }
-            return JsonResponse(new JsObject { ["scope"] = own.Get("scope"), ["site"] = own.Get("site") });
+            // Where there are accounts, the person it acts as; where there are none, the owner.
+            var user = _web != null ? await _web.SignedInAsync(request, cancellationToken).ConfigureAwait(false) : null;
+            if (_web != null && user == null)
+            {
+                return Denied(false);
+            }
+            var who = new JsObject { ["scope"] = "account", ["site"] = user?.Str("site") ?? "", ["role"] = user?.Str("role") ?? "owner" };
+            if (user != null)
+            {
+                who.Set("email", user.Get("email"));
+            }
+            return JsonResponse(who);
         }
-        // A token can delete itself, which a hub does when it disconnects a site or gets a new token.
+        // A token can delete itself, which a hub does when it disconnects a site or gets a new token, and an app does
+        // when someone signs out of it.
         if (path == "/api/token" && method == "DELETE")
         {
-            var own = await ApiTokenAsync(request, cancellationToken).ConfigureAwait(false);
+            var own = await ApiTokenAsync(request, cancellationToken).ConfigureAwait(false) ?? await AppTokenAsync(request, cancellationToken).ConfigureAwait(false);
             if (own == null)
             {
                 return Denied(false);
@@ -2418,7 +2472,17 @@ public sealed class Routes
         {
             string? askedSite = url.SearchParams.Get("site");
             var siteMatch = SitePath.Match(path);
-            if ((!string.IsNullOrEmpty(askedSite) && askedSite != token.Str("site")) || (siteMatch.Success && DecodePart(siteMatch.Groups[1].Value) != token.Str("site")))
+            string? target = siteMatch.Success ? DecodePart(siteMatch.Groups[1].Value) : askedSite;
+            bool everySite = string.IsNullOrEmpty(token.Str("site"));
+            if (everySite)
+            {
+                // A token for every site changes one site at a time, and only the sites that live here.
+                if (!string.IsNullOrEmpty(target) && (rl.Site(target) == null || rl.Remote(target) != null))
+                {
+                    return Coded("Unknown site", "unknown_site", 404);
+                }
+            }
+            else if ((!string.IsNullOrEmpty(askedSite) && askedSite != token.Str("site")) || (siteMatch.Success && DecodePart(siteMatch.Groups[1].Value) != token.Str("site")))
             {
                 return Coded("Unknown site", "unknown_site", 404);
             }
@@ -2430,10 +2494,13 @@ public sealed class Routes
                     return Coded("A connected hub cannot change a site's domains", "hub_domains", 403);
                 }
             }
-            url = new Url(url.Href);
-            var query = url.SearchParams;
-            query.Set("site", Js.String(token.Get("site")));
-            url.SetSearchParams(query);
+            if (!everySite)
+            {
+                url = new Url(url.Href);
+                var query = url.SearchParams;
+                query.Set("site", Js.String(token.Get("site")));
+                url.SetSearchParams(query);
+            }
             _managed.AddOrUpdate(request, token);
         }
         // A token this install made that tries a change it may not make is known, just not allowed, as for a viewer.

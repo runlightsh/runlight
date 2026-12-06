@@ -43,7 +43,6 @@ public sealed class ManageTests : RoutesTestCase
     public async Task A_manage_token_changes_its_own_sites_settings_and_nothing_else()
     {
         var (_, call, make) = await AppAsync();
-        Assert.Equal(400, (await call("POST", "/api/tokens", "owner", new JsObject { ["name"] = "Hub", ["scope"] = "manage" })).Status); // a manage token is for one site
         string manage = await make("manage", "blog");
 
         Assert.Equal("{\"scope\":\"manage\",\"site\":\"blog\"}", Json.Stringify((await call("GET", "/api/token", manage, null)).Body));

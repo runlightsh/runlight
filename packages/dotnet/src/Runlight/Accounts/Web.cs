@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -97,6 +98,15 @@ public sealed class Web
 
     /// <summary>Who made each token, kept beside it as a setting, so removing someone or making them a viewer deletes them.</summary>
     private const string MadeBy = "token-by:";
+
+    /// <summary>An app sign-in's mark, signed as a session is (Accounts.AppMark), kept beside its token.</summary>
+    private const string AppMarkKey = "token-mark:";
+
+    /// <summary>The prefix every API token starts with.</summary>
+    private const string TokenPrefix = "rl_";
+
+    /// <summary>Each request's app sign-in is looked up once, since its rights are asked about several times.</summary>
+    private readonly ConditionalWeakTable<Request, StrongBox<JsObject?>> _appSignIns = [];
 
     /// <summary>When each account was last sent a sign-in link, at most one a minute; a setting, shared by every process.</summary>
     private const string LinkSent = "login-link-sent:";
@@ -233,7 +243,7 @@ public sealed class Web
         string value = ReadCookie(request, Accounts.SessionCookie);
         if (value.Length == 0)
         {
-            return null;
+            return await AppSignedInAsync(request, cancellationToken).ConfigureAwait(false);
         }
         // A cookie that is not valid percent-encoding is nobody's session, never an error.
         string? decoded = Js.DecodeURIComponent(value);
@@ -244,7 +254,56 @@ public sealed class Web
         return await Accounts.FromSessionAsync(decoded, Now(), cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task DropTokensOfAsync(string id, CancellationToken cancellationToken)
+    /// <summary>
+    /// Someone signed in through an app: a token of the account scope, sent as a bearer, acts as the account that
+    /// allowed it, for as long as that account's sessions would last.
+    /// </summary>
+    private async Task<JsObject?> AppSignedInAsync(Request request, CancellationToken cancellationToken)
+    {
+        if (_appSignIns.TryGetValue(request, out var seen))
+        {
+            return seen.Value;
+        }
+        var user = await AppSignInOfAsync(request, cancellationToken).ConfigureAwait(false);
+        _appSignIns.AddOrUpdate(request, new StrongBox<JsObject?>(user));
+        return user;
+    }
+
+    private async Task<JsObject?> AppSignInOfAsync(Request request, CancellationToken cancellationToken)
+    {
+        string given = Routes.Bearer(request);
+        if (!given.StartsWith(TokenPrefix, StringComparison.Ordinal))
+        {
+            return null;
+        }
+        var row = await _store.TokenByHashAsync(Hash.Sha256(given), cancellationToken).ConfigureAwait(false);
+        if (row == null || row.Str("scope") != "account")
+        {
+            return null;
+        }
+        string id = row.Str("id")!;
+        string? by = await _store.SettingAsync(MadeBy + id, cancellationToken).ConfigureAwait(false);
+        string? mark = await _store.SettingAsync(AppMarkKey + id, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrEmpty(by) || string.IsNullOrEmpty(mark))
+        {
+            return null;
+        }
+        var user = await Accounts.FromAppMarkAsync(by, id, mark, cancellationToken).ConfigureAwait(false);
+        // At most once a minute, so an app checking every few seconds does not write each time.
+        long now = Now();
+        object? lastUsed = row.Get("lastUsedAt");
+        if (user != null && (lastUsed == null || now - Js.Num(lastUsed) > 60_000))
+        {
+            await _store.TouchTokenAsync(id, now, cancellationToken).ConfigureAwait(false);
+        }
+        return user;
+    }
+
+    /// <summary>
+    /// Deletes the tokens an account made. Making someone a viewer keeps their apps' sign-ins, which act as the
+    /// person and so now only read; removing them, or revoking their tokens, takes those too.
+    /// </summary>
+    private async Task DropTokensOfAsync(string id, bool keepAppSignIns, CancellationToken cancellationToken)
     {
         foreach (var row in await _store.SettingsStartingWithAsync(MadeBy, cancellationToken).ConfigureAwait(false))
         {
@@ -253,8 +312,14 @@ public sealed class Web
                 continue;
             }
             string key = row.Str("key")!;
-            await _store.DeleteTokenAsync(key[MadeBy.Length..], cancellationToken).ConfigureAwait(false);
+            string token = key[MadeBy.Length..];
+            if (keepAppSignIns && !string.IsNullOrEmpty(await _store.SettingAsync(AppMarkKey + token, cancellationToken).ConfigureAwait(false)))
+            {
+                continue;
+            }
+            await _store.DeleteTokenAsync(token, cancellationToken).ConfigureAwait(false);
             await _store.SetSettingAsync(key, null, cancellationToken).ConfigureAwait(false);
+            await _store.SetSettingAsync(AppMarkKey + token, null, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -876,7 +941,7 @@ public sealed class Web
                 // Asked for after a password got out: the tokens and apps the account made could still read on.
                 if (input.Get("revokeTokens") is true)
                 {
-                    await DropTokensOfAsync(user.Str("id")!, cancellationToken).ConfigureAwait(false);
+                    await DropTokensOfAsync(user.Str("id")!, keepAppSignIns: false, cancellationToken).ConfigureAwait(false);
                 }
                 // The new password ends every other sign-in; this browser gets a fresh one.
                 return Reply(new JsObject { ["ok"] = true }, 200, Fresh(updated));
@@ -1087,7 +1152,7 @@ public sealed class Web
                     }
                     await Accounts.RemoveAsync(target, cancellationToken).ConfigureAwait(false);
                     // The tokens they made, and the apps they connected, stop working with them.
-                    await DropTokensOfAsync(target, cancellationToken).ConfigureAwait(false);
+                    await DropTokensOfAsync(target, keepAppSignIns: false, cancellationToken).ConfigureAwait(false);
                     return Reply(new JsObject { ["ok"] = true });
                 }
                 var input = Body(request);
@@ -1101,10 +1166,11 @@ public sealed class Web
                     return Coded("Pick admin, member, or viewer", "role_needed", 400);
                 }
                 var changed = await Accounts.SetRoleAsync(target, newRole, cancellationToken).ConfigureAwait(false);
-                // A viewer changes nothing, so the tokens they made before go too.
+                // A viewer changes nothing, so the tokens they made before go too. Their apps' sign-ins stay, since
+                // those act as the person and so now only read.
                 if (newRole == "viewer")
                 {
-                    await DropTokensOfAsync(target, cancellationToken).ConfigureAwait(false);
+                    await DropTokensOfAsync(target, keepAppSignIns: true, cancellationToken).ConfigureAwait(false);
                 }
                 return Reply(new JsObject { ["person"] = Person(changed) });
             }
@@ -1138,13 +1204,22 @@ public sealed class Web
 
     /// <summary>
     /// Notes who made a token. A viewer makes no tokens; someone removed or made a viewer since allowing an app
-    /// gets none for it, and false takes the token back.
+    /// gets none for it, and false takes the token back. An app's sign-in is the exception: it acts as the person,
+    /// so anyone may sign in to an app.
     /// </summary>
     public async Task<bool> TokenMadeAsync(JsObject token, string by, CancellationToken cancellationToken = default)
     {
         var user = await Accounts.ByIdAsync(by, cancellationToken).ConfigureAwait(false);
+        if (user == null)
+        {
+            return false;
+        }
+        if (token.Str("scope") == "account")
+        {
+            await _store.SetSettingAsync(AppMarkKey + token.Str("id"), Accounts.AppMark(user, token.Str("id")!), cancellationToken).ConfigureAwait(false);
+        }
         // Nor does an account kept to one site, whose token would read every site.
-        if (user == null || user.Str("site") != null || user.Str("role") == "viewer")
+        else if (user.Str("site") != null || user.Str("role") == "viewer")
         {
             return false;
         }

@@ -91,7 +91,9 @@ public sealed class OAuthContext
 ///
 /// The token is an ordinary API token, so it appears in Settings, API and AI, beside the others, and deleting it
 /// there disconnects the app. It reads stats, or with the "manage" scope (asked for by a Runlight hub) it also
-/// changes one site's settings. With the "cms" scope (asked for by the WordPress, Drupal, and Craft plugins) it is
+/// changes one site's settings. With the "account" scope (asked for by the Runlight apps for iPhone and Mac, as Sign
+/// in with Runlight) it acts as the account that allowed it: whatever that person can read and change. With the
+/// "cms" scope (asked for by the WordPress, Drupal, and Craft plugins) it is
 /// the site's dashboard key, which only opens its read-only dashboard in the CMS, and the answer also carries the
 /// site's agents key, so connecting fills in the plugin's settings.
 /// </remarks>
@@ -105,7 +107,7 @@ public static class OAuth
     /// </summary>
     public const string McpScope = "read";
 
-    private static readonly string[] Scopes = ["read", "manage", "cms"];
+    private static readonly string[] Scopes = ["read", "manage", "cms", "account"];
 
     /// <summary>An app stored before client ids were signed, which never finished connecting within a day, is removed.</summary>
     public const long UnusedClientMs = 86_400_000;
@@ -134,6 +136,7 @@ public static class OAuth
     private static readonly Regex SignedId = new("^([A-Za-z0-9_-]{1,2000})\\.([a-f0-9]{64})\\z", RegexOptions.CultureInvariant);
     private static readonly Regex Https = new("^https://[^/]+", RegexOptions.CultureInvariant);
     private static readonly Regex Loopback = new("^http://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:[0-9]+)?/", RegexOptions.CultureInvariant);
+    private static readonly Regex Native = new("^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+:/[^/]", RegexOptions.CultureInvariant);
     private static readonly Regex Challenge = new("^[A-Za-z0-9_-]{43,128}\\z", RegexOptions.CultureInvariant);
     private static readonly Regex Spaces = new("[" + Space + "]+", RegexOptions.CultureInvariant);
 
@@ -241,8 +244,19 @@ public static class OAuth
     /// <summary>base64url of SHA-256, as PKCE's S256 method compares.</summary>
     public static string S256(string verifier) => Crypto.Base64url(Crypto.Sha256(verifier));
 
-    /// <summary>Redirect addresses a client may register: https, or a local app's own loopback address, and one that parses as an address at all.</summary>
-    private static bool AllowedRedirect(string value) => (Https.IsMatch(value) || Loopback.IsMatch(value)) && Url.CanParse(value);
+    /// <summary>
+    /// Where an app may be sent back to: an https address, one on this computer, or a native app's own address as
+    /// RFC 8252 describes, a scheme named for a domain it owns such as sh.runlight.mac:/oauth. Another app could claim
+    /// the same scheme on a phone, so the code is only good with the PKCE verifier the real app kept.
+    /// </summary>
+    private static bool AllowedRedirect(string value) => (Https.IsMatch(value) || Loopback.IsMatch(value) || Native.IsMatch(value)) && Url.CanParse(value);
+
+    /// <summary>What the consent page names as where the answer goes: the site's host, or a native app's scheme.</summary>
+    private static string Destination(string redirect)
+    {
+        var to = new Url(redirect);
+        return to.Protocol is "https:" or "http:" ? to.Host : to.Protocol[..^1];
+    }
 
     /// <summary>The most an OAuth request's body may be: a registration, a consent form, or a code swap is far smaller.</summary>
     public const int MaxBodyBytes = 64 * 1024;
@@ -295,7 +309,7 @@ public static class OAuth
                 ["grant_types_supported"] = Strings("authorization_code"),
                 ["code_challenge_methods_supported"] = Strings("S256"),
                 ["token_endpoint_auth_methods_supported"] = Strings("none"),
-                ["scopes_supported"] = Strings("read", "manage", "cms"),
+                ["scopes_supported"] = Strings(Scopes),
             });
         }
 
@@ -320,7 +334,7 @@ public static class OAuth
             }
             if (redirects.Count == 0)
             {
-                return OauthError("invalid_redirect_uri", "Register at least one https redirect address");
+                return OauthError("invalid_redirect_uri", "Register at least one https redirect address, or a native app's own scheme such as com.example.app:/callback");
             }
             object? name = body != null && Js.IsObject(body) ? Js.Get(body, "client_name") : null;
             return await RegisterAsync(ctx, name as string ?? "An app", redirects, cancellationToken).ConfigureAwait(false);
@@ -394,6 +408,8 @@ public static class OAuth
         string[] scopes = Spaces.Split(form.Get("scope") ?? "").Where(Scopes.Contains).Distinct().ToArray();
         bool cms = scopes is ["cms"];
         bool manage = scopes is ["manage"];
+        // An app signing in as the person, such as Runlight for iPhone, which can do what they can.
+        bool account = scopes is ["account"];
         string name = Js.String(client.Get("name"));
         // A CMS plugin is for the site it runs on: one of the sites counting its admin's domain, or a new one for it.
         string host = SiteHost(redirect);
@@ -413,7 +429,10 @@ public static class OAuth
             counting = local.Count == 1 && Hosts(local[0]).Count == 0 ? local : local.Where(s => Hosts(s).Any(h => h is string t && t == host)).ToList();
         }
 
-        if (!await ctx.IsOwner(request, cancellationToken).ConfigureAwait(false))
+        // Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can.
+        bool allowed = await ctx.IsOwner(request, cancellationToken).ConfigureAwait(false)
+            || (account && ctx.IsReader != null && await ctx.IsReader(request, cancellationToken).ConfigureAwait(false));
+        if (!allowed)
         {
             // Someone signed in who may only read would be sent to sign in again and again.
             if (ctx.IsReader != null && await ctx.IsReader(request, cancellationToken).ConfigureAwait(false))
@@ -455,7 +474,7 @@ public static class OAuth
                 hidden += "<input type=\"hidden\" name=\"csrf\" value=\"" + Esc(ctx.Csrf()) + "\">";
             }
             // The app names itself, so the page also shows where the answer goes, which it cannot fake.
-            string sendsTo = "<p class=\"note\">" + tr.Html("oauth.sendsTo", new JsObject { ["host"] = "<strong>" + Esc(new Url(redirect).Host) + "</strong>" }) + "</p>";
+            string sendsTo = "<p class=\"note\">" + tr.Html("oauth.sendsTo", new JsObject { ["host"] = "<strong>" + Esc(Destination(redirect)) + "</strong>" }) + "</p>";
             string buttons = "<div class=\"buttons\"><button type=\"submit\" name=\"decision\" value=\"deny\" class=\"ghost\">" + tr.Html("oauth.deny") + "</button><button type=\"submit\" name=\"decision\" value=\"allow\">" + tr.Html("oauth.allow") + "</button></div></form>";
             var sites = await ctx.Sites(cancellationToken).ConfigureAwait(false);
             if (cms)
@@ -475,6 +494,18 @@ public static class OAuth
                     + "<form method=\"post\" action=\"" + Esc(basePath) + "/oauth/authorize\">" + hidden + "\n"
                     + "<label>" + tr.Html("app.site") + "<select name=\"site\">" + choices + "</select></label>\n"
                     + "<p class=\"note\">" + tr.Html("oauth.cmsNote", new JsObject { ["app"] = Esc(name) }) + "</p>\n"
+                    + buttons);
+            }
+            if (account)
+            {
+                return Page(
+                    lang,
+                    tr.Html("oauth.connectTitle", new JsObject { ["app"] = Esc(name) }),
+                    "<p>" + tr.Html("oauth.accountIntro", new JsObject { ["app"] = "<strong>" + Esc(name) + "</strong>" }) + "</p>\n"
+                    + "<p>" + tr.Html("oauth.accountDetail") + "</p>\n"
+                    + sendsTo + "\n"
+                    + "<form method=\"post\" action=\"" + Esc(basePath) + "/oauth/authorize\">" + hidden + "\n"
+                    + "<p class=\"note\">" + tr.Html("oauth.accountNote", new JsObject { ["app"] = Esc(name) }) + "</p>\n"
                     + buttons);
             }
             if (manage)
@@ -560,6 +591,11 @@ public static class OAuth
         {
             return Back(("error", "invalid_request"), ("error_description", "Pick the site to manage"));
         }
+        // The person's own sign-in reaches the sites their account does, so it names none.
+        if (account)
+        {
+            site = "";
+        }
         string code = Hash.RandomId(32);
         string? by = ctx.AccountOf != null ? await ctx.AccountOf(request, cancellationToken).ConfigureAwait(false) : null;
         var grant = new JsObject
@@ -568,7 +604,7 @@ public static class OAuth
             ["redirect"] = redirect,
             ["challenge"] = challenge,
             ["site"] = site,
-            ["scope"] = cms ? "cms" : manage ? "manage" : "read",
+            ["scope"] = cms ? "cms" : manage ? "manage" : account ? "account" : "read",
             ["expires"] = ctx.Now() + CodeMs,
         };
         if (!string.IsNullOrEmpty(by))
@@ -620,7 +656,18 @@ public static class OAuth
             await ctx.Store.SetSettingAsync(found.Value.UsedKey, storedClient ? Json.Stringify(used) : Js.Str(now), cancellationToken).ConfigureAwait(false);
         }
         string secret = "rl_" + Hash.RandomId(20);
-        string scope = grant.Str("scope") == "cms" ? "cms" : grant.Str("scope") == "manage" ? "manage" : "read";
+        string scope = grant.Str("scope") switch
+        {
+            "cms" => "cms",
+            "manage" => "manage",
+            "account" => "account",
+            _ => "read",
+        };
+        // Where there are accounts, an app's sign-in is a person's, so one allowed by nobody in particular cannot be made.
+        if (scope == "account" && ctx.AccountOf != null && string.IsNullOrEmpty(grant.Str("by")))
+        {
+            return OauthError("invalid_grant", "Sign in to Runlight to allow this app");
+        }
         string grantSite = Js.String(grant.Get("site"));
         var row = new JsObject
         {

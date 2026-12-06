@@ -147,6 +147,7 @@ public sealed partial class SqlStore
         {
             "manage" => "manage",
             "embed" => "embed",
+            "account" => "account",
             _ => "read",
         },
         ["hash"] = Sql.S(r.Get("hash")),
