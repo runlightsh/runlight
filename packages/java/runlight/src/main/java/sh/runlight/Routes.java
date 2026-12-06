@@ -476,6 +476,9 @@ public final class Routes {
                 || (authorize != null
                     ? "read".equals(authorize.apply(r))
                     : w != null && "read".equals(w.access(r)));
+    // Whether Runlight's own accounts are on, so an app's sign-in acts as the person who allowed
+    // it. Without them it acts as the owner.
+    context.personal = w != null;
     if (signIn != null && !signIn.isEmpty()) {
       context.signIn = signIn;
     }

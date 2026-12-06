@@ -106,6 +106,12 @@ public final class OAuth {
     public Predicate<Request> isReader;
 
     /**
+     * Whether Runlight's own accounts are on, so an app's sign-in (the account scope) acts as the
+     * person who allowed it. Without them it acts as the owner, so only the owner may allow one.
+     */
+    public boolean personal;
+
+    /**
      * Whether the request comes from an account kept to one site, which connects no apps and is
      * told so in its own words.
      */
@@ -596,10 +602,11 @@ public final class OAuth {
     }
 
     // Signing an app in as the person suits anyone signed in, a viewer too, since it can only do
-    // what they can.
+    // what they can. Where there are no accounts it acts as the owner instead, so there only the
+    // owner may allow it.
     boolean allowed =
         ctx.isOwner.test(request)
-            || (account && ctx.isReader != null && ctx.isReader.test(request));
+            || (account && ctx.personal && ctx.isReader != null && ctx.isReader.test(request));
     if (!allowed) {
       // Someone signed in who may only read would be sent to sign in again and again.
       if (ctx.isReader != null && ctx.isReader.test(request)) {
@@ -747,10 +754,12 @@ public final class OAuth {
             lang,
             t.html("oauth.connectTitle", Map.of("app", esc(name))),
             "<p>"
-                + t.html("oauth.accountIntro", Map.of("app", "<strong>" + esc(name) + "</strong>"))
+                + t.html(
+                    ctx.personal ? "oauth.accountIntro" : "oauth.ownerIntro",
+                    Map.of("app", "<strong>" + esc(name) + "</strong>"))
                 + "</p>\n"
                 + "<p>"
-                + t.html("oauth.accountDetail")
+                + t.html(ctx.personal ? "oauth.accountDetail" : "oauth.ownerDetail")
                 + "</p>\n"
                 + sendsTo
                 + "\n"

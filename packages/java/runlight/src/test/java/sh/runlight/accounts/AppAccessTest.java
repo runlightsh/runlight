@@ -1,7 +1,9 @@
 package sh.runlight.accounts;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.security.SecureRandom;
@@ -178,7 +180,8 @@ class AppAccessTest {
     assertTrue(
         signedIn
             .consent()
-            .contains("Runlight for iPhone</strong> wants to sign in to your Runlight as you"));
+            .contains(
+                "Runlight for iPhone</strong> wants to sign in to this Runlight as its owner"));
     assertTrue(
         signedIn.consent().contains("sends you back to <strong>sh.runlight.mac</strong>"),
         "the page names the app it goes back to");
@@ -453,5 +456,62 @@ class AppAccessTest {
     assertNotEquals(
         200, json.call(every, "GET", "/api/people", null).status(), "never sees people");
     assertEquals("Alpha two", app.rl.site(alpha).get("name"));
+  }
+
+  @Test
+  void insideAHostAppWithNoAccountsOnlyTheOwnerCanSignAnAppInSinceItsSignInActsAsTheOwner() {
+    // As in a CMS: the host's own check says who may read and who owns it.
+    Runlight rl =
+        new Runlight(new Runlight.Options().store(Databases.fresh("sqlite")).managedSites(true));
+    Function<Request, Response> handler =
+        rl.routes(
+                new Routes.Options()
+                    .signIn("/login")
+                    .authorize(
+                        r ->
+                            "owner".equals(r.headers().get("cookie"))
+                                ? (Object) true
+                                : "viewer".equals(r.headers().get("cookie")) ? "read" : false))
+            ::handle;
+    rl.addSite(Json.object("name", "Blog", "hostnames", List.of("blog.example")));
+    Response registered =
+        handler.apply(
+            req(
+                "/runlight/oauth/register",
+                "POST",
+                Headers.of("content-type", "application/json"),
+                Json.stringify(
+                    Json.object(
+                        "client_name", "Runlight for iPhone", "redirect_uris", List.of(APP)))));
+    SearchParams params = new SearchParams();
+    params.append("response_type", "code");
+    params.append("client_id", (String) body(registered).get("client_id"));
+    params.append("redirect_uri", APP);
+    params.append("scope", "account");
+    params.append("code_challenge", "a".repeat(43));
+    params.append("code_challenge_method", "S256");
+
+    Response viewer =
+        handler.apply(req("/runlight/oauth/authorize?" + params, "GET", cookie("viewer"), ""));
+    assertEquals(403, viewer.status(), "a viewer cannot hand an app the owner's rights");
+    Headers posting = cookie("viewer");
+    posting.set("origin", ORIGIN);
+    posting.set("content-type", "application/x-www-form-urlencoded");
+    Response forced =
+        handler.apply(
+            req("/runlight/oauth/authorize", "POST", posting, params + "&decision=allow"));
+    assertEquals(403, forced.status(), "nor by posting the consent form itself");
+    assertNull(forced.headers().get("location"));
+
+    Response owner =
+        handler.apply(req("/runlight/oauth/authorize?" + params, "GET", cookie("owner"), ""));
+    assertEquals(200, owner.status());
+    String page = owner.text();
+    assertTrue(
+        page.contains("wants to sign in to this Runlight as its owner"),
+        "the owner is told it acts as the owner");
+    assertFalse(
+        page.contains("Changing your password"),
+        "and promised nothing about passwords, which the host keeps");
   }
 }
