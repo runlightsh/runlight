@@ -354,8 +354,9 @@ defmodule Runlight.OAuth do
         get.("code_challenge_method") != "S256" or not Regex.match?(~r/\A[A-Za-z0-9_-]{43,128}\z/, challenge) ->
           refuse.([{"error", "invalid_request"}, {"error_description", "PKCE with S256 is required"}])
 
-        # Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can. Where
-        # there are no accounts it acts as the owner instead, so there only the owner may allow it.
+        # Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what
+        # they can. Where there are no accounts it acts as the owner instead, so there only the owner may
+        # allow it.
         not (ctx.is_owner.(request) or
                  (account and ctx[:personal] == true and ctx.is_reader != nil and ctx.is_reader.(request))) ->
           cond do
