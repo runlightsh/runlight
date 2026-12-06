@@ -18,6 +18,9 @@ defmodule Runlight.Accounts.Pages do
   @doc "The pages' stylesheet."
   def auth_css, do: @css
 
+  @doc "The Runlight mark, which the OAuth consent page shows too."
+  def mark, do: @mark
+
   @doc "Applies the saved theme before the page paints, then runs the switch and Cmd+Shift+D (Ctrl+Shift+D)."
   def auth_js, do: @js
 
