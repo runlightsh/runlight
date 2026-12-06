@@ -4114,6 +4114,9 @@ defmodule Runlight.Routes do
         end
       end,
       is_site_only: fn request -> scope_site(routes, request) != nil end,
+      # Whether Runlight's own accounts are on, so an app's sign-in acts as the person who allowed it. Without them
+      # it acts as the owner.
+      personal: routes.web != nil,
       sign_in: routes.sign_in,
       account_of: routes.account_of,
       token_made: routes.token_made,

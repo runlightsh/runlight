@@ -354,8 +354,10 @@ defmodule Runlight.OAuth do
         get.("code_challenge_method") != "S256" or not Regex.match?(~r/\A[A-Za-z0-9_-]{43,128}\z/, challenge) ->
           refuse.([{"error", "invalid_request"}, {"error_description", "PKCE with S256 is required"}])
 
-        # Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can.
-        not (ctx.is_owner.(request) or (account and ctx.is_reader != nil and ctx.is_reader.(request))) ->
+        # Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can. Where
+        # there are no accounts it acts as the owner instead, so there only the owner may allow it.
+        not (ctx.is_owner.(request) or
+                 (account and ctx[:personal] == true and ctx.is_reader != nil and ctx.is_reader.(request))) ->
           cond do
             # Someone signed in who may only read would be sent to sign in again and again.
             ctx.is_reader && ctx.is_reader.(request) ->
@@ -393,7 +395,7 @@ defmodule Runlight.OAuth do
           mode =
             cond do
               cms -> {:cms, host, counting}
-              account -> :account
+              account -> {:account, ctx[:personal] == true}
               true -> manage
             end
 
@@ -522,7 +524,7 @@ defmodule Runlight.OAuth do
 
     case mode do
       {:cms, host, counting} -> cms_consent(rl, base, lang, name, hidden, sends_to, host, counting)
-      :account -> account_consent(base, lang, name, hidden, sends_to)
+      {:account, personal} -> account_consent(base, lang, name, hidden, sends_to, personal)
       true -> manage_consent(rl, base, lang, name, hidden, sends_to, form)
       false -> read_consent(rl, base, lang, name, hidden, sends_to)
     end
@@ -562,16 +564,17 @@ defmodule Runlight.OAuth do
     end
   end
 
-  # The person's own sign-in has no site to pick: it reaches the sites their account does.
-  defp account_consent(base, lang, name, hidden, sends_to) do
+  # The person's own sign-in has no site to pick: it reaches the sites their account does. Where there are no
+  # accounts (`personal` false) it acts as the owner, and says so.
+  defp account_consent(base, lang, name, hidden, sends_to, personal) do
     h = &Messages.html(lang, &1, &2)
 
     page(
       lang,
       h.("oauth.connectTitle", %{"app" => name}),
       """
-      <p>#{h.("oauth.accountIntro", %{"app" => "<strong>#{name}</strong>"})}</p>
-      <p>#{h.("oauth.accountDetail", %{})}</p>
+      <p>#{h.(if(personal, do: "oauth.accountIntro", else: "oauth.ownerIntro"), %{"app" => "<strong>#{name}</strong>"})}</p>
+      <p>#{h.(if(personal, do: "oauth.accountDetail", else: "oauth.ownerDetail"), %{})}</p>
       #{sends_to}
       <form method="post" action="#{esc(base)}/oauth/authorize">#{hidden}
       <p class="note">#{h.("oauth.accountNote", %{"app" => name})}</p>
