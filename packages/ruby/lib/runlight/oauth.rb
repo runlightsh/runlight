@@ -16,8 +16,10 @@ module Runlight
   # The token is an ordinary API token, so it appears in Settings, API and AI,
   # beside the others, and deleting it there disconnects the app. It reads
   # stats, or with the "manage" scope (asked for by a Runlight hub) it also
-  # changes one site's settings. With the "cms" scope (asked for by the
-  # WordPress, Drupal, and Craft plugins) it is the site's dashboard key, which
+  # changes one site's settings. With the "account" scope (asked for by the
+  # Runlight apps for iPhone and Mac, as Sign in with Runlight) it acts as the
+  # account that allowed it: whatever that person can read and change. With the
+  # "cms" scope (asked for by the WordPress, Drupal, and Craft plugins) it is the site's dashboard key, which
   # only opens its read-only dashboard in the CMS, and the answer also carries
   # the site's agents key, so connecting fills in the plugin's settings.
   #
@@ -33,7 +35,7 @@ module Runlight
     REGISTRATIONS_PER_MINUTE = 10
     # The longest client id, which carries the app's name and redirect addresses.
     MAX_CLIENT_ID = 2048
-    SCOPES = %w[read manage cms].freeze
+    SCOPES = %w[read manage cms account].freeze
     # The scope the MCP endpoint offers. An MCP client asks for every scope it is offered, so it is offered
     # only read: manage and cms are for a hub and the CMS plugins, which ask for them by name.
     MCP_SCOPE = "read"
@@ -140,7 +142,9 @@ module Runlight
         uris = !body.nil? && Js.object?(body) ? Js.get(body, "redirect_uris") : nil
         redirects = []
         redirects = uris.map { |u| Js.string(u) }.select { |u| allowed_redirect(u) }.first(10) if uris.is_a?(Array)
-        return oauth_error("invalid_redirect_uri", "Register at least one https redirect address") if redirects.empty?
+        if redirects.empty?
+          return oauth_error("invalid_redirect_uri", "Register at least one https redirect address, or a native app's own scheme such as com.example.app:/callback")
+        end
 
         name = !body.nil? && Js.object?(body) ? Js.get(body, "client_name") : nil
         return register(runlight, Js.string(name.nil? || name.equal?(UNDEFINED) ? "An app" : name), redirects)
@@ -195,6 +199,8 @@ module Runlight
         scopes = (form.get("scope") || "").split(/[#{Js::SPACE}]+/o).select { |s| SCOPES.include?(s) }.uniq
         cms = scopes == ["cms"]
         manage = scopes == ["manage"]
+        # An app signing in as the person, such as Runlight for iPhone, which can do what they can.
+        account = scopes == ["account"]
         name = client["name"].to_s
         # A CMS plugin is for the site it runs on: one of the sites counting its admin's domain, or a new one for it.
         host = site_host(redirect)
@@ -202,7 +208,9 @@ module Runlight
         local = runlight.sites.select { |s| runlight.remote(s["id"]).nil? }
         counting = local.length == 1 && local[0]["hostnames"].empty? ? local : local.select { |s| s["hostnames"].include?(host) }
 
-        unless ctx["isOwner"].call(request)
+        # Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can.
+        allowed = ctx["isOwner"].call(request) || (account && ctx["isReader"] ? ctx["isReader"].call(request) : false)
+        unless allowed
           # Someone signed in who may only read would be sent to sign in again and again.
           if ctx["isReader"]&.call(request)
             site_only = ctx["isSiteOnly"] ? ctx["isSiteOnly"].call(request) : false
@@ -229,7 +237,7 @@ module Runlight
           end
           hidden << "<input type=\"hidden\" name=\"csrf\" value=\"#{esc(ctx["csrf"].call.to_s)}\">" if ctx["csrf"]
           # The app names itself, so the page also shows where the answer goes, which it cannot fake.
-          sends_to = "<p class=\"note\">#{h.call("oauth.sendsTo", { "host" => "<strong>#{esc(Http::Url.new(redirect).host)}</strong>" })}</p>"
+          sends_to = "<p class=\"note\">#{h.call("oauth.sendsTo", { "host" => "<strong>#{esc(destination(redirect))}</strong>" })}</p>"
           buttons = "<div class=\"buttons\"><button type=\"submit\" name=\"decision\" value=\"deny\" class=\"ghost\">#{h.call("oauth.deny")}</button>" \
                     "<button type=\"submit\" name=\"decision\" value=\"allow\">#{h.call("oauth.allow")}</button></div></form>"
           if cms
@@ -249,6 +257,17 @@ module Runlight
               "<form method=\"post\" action=\"#{esc(base)}/oauth/authorize\">#{hidden}\n" \
               "<label>#{h.call("app.site")}<select name=\"site\">#{choices}</select></label>\n" \
               "<p class=\"note\">#{h.call("oauth.cmsNote", { "app" => esc(name) })}</p>\n" \
+              "#{buttons}",
+            )
+          end
+          if account
+            return page.call(
+              h.call("oauth.connectTitle", { "app" => esc(name) }),
+              "<p>#{h.call("oauth.accountIntro", { "app" => "<strong>#{esc(name)}</strong>" })}</p>\n" \
+              "<p>#{h.call("oauth.accountDetail")}</p>\n" \
+              "#{sends_to}\n" \
+              "<form method=\"post\" action=\"#{esc(base)}/oauth/authorize\">#{hidden}\n" \
+              "<p class=\"note\">#{h.call("oauth.accountNote", { "app" => esc(name) })}</p>\n" \
               "#{buttons}",
             )
           end
@@ -311,10 +330,12 @@ module Runlight
         if manage && (site == "" || !runlight.remote(site).nil?)
           return back.call({ "error" => "invalid_request", "error_description" => "Pick the site to manage" })
         end
+        # The person's own sign-in reaches the sites their account does, so it names none.
+        site = "" if account
 
         code = Hashing.random_id(32)
         by = ctx["accountOf"]&.call(request)
-        grant = { "client" => client_id, "redirect" => redirect, "challenge" => challenge, "site" => site, "scope" => cms ? "cms" : manage ? "manage" : "read",
+        grant = { "client" => client_id, "redirect" => redirect, "challenge" => challenge, "site" => site, "scope" => cms ? "cms" : manage ? "manage" : account ? "account" : "read",
                   "expires" => runlight.now + CODE_MS }
         grant["by"] = by if !by.nil? && by != ""
         runlight.store.set_setting("oauth-code:#{Hashing.sha256(code)}", Json.encode(grant))
@@ -349,8 +370,13 @@ module Runlight
         secret = "rl_#{Hashing.random_id(20)}"
         scope = if grant["scope"] == "cms" then "cms"
                 elsif grant["scope"] == "manage" then "manage"
+                elsif grant["scope"] == "account" then "account"
                 else "read"
                 end
+        # Where there are accounts, an app's sign-in is a person's, so one allowed by nobody in particular cannot be made.
+        if scope == "account" && ctx["accountOf"] && (grant["by"].nil? || grant["by"] == "")
+          return oauth_error("invalid_grant", "Sign in to Runlight to allow this app")
+        end
         # A CMS plugin's token is the site's dashboard key, which only opens its read-only dashboard there.
         row = {
           "id" => Hashing.random_id,
@@ -439,10 +465,19 @@ module Runlight
       json({ "error" => error, "error_description" => description }, status)
     end
 
-    # Redirect addresses a client may register: https, or a local app's own loopback address, and one that
+    # Where an app may be sent back to: an https address, one on this computer, or a native app's own address as
+    # RFC 8252 describes, a scheme named for a domain it owns such as sh.runlight.mac:/oauth. Another app could claim
+    # the same scheme on a phone, so the code is only good with the PKCE verifier the real app kept. And one that
     # parses as an address at all.
     def allowed_redirect(value)
-      (value.match?(%r{\Ahttps://[^/]+}) || value.match?(%r{\Ahttp://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?/})) && !Http::Url.parse(value).nil?
+      (value.match?(%r{\Ahttps://[^/]+}) || value.match?(%r{\Ahttp://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?/}) ||
+        value.match?(%r{\A[a-z][a-z0-9-]*(\.[a-z0-9-]+)+:/[^/]})) && !Http::Url.parse(value).nil?
+    end
+
+    # What the consent page names as where the answer goes: the site's host, or a native app's scheme.
+    def destination(redirect)
+      to = Http::Url.new(redirect)
+      %w[https: http:].include?(to.protocol) ? to.host : to.protocol.chomp(":")
     end
 
     # `new URLSearchParams(Object.entries(await request.json() ?? {}))`, each value as String() writes it.
@@ -511,6 +546,6 @@ module Runlight
     end
 
     private_class_method :respond, :base64url, :from_base64url, :client_key, :client_for, :site_host, :constant_time_equal, :esc, :json, :oauth_error,
-                         :allowed_redirect, :json_form, :allow_registration, :register, :page_in
+                         :allowed_redirect, :destination, :json_form, :allow_registration, :register, :page_in
   end
 end

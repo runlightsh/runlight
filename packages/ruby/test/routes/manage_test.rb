@@ -40,7 +40,6 @@ class RoutesManageTest < RoutesTestCase
 
   def test_a_manage_token_changes_its_own_sites_settings_and_nothing_else
     _, call, make = app
-    assert_equal 400, call.call("POST", "/api/tokens", "owner", { "name" => "Hub", "scope" => "manage" })["status"], "a manage token is for one site"
     manage = make.call("manage", "blog")
 
     assert_equal({ "scope" => "manage", "site" => "blog" }, call.call("GET", "/api/token", manage)["body"])

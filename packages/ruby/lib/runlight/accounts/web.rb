@@ -23,10 +23,14 @@ module Runlight
       MAX_BODY_BYTES = 64 * 1024
       # Who made each token, kept beside it as a setting, so removing someone or making them a viewer deletes them.
       MADE_BY = "token-by:"
+      # An app sign-in's mark, signed as a session is (Accounts#app_mark), kept beside its token.
+      APP_MARK = "token-mark:"
+      # The prefix every API token starts with.
+      TOKEN_PREFIX = "rl_"
       # When each account was last sent a sign-in link, at most one a minute; a setting, so every process sees it.
       LINK_SENT = "login-link-sent:"
       ESCAPES = { "&" => "&amp;", "<" => "&lt;", ">" => "&gt;", '"' => "&quot;", "'" => "&#39;" }.freeze
-      private_constant :HTML, :DEVICE_COOKIE, :MAX_BODY_BYTES, :MADE_BY, :LINK_SENT, :ESCAPES
+      private_constant :HTML, :DEVICE_COOKIE, :MAX_BODY_BYTES, :MADE_BY, :APP_MARK, :TOKEN_PREFIX, :LINK_SENT, :ESCAPES
 
       attr_reader :accounts
 
@@ -69,6 +73,8 @@ module Runlight
         @code_tries = Lockout.new(@store, "code", 5)
         @confirm_tries = Throttle.new(@store, "confirm", 5)
         @rechecks = Throttle.new(@store, "recheck", 10)
+        # Each request is looked up once, since its rights are asked about several times.
+        @seen = WeakKeys.new
       end
 
       # A random one-time code, such as the one a server prints to unlock its first account.
@@ -110,14 +116,11 @@ module Runlight
       end
 
       def signed_in(request)
-        value = read_cookie(request, Accounts::SESSION_COOKIE)
-        return nil if value == ""
+        return @seen[request][0] if @seen.key?(request)
 
-        # A cookie that is not valid percent-encoding is nobody's session, never an error.
-        decoded = Js.decode_uri_component(value)
-        return nil if decoded.nil?
-
-        @accounts.from_session(decoded, now)
+        found = who_is_signed_in(request)
+        @seen[request] = [found]
+        found
       end
 
       # What a signed-in person may do: everything (owner and admin, true), "member", "read" (viewer), or nothing (false).
@@ -138,12 +141,17 @@ module Runlight
       end
 
       # Notes who made a token. A viewer makes no tokens; someone removed or made a viewer since allowing an app
-      # gets none for it, and false takes the token back.
+      # gets none for it, and false takes the token back. An app's sign-in is the exception: it acts as the person,
+      # so anyone may sign in to an app.
       def token_made(token, by)
         user = @accounts.by_id(by)
-        return false if user.nil? || !user["site"].nil?
-        role = user["role"]
-        return false if role.nil? || role == "viewer"
+        return false if user.nil?
+
+        if token["scope"] == "account"
+          @store.set_setting("#{APP_MARK}#{token["id"]}", @accounts.app_mark(user, token["id"]))
+        elsif !user["site"].nil? || user["role"].nil? || user["role"] == "viewer"
+          return false
+        end
 
         @store.set_setting("#{MADE_BY}#{token["id"]}", by)
         true
@@ -281,12 +289,49 @@ module Runlight
         value.nil? || value.equal?(UNDEFINED) ? "" : Js.string(value)
       end
 
-      def drop_tokens_of(id)
+      def who_is_signed_in(request)
+        value = read_cookie(request, Accounts::SESSION_COOKIE)
+        return app_signed_in(request) if value == ""
+
+        # A cookie that is not valid percent-encoding is nobody's session, never an error.
+        decoded = Js.decode_uri_component(value)
+        return nil if decoded.nil?
+
+        @accounts.from_session(decoded, now)
+      end
+
+      # Someone signed in through an app: a token of the account scope, sent as a bearer, acts as the account that
+      # allowed it, for as long as that account's sessions would last.
+      def app_signed_in(request)
+        header = request.headers.get("authorization") || ""
+        given = Js.lower(header).start_with?("bearer ") ? Js.trim(header[7..]) : ""
+        return nil unless given.start_with?(TOKEN_PREFIX)
+
+        ready
+        row = @store.token_by_hash(Hashing.sha256(given))
+        return nil if row.nil? || row["scope"] != "account"
+
+        by = @store.setting("#{MADE_BY}#{row["id"]}")
+        mark = @store.setting("#{APP_MARK}#{row["id"]}")
+        return nil if by.nil? || by == "" || mark.nil? || mark == ""
+
+        user = @accounts.from_app_mark(by, row["id"], mark)
+        # At most once a minute, so an app checking every few seconds does not write each time.
+        @store.touch_token(row["id"], now) if !user.nil? && (row["lastUsedAt"].nil? || now - row["lastUsedAt"] > 60_000)
+        user
+      end
+
+      def drop_tokens_of(id, keep_app_sign_ins = false)
         @store.settings_starting_with(MADE_BY).each do |row|
           next if row["value"] != id
 
-          @store.delete_token(row["key"][MADE_BY.length..])
+          token = row["key"][MADE_BY.length..]
+          mark = @store.setting("#{APP_MARK}#{token}")
+          next if keep_app_sign_ins && !mark.nil? && mark != ""
+
+          @store.delete_token(token)
           @store.set_setting(row["key"], nil)
+          @store.set_setting("#{APP_MARK}#{token}", nil)
         end
       end
 
@@ -774,7 +819,7 @@ module Runlight
 
             changed = @accounts.set_role(match[1], role)
             # A viewer changes nothing, so the tokens they made before go too.
-            drop_tokens_of(match[1]) if role == "viewer"
+            drop_tokens_of(match[1], true) if role == "viewer"
             return reply({ "person" => person(changed) })
           rescue AccountError => e
             status = if e.code == "unknown_account" then 404

@@ -635,6 +635,15 @@ module Runlight
     def can_read(request)
       return true if @managed.key?(request)
 
+      # An app signed in where there are no accounts was allowed by the owner, so it acts as the owner.
+      if @web.nil?
+        app = app_token(request)
+        unless app.nil?
+          store.touch_token(app["id"], @rl.now) if app["lastUsedAt"].nil? || @rl.now - app["lastUsedAt"] > 60_000
+          return true
+        end
+      end
+
       authorize = @options["authorize"]
       if !authorize.nil? || !@web.nil?
         # A script's bearer token still has full access beside the sign-ins.
@@ -667,19 +676,32 @@ module Runlight
       cookie != "" && constant_time_equal(cookie, cookie_value(@token))
     end
 
-    # An API token from the bearer header: read-only, and maybe limited to one site.
+    # An API token from the bearer header: read-only, and maybe limited to one site. An app's sign-in (the account
+    # scope) is not one: it acts as a person, so it is answered as a sign-in (app_token).
     def api_token(request)
       given = bearer(request)
       return nil unless given.start_with?(TOKEN_PREFIX)
 
       @rl.init
       row = store.token_by_hash(Hashing.sha256(given))
-      return nil if row.nil?
+      return nil if row.nil? || row["scope"] == "account"
 
       now = @rl.now
       # At most once a minute, so a busy assistant does not write on every call.
       store.touch_token(row["id"], now) if row["lastUsedAt"].nil? || now - row["lastUsedAt"] > 60_000
       row
+    end
+
+    # An app's sign-in from the bearer header: a token Sign in with Runlight made, which acts as the account that
+    # allowed it. Where there are accounts, the account side answers who that is; where there are none, only the
+    # owner could allow it, so it acts as the owner.
+    def app_token(request)
+      given = bearer(request)
+      return nil unless given.start_with?(TOKEN_PREFIX)
+
+      @rl.init
+      row = store.token_by_hash(Hashing.sha256(given))
+      !row.nil? && row["scope"] == "account" ? row : nil
     end
 
     # Who may read stats: the owner (true), an API token or a read-only sign-in (its row), or nobody.
@@ -1632,7 +1654,10 @@ module Runlight
 
         asked_scope = Js.get(body, "scope")
         scope = %w[manage embed].include?(asked_scope) ? asked_scope : "read"
-        return coded("A token that changes settings is for one site. Pick the site.", "token_site", 400) if scope == "manage" && site == ""
+        # A token that changes every site is as strong as an admin over them, so only the owner or an admin makes one.
+        if scope == "manage" && site == "" && (@members.key?(request) || restricted?(request))
+          return coded("Only the owner or an admin can make a token that changes every site", "token_all_sites", 403)
+        end
         return coded("A dashboard key is for one site. Pick the site.", "embed_site", 400) if scope == "embed" && site == ""
 
         secret = "#{TOKEN_PREFIX}#{Hashing.random_id(20)}"
@@ -1686,7 +1711,9 @@ module Runlight
         read = method == "GET" && shared_path?(path)
         assistant = (path == "/api/assistant" && method == "GET") || (path == "/api/assistant/chat" && method == "POST")
         manage = scoped["role"] == "member" && manage_path(method, path)
-        return coded("Your account only has access to its assigned site", "site_access", 403) unless read || assistant || manage
+        # An app signed in as the account asks who it is, and signs itself out, which says nothing of other sites.
+        own = path == "/api/token" && %w[GET DELETE].include?(method)
+        return coded("Your account only has access to its assigned site", "site_access", 403) unless read || assistant || manage || own
         if path == "/api/assistant/chat"
           parsed, body = Js.parse_json(request.text)
           return coded("Unknown site", "unknown_site", 404) unless parsed && Js.object?(body) && Js.get(body, "site") == site
@@ -1716,16 +1743,24 @@ module Runlight
         return json({ "name" => "runlight", "version" => Version.version, "api" => Version.api_version }.merge(IMPLEMENTATION))
       end
 
-      # A hub asks what its token may do before offering to change anything.
+      # A hub asks what its token may do before offering to change anything, and an app who it is signed in as.
       if path == "/api/token" && method == "GET"
         token = api_token(request)
-        return denied(false) if token.nil?
+        return json({ "scope" => token["scope"], "site" => token["site"] }) unless token.nil?
+        return denied(false) if app_token(request).nil?
 
-        return json({ "scope" => token["scope"], "site" => token["site"] })
+        # Where there are accounts, the person it acts as; where there are none, the owner.
+        user = @web&.signed_in(request)
+        return denied(false) if @web && user.nil?
+
+        answer = { "scope" => "account", "site" => user&.dig("site") || "", "role" => user&.dig("role") || "owner" }
+        answer["email"] = user["email"] unless user.nil?
+        return json(answer)
       end
-      # A token can delete itself, which a hub does when it disconnects a site or gets a new token.
+      # A token can delete itself, which a hub does when it disconnects a site or gets a new token, and an app does
+      # when someone signs out of it.
       if path == "/api/token" && method == "DELETE"
-        token = api_token(request)
+        token = api_token(request) || app_token(request)
         return denied(false) if token.nil?
 
         store.delete_token(token["id"])
@@ -1812,7 +1847,11 @@ module Runlight
       if !token.nil? && token["scope"] == "manage" && manage_path(method, path)
         asked = url.search_params.get("site")
         site_match = path.match(%r{\A/api/sites/([^/]+)\z})
-        if (!asked.nil? && asked != "" && asked != token["site"]) || (!site_match.nil? && decode_part(site_match[1]) != token["site"])
+        target = site_match.nil? ? asked : decode_part(site_match[1])
+        if token["site"] == ""
+          # A token for every site changes one site at a time, and only the sites that live here.
+          return coded("Unknown site", "unknown_site", 404) if !target.nil? && target != "" && (rl.site(target).nil? || !rl.remote(target).nil?)
+        elsif (!asked.nil? && asked != "" && asked != token["site"]) || (!site_match.nil? && decode_part(site_match[1]) != token["site"])
           return coded("Unknown site", "unknown_site", 404)
         end
 
@@ -1823,10 +1862,12 @@ module Runlight
             return coded("A connected hub cannot change a site's domains", "hub_domains", 403)
           end
         end
-        url = Http::Url.new(url.href)
-        query = url.search_params
-        query.set("site", token["site"].to_s)
-        url.search_params = query
+        if token["site"] != ""
+          url = Http::Url.new(url.href)
+          query = url.search_params
+          query.set("site", token["site"].to_s)
+          url.search_params = query
+        end
         @managed[request] = token
       end
       # A token this install made that tries a change it may not make is known, just not allowed, as for a viewer.

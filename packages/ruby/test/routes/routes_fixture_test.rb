@@ -13,6 +13,17 @@ class RoutesRoutesFixtureTest < RoutesTestCase
     define_method("test_answers_as_the_typescript_does: #{exchange["name"]}") { replay(index) }
   end
 
+  # A new token's id, hint, and secret are random, so they are compared by their shape alone. The fixture holds
+  # one since the owner may make a manage token for every site, which was a refusal when it was written.
+  def random_token(text)
+    return text unless text.to_s.match?(/\A\{"token":\{.*"secret":"rl_[0-9a-f]{40}"\}\z/)
+
+    text
+      .gsub(/"secret":"rl_[0-9a-f]{40}"/, '"secret":"rl_"')
+      .gsub(/"id":"[0-9a-f]{24}"/, '"id":""')
+      .gsub(/"hint":"[0-9a-f]{4}"/, '"hint":""')
+  end
+
   def replay(index)
     fixture = Fixtures.load("routes")
     exchange = fixture["exchanges"][index]
@@ -33,7 +44,7 @@ class RoutesRoutesFixtureTest < RoutesTestCase
       if answer.key?("sha256")
         assert_equal answer["sha256"], OpenSSL::Digest::SHA256.hexdigest(body), "#{label}: body"
       else
-        assert_equal answer["text"], body, "#{label}: body"
+        assert_equal random_token(answer["text"]), random_token(body), "#{label}: body"
       end
     end
   end

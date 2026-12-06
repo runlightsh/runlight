@@ -12,7 +12,7 @@ module Runlight
     # - ReportRow: {id, site, email, frequency: "weekly"|"monthly", lang, token, origin, lastPeriod, lastSentAt, createdAt}
     # - ShareRow: {id, site, name, createdAt}
     # - FunnelRow: {id, site, name, steps: Array<{kind: "page"|"event", match}>, createdAt}
-    # - TokenRow: {id, name, site, scope: "read"|"manage"|"embed", hash, hint, createdAt, lastUsedAt}
+    # - TokenRow: {id, name, site, scope: "read"|"manage"|"embed"|"account", hash, hint, createdAt, lastUsedAt}
     # - LinkRow: {id, site, domain, slug, name, url, createdAt, updatedAt}
     # - SessionRow: {id, site, visitor, startedAt, hostname, referrerHost, referrerPath, source, channel, utmSource,
     #   utmMedium, utmCampaign, utmTerm, utmContent, country, region, city, browser, browserVersion, os, osVersion, device, screen, language}
@@ -2100,7 +2100,7 @@ module Runlight
           "id" => Sql.string(r["id"]),
           "name" => Sql.string(r["name"]),
           "site" => Sql.string(r["site"]),
-          "scope" => %w[manage embed].include?(r["scope"]) ? r["scope"] : "read",
+          "scope" => %w[manage embed account].include?(r["scope"]) ? r["scope"] : "read",
           "hash" => Sql.string(r["hash"]),
           "hint" => Sql.string(r["hint"]),
           "createdAt" => Sql.number(r["created_at"]),
