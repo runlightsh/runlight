@@ -2,6 +2,18 @@
 
 Every notable change to Runlight is listed here, newest first. The library, the standalone server, the package for every other language, and the WordPress, Drupal, and Craft plugins share one version, so each release is one section here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org). The WordPress plugin keeps its changelog in its readme, and the Craft plugin keeps one of its own for the Craft Plugin Store.
 
+## Unreleased
+
+### Added
+
+- Sign in with Runlight. OAuth has a new `account` scope for apps such as Runlight for iPhone and Runlight for Mac. Its token acts as the person who allowed it, with their role and the sites their account reaches, so a viewer's app only reads and an admin's app can change everything an admin can. Changing your password, turning two-factor on or off, or signing out everywhere signs the app out too, and so does deleting it in **Settings**, **MCP & API**, where it is listed as signed in. On an install without accounts only the owner can allow it, and it acts as the owner. `GET /api/token` answers who an app is signed in as, and `DELETE /api/token` signs it out.
+- An app can register its own address for OAuth, such as `sh.runlight.mac:/oauth`, as RFC 8252 describes. The PKCE that Runlight already requires keeps another app with the same scheme from using the answer.
+- Manage tokens for every site. The owner or an admin can make a manage token with no site in **Settings**, **MCP & API**, for a script that looks after every site. It changes goals, funnels, short links, link domains, email reports, share links, and site settings on any site, one site per request, and never people, tokens, imports, or the mail service. A member who asks for one is told only the owner or an admin can make it (`token_all_sites`).
+
+### Changed
+
+- The page where you allow an app fits a phone and shares the sign-in page's look, with the Runlight mark above it and **Allow** on top. Fields on the sign-in pages keep to 16px text on touch screens, so a phone no longer zooms in when you tap one.
+
 ## 0.7.0 - 2026-12-06
 
 ### Added

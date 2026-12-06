@@ -1,5 +1,13 @@
 # Release Notes for Runlight
 
+## Unreleased
+
+### Added
+- A manage token can now cover every site, for a script that looks after them all.
+
+### Changed
+- The page where you allow an app fits a phone, with Allow on top, and fields keep to 16px text on touch screens so a phone no longer zooms in.
+
 ## 0.7.0 - 2026-12-06
 
 ### Added
