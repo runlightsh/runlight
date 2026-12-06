@@ -626,6 +626,7 @@
   "plugin.dashboardKeyName": "Clé du tableau de bord",
   "export.csv": "Télécharger le CSV",
   "export.zip": "Exporter",
+  "export.working": "Export en cours…",
   "export.title": "Télécharger tout ce que montre cette vue en fichiers CSV",
   "funnels.title": "Entonnoirs",
   "funnels.intro": "Un entonnoir suit les étapes qu’une visite devrait franchir, par exemple la page des tarifs puis l’inscription, et montre combien de visites ont franchi chaque étape, dans l’ordre.",

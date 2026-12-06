@@ -626,6 +626,7 @@
   "plugin.dashboardKeyName": "Dashboard-Schlüssel",
   "export.csv": "CSV herunterladen",
   "export.zip": "Exportieren",
+  "export.working": "Wird exportiert…",
   "export.title": "Alles aus dieser Ansicht als CSV-Dateien herunterladen",
   "funnels.title": "Trichter",
   "funnels.intro": "Ein Trichter folgt den Schritten, die ein Besuch nehmen soll, etwa die Preisseite und dann die Anmeldung, und zeigt, wie viele Besuche jeden Schritt der Reihe nach geschafft haben.",

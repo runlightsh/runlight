@@ -626,6 +626,7 @@
   "plugin.dashboardKeyName": "Dashboard key",
   "export.csv": "Download CSV",
   "export.zip": "Export",
+  "export.working": "Exporting…",
   "export.title": "Download everything in this view as CSV files",
   "funnels.title": "Funnels",
   "funnels.intro": "A funnel follows the steps you expect a visit to take, such as the pricing page and then signup, and shows how many visits made it through each step in order.",

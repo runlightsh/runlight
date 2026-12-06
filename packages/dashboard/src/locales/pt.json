@@ -626,6 +626,7 @@
   "plugin.dashboardKeyName": "Chave do painel",
   "export.csv": "Transferir CSV",
   "export.zip": "Exportar",
+  "export.working": "A exportar…",
   "export.title": "Transferir tudo o que esta vista mostra em ficheiros CSV",
   "funnels.title": "Funis",
   "funnels.intro": "Um funil segue os passos que esperas que uma visita dê, como a página de preços e depois o registo, e mostra quantas visitas passaram por cada passo, por ordem.",

@@ -626,6 +626,7 @@
   "plugin.dashboardKeyName": "Clave del panel",
   "export.csv": "Descargar CSV",
   "export.zip": "Exportar",
+  "export.working": "Exportando…",
   "export.title": "Descargar todo lo de esta vista en archivos CSV",
   "funnels.title": "Embudos",
   "funnels.intro": "Un embudo sigue los pasos que esperas que dé una visita, como la página de precios y luego el registro, y muestra cuántas visitas pasaron por cada paso en orden.",

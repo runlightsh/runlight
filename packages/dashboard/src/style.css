@@ -6036,6 +6036,47 @@ button.sign-out {
   cursor: pointer;
 }
 
+/* Export while its file is fetched: the label says so and gently pulses, and it takes no second click. */
+.foot .sign-out.exporting {
+  cursor: progress;
+  color: var(--ink);
+  animation: export-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes export-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .foot .sign-out.exporting {
+    animation: none;
+  }
+}
+
+/* Why an export failed: a small card just above its button, so the footer itself never moves. */
+.export {
+  position: relative;
+}
+
+.foot-error {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  z-index: 5;
+  width: max-content;
+  max-width: 300px;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--down) 35%, var(--line));
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: var(--lift);
+  color: var(--down);
+  font: 12.5px/1.45 var(--sans);
+  text-align: left;
+}
+
 .list-sheet .sheet-download {
   position: static;
   margin-left: auto;
