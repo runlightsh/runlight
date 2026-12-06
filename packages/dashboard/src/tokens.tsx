@@ -117,7 +117,7 @@ export function Tokens({ site: current, sites }: { site: Site; sites: Site[] }) 
       ) : tokens ? (
         <Empty size="card" icon="key" title={t("tokens.emptyTitle")} hint={t("tokens.empty")} />
       ) : null}
-      <p class="field-hint domain-note">{t("tokens.revokeNote")}</p>
+      {tokens && tokens.length ? <p class="field-hint domain-note">{t("tokens.revokeNote")}</p> : null}
       <form class="domain-add token-add token-form" onSubmit={create}>
         <input class="value" type="text" maxLength={100} required placeholder={t("tokens.namePlaceholder")} value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
         <select class="value" value={scope} aria-label={t("tokens.can")} onChange={(e) => setScope((e.target as HTMLSelectElement).value as "read" | "manage")}>

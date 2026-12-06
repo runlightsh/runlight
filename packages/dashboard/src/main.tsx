@@ -793,9 +793,7 @@ function App() {
           </select>
         </label>
         <Theme />
-        <button type="button" class="sign-out" title={t("export.title")} onClick={() => void download("export", viewParams(view)).catch((e: Error) => setFailure(e.message))}>
-          {t("export.zip")}
-        </button>
+        <ExportButton view={view} />
         {me ? (
           <button type="button" class="sign-out" onClick={() => setAccountOpen(true)}>
             {t("account.title")}
@@ -888,6 +886,43 @@ function layout(): Array<{ title: Key; tabs: Tab[]; wide?: boolean }> {
       ],
     },
   ];
+}
+
+/**
+ * Export, in the footer. The whole ZIP is fetched before it is saved, which takes a while on a busy site, so
+ * the button says it is working meanwhile, and a failure shows beside it rather than at the top of the page.
+ */
+function ExportButton({ view }: { view: View }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!error) return;
+    const timer = setTimeout(() => setError(""), 12_000);
+    return () => clearTimeout(timer);
+  }, [error]);
+  const start = () => {
+    setBusy(true);
+    setError("");
+    void download("export", viewParams(view))
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <span class="export">
+      {error ? (
+        <span class="foot-error" role="alert">
+          {error}
+        </span>
+      ) : null}
+      <button type="button" class={busy ? "sign-out exporting" : "sign-out"} title={t("export.title")} disabled={busy} aria-busy={busy} onClick={start}>
+        {/* Both words laid over each other, so the footer does not shift when the button changes its label. */}
+        <span class="swap">
+          <span aria-hidden={busy ? "true" : undefined}>{t("export.zip")}</span>
+          <span aria-hidden={busy ? undefined : "true"}>{t("export.working")}</span>
+        </span>
+      </button>
+    </span>
+  );
 }
 
 /**

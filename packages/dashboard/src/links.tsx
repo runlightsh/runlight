@@ -377,7 +377,7 @@ type Sort = "clicks" | "newest" | "name";
 const PAGE = 100;
 
 /** Two steps, so a stray click never deletes: the first arms it for a few seconds. */
-export function DeleteButton({ name, onDelete, label, confirm, icon = "trash", hint }: { name: string; onDelete: () => void; label?: string; confirm?: string; icon?: IconName; hint?: string }) {
+export function DeleteButton({ name, onDelete, label, confirm, icon = "trash", hint, iconOnly }: { name: string; onDelete: () => void; label?: string; confirm?: string; icon?: IconName; hint?: string; iconOnly?: boolean }) {
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     if (!armed) return;
@@ -387,12 +387,14 @@ export function DeleteButton({ name, onDelete, label, confirm, icon = "trash", h
   return (
     <button
       type="button"
-      class={armed ? "copy inline danger armed" : "copy inline danger"}
-      title={armed ? (hint ?? t("app.confirmDelete", { name })) : undefined}
+      // Icon only, the button says its word once armed, so the second click is never a guess.
+      class={`copy inline danger${armed ? " armed" : ""}${iconOnly && !armed ? " icon-only" : ""}`}
+      title={armed ? (hint ?? t("app.confirmDelete", { name })) : iconOnly ? (label ?? t("links.delete")) : undefined}
+      aria-label={iconOnly && !armed ? (label ?? t("links.delete")) : undefined}
       onClick={() => (armed ? onDelete() : setArmed(true))}
     >
       <Icon name={icon} />
-      {armed ? (confirm ?? t("links.confirm")) : (label ?? t("links.delete"))}
+      {armed ? (confirm ?? t("links.confirm")) : iconOnly ? null : (label ?? t("links.delete"))}
     </button>
   );
 }
@@ -549,11 +551,10 @@ export function LinkManager({ view, site, readOnly, onClose, onChanged }: { view
                         <Copy text={address} small />
                         {readOnly ? null : (
                           <>
-                            <button type="button" class="copy inline" onClick={() => setEditing(l)}>
+                            <button type="button" class="copy inline icon-only" title={t("links.editButton")} aria-label={t("links.editButton")} onClick={() => setEditing(l)}>
                               <Icon name="edit" />
-                              {t("links.editButton")}
                             </button>
-                            <DeleteButton name={l.name} hint={t("links.confirmDelete", { name: l.name })} onDelete={() => api.deleteLink(site, l.id).then(changed, (e: Error) => setMessage({ text: e.message, failures: [] }))} />
+                            <DeleteButton iconOnly name={l.name} hint={t("links.confirmDelete", { name: l.name })} onDelete={() => api.deleteLink(site, l.id).then(changed, (e: Error) => setMessage({ text: e.message, failures: [] }))} />
                           </>
                         )}
                       </span>

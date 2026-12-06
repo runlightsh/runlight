@@ -86,6 +86,7 @@ export function Funnels({ site }: { site: Site; view: View }) {
         <Empty size="card" icon="funnel" title={t("funnels.emptyTitle")} hint={t("funnels.none")} />
       ) : null}
       {error ? <p class="settings-error">{error}</p> : null}
+      <p class="field-hint domain-note">{t("funnels.pastNote")}</p>
       <div class="settings-actions start">
         <button type="button" class="solid" onClick={() => setEditing("new")}>
           <Icon name="plus" />

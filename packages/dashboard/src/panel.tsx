@@ -49,7 +49,8 @@ const ALL = 1000;
 
 /** A value as people should read it: countries named, channels and devices in the viewer's language. */
 export function label(dimension: string, value: string): string {
-  if (!value) return t("common.none");
+  // A visit with no source or referrer came straight in, which the channels already call Direct.
+  if (!value) return dimension === "source" || dimension === "referrer" ? t("channel.Direct") : t("common.none");
   if (dimension === "country") return `${flag(value)} ${countryName(value)}`.trim();
   if (dimension === "region") return `${flag(value.slice(0, 2))} ${value}`.trim();
   if (dimension === "channel") return t(`channel.${value}` as Key);
@@ -64,12 +65,18 @@ export function rowLabel(dimension: string, row: Row): string {
   return row.claimed ? t("ai.claimed", { name: text }) : text;
 }
 
-// Slides a key's tip sideways, as it opens, to stay within the key's row: on a phone a
-// key near the right edge would otherwise push its tip off the screen.
-function fitTip(event: Event) {
+/** A row's identity in a list: an AI agent can be listed twice, verified and claimed, under one value. */
+const rowKey = (row: Row): string => (row.claimed ? `${row.value}\u0000claimed` : row.value);
+
+/** The colour slot a row's dot takes, for tabs that colour their rows. */
+const slotOf = (tab: Tab, value: string): number | undefined => tab.colors?.[value] ?? (tab.groups ? tab.groups.slots[tab.groups.of(value)] : undefined);
+
+// Slides a key's tip sideways, as it opens, to stay within the key's row (or the vitals sentence it ends):
+// on a phone a key near the right edge would otherwise push its tip off the screen.
+export function fitTip(event: Event) {
   const button = event.currentTarget as HTMLElement;
   const tip = button.querySelector<HTMLElement>(".hover-tip");
-  const row = button.closest<HTMLElement>(".mix-key");
+  const row = button.closest<HTMLElement>(".mix-key, .vitals-line");
   if (!tip || !row) return;
   const bounds = row.getBoundingClientRect();
   // No wider than the row, which on the narrowest phones is under the tip's usual 240px.
@@ -116,13 +123,12 @@ function Mix({ parts }: { parts: Array<{ name: string; n: number; slot: number; 
 function Rows({ rows, tab, onFilter, onDetail }: { rows: Row[]; tab: Tab; onFilter: (dimension: string, value: string) => void; onDetail?: (value: string) => void }) {
   const column = tab.column ?? "visitors";
   const top = Math.max(1, ...rows.map((r) => Number(r[column] ?? 0)));
-  const dot = (value: string): number | undefined => tab.colors?.[value] ?? (tab.groups ? tab.groups.slots[tab.groups.of(value)] : undefined);
   return (
     <ol class="rows">
       {rows.map((row) => {
         const n = Number(row[column] ?? 0);
         const text = rowLabel(tab.dimension, row);
-        const slot = dot(row.value);
+        const slot = slotOf(tab, row.value);
         const name = (
           <>
             {slot !== undefined ? <span class={`swatch s${slot}`} /> : null}
@@ -218,8 +224,8 @@ function SheetTable({ rows, tab, ranks, onFilter }: { rows: Row[]; tab: Tab; ran
         return sort.descending ? -order : order;
       })
     : rows;
-  const heading = (text: string, by: number, numeric: boolean) => (
-    <th class={numeric ? "numeric" : undefined} aria-sort={sort?.by === by ? (sort.descending ? "descending" : "ascending") : undefined}>
+  const heading = (text: string, by: number, numeric: boolean, extra = "") => (
+    <th class={numeric ? `numeric ${extra}`.trim() : undefined} aria-sort={sort?.by === by ? (sort.descending ? "descending" : "ascending") : undefined}>
       <button type="button" class={sort?.by === by ? "sort on" : "sort"} onClick={() => pick(by)}>
         {text}
         <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -229,33 +235,37 @@ function SheetTable({ rows, tab, ranks, onFilter }: { rows: Row[]; tab: Tab; ran
     </th>
   );
   return (
-    <table class="sheet-table">
+    <table class={columns.length > 2 ? "sheet-table many" : "sheet-table"}>
       <thead>
         <tr>
           {heading(t(tab.label), -1, false)}
-          {columns.map((c, i) => heading(t(c.label), i, true))}
+          {columns.map((c, i) => heading(t(c.label), i, true, i === 0 ? "lead" : i === columns.length - 1 && c.label === "column.share" ? "share" : ""))}
         </tr>
       </thead>
       <tbody>
         {sorted.map((row) => {
           const text = rowLabel(tab.dimension, row);
+          const slot = slotOf(tab, row.value);
           return (
             <tr>
               <td class="sheet-name">
-                <span class="bar" style={{ width: `${(Number(row[column] ?? 0) / top) * 100}%` }} />
-                {ranks?.has(row.value) ? <span class="sheet-rank">{ranks.get(row.value)}</span> : null}
+                {/* The bar starts after the rank, so a short one never reads as a pill around the number. */}
+                <span class="bar" style={{ "--share": String(Number(row[column] ?? 0) / top) }} />
+                {ranks?.has(rowKey(row)) ? <span class="sheet-rank">{ranks.get(rowKey(row))}</span> : null}
                 {tab.filterable ? (
                   <button type="button" class="name" title={t("panel.filterBy", { name: text })} onClick={() => onFilter(tab.dimension, row.value)}>
+                    {slot !== undefined ? <span class={`swatch s${slot}`} /> : null}
                     <span class="name-text">{text}</span>
                   </button>
                 ) : (
                   <span class="name">
+                    {slot !== undefined ? <span class={`swatch s${slot}`} /> : null}
                     <span class="name-text">{text}</span>
                   </span>
                 )}
               </td>
               {columns.map((c, i) => (
-                <td class={i === 0 ? "numeric lead" : "numeric"}>{c.value(row, total)}</td>
+                <td class={i === 0 ? "numeric lead" : i === columns.length - 1 && c.label === "column.share" ? "numeric share" : "numeric"}>{c.value(row, total)}</td>
               ))}
             </tr>
           );
@@ -265,8 +275,9 @@ function SheetTable({ rows, tab, ranks, onFilter }: { rows: Row[]; tab: Tab; ran
   );
 }
 
-/** Every row of a tab, searchable, over the page. */
-function AllRows({ title, tab, view, onFilter, onClose }: { title: Key; tab: Tab; view: View; onFilter: (d: string, v: string) => void; onClose: () => void }) {
+/** Every row of a tab, searchable, over the page, with the box's other tabs a click away. */
+function AllRows({ title, tabs, active, onTab, view, onFilter, onClose }: { title: Key; tabs: Tab[]; active: number; onTab: (i: number) => void; view: View; onFilter: (d: string, v: string) => void; onClose: () => void }) {
+  const tab = tabs[active] ?? tabs[0]!;
   const dialog = useRef<HTMLDivElement>(null);
   useDialogFocus(dialog);
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -275,7 +286,18 @@ function AllRows({ title, tab, view, onFilter, onClose }: { title: Key; tab: Tab
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    api.breakdown(view, tab.dimension, ALL).then((r) => setRows(r.rows)).catch((e: Error) => setError(e.message));
+    let live = true;
+    setRows(null);
+    setError("");
+    api
+      .breakdown(view, tab.dimension, ALL)
+      .then((r) => live && setRows(r.rows))
+      .catch((e: Error) => live && setError(e.message));
+    return () => {
+      live = false;
+    };
+  }, [tab.dimension]);
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", onKey);
     document.body.classList.add("locked");
@@ -288,17 +310,28 @@ function AllRows({ title, tab, view, onFilter, onClose }: { title: Key; tab: Tab
   const needle = query.trim().toLowerCase();
   const shown = (rows ?? []).filter((r) => !needle || rowLabel(tab.dimension, r).toLowerCase().includes(needle));
   // Rows come most first, so a row's place in the answer is its rank.
-  const ranks = useMemo(() => new Map((rows ?? []).map((r, i) => [r.value, i + 1])), [rows]);
+  const ranks = useMemo(() => new Map((rows ?? []).map((r, i) => [rowKey(r), i + 1])), [rows]);
   return (
     <div class="scrim center" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div class={sheetColumns(tab).length > 3 ? "list-sheet wide" : "list-sheet"} role="dialog" aria-modal="true" aria-label={`${t(title)}: ${t(tab.label)}`} ref={dialog}>
+      <div class={tabs.some((x) => sheetColumns(x).length > 3) ? "list-sheet rows-sheet wide" : "list-sheet rows-sheet"} role="dialog" aria-modal="true" aria-label={`${t(title)}: ${t(tab.label)}`} ref={dialog}>
         <header class="drawer-head">
           <h2>
-            {t(title)} <span class="sheet-sub">{t(tab.label)}</span>
+            {t(title)} {tabs.length > 1 ? null : <span class="sheet-sub">{t(tab.label)}</span>}
           </h2>
+          {tabs.length > 1 ? (
+            <nav class="tabs sheet-tabs" aria-label={t("panel.views", { title: t(title) })}>
+              {tabs.map((x, i) => (
+                <button type="button" class={i === active ? "tab on" : "tab"} aria-pressed={i === active} onClick={() => i !== active && onTab(i)}>
+                  {t(x.label)}
+                </button>
+              ))}
+            </nav>
+          ) : null}
           <button
             type="button"
             class="copy inline sheet-download"
+            aria-label={t("export.csv")}
+            title={t("export.csv")}
             onClick={() => {
               const params = viewParams(view);
               params.set("dimension", tab.dimension);
@@ -309,7 +342,7 @@ function AllRows({ title, tab, view, onFilter, onClose }: { title: Key; tab: Tab
             }}
           >
             <Icon name="upload" />
-            {t("export.csv")}
+            <span class="sheet-download-label">{t("export.csv")}</span>
           </button>
           <button type="button" class="remove" aria-label={t("common.close")} onClick={onClose}>
             <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -349,6 +382,7 @@ function AllRows({ title, tab, view, onFilter, onClose }: { title: Key; tab: Tab
           ) : null}
           {shown.length ? (
             <SheetTable
+              key={tab.dimension}
               rows={shown}
               tab={tab}
               ranks={ranks}
@@ -487,7 +521,20 @@ export function Panel({ title, tabs, view, onFilter, wide, map, site }: Props) {
       {journeysOpen ? <JourneysSheet view={view} onClose={() => setJourneys(false)} /> : null}
       {building ? <CampaignLinkBuilder site={site} view={view} onClose={() => setBuilding(false)} /> : null}
       {detail ? <EventProps view={view} event={detail} onClose={() => setDetail(null)} /> : null}
-      {showAll ? <AllRows title={title} tab={tab} view={view} onFilter={onFilter} onClose={() => setShowAll(false)} /> : null}
+      {showAll ? (
+        <AllRows
+          title={title}
+          tabs={tabs}
+          active={active}
+          onTab={(i) => {
+            setActive(i);
+            setRows(null);
+          }}
+          view={view}
+          onFilter={onFilter}
+          onClose={() => setShowAll(false)}
+        />
+      ) : null}
       {slow && !error ? <Loading /> : empty ? (
         <Empty icon={EMPTY[title]?.icon ?? "chart"} title={t(EMPTY[title]?.title ?? "panel.empty")} hint={EMPTY[title] ? t(EMPTY[title]!.hint) : undefined}>{title === "panel.ai" ? <a class="empty-setup" href="https://runlight.sh/docs/ai/" target="_blank" rel="noopener noreferrer">{t("ai.setup")}<Icon name="external" /></a> : title === "panel.campaigns" ? <button type="button" class="empty-setup" onClick={() => openInTab(`${name}:builder`) || setBuilding(true)}>{t("utm.open")}<Icon name="share" /></button> : null}</Empty>
       ) : showMap ? (
