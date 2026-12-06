@@ -18,7 +18,7 @@ public static class Pages
 :root[data-theme="dark"] {
 """ + " " + Dark + " }\n@media (prefers-color-scheme: dark) { :root[data-theme=\"system\"] { " + Dark + " } }\n" + """
 * { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; background: var(--page); color: var(--ink); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; background: var(--page); color: var(--ink); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; -webkit-text-size-adjust: 100%; }
 main { width: min(400px, 100%); padding: 28px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
 .brand { display: flex; align-items: center; gap: 9px; margin: 0 0 22px; color: var(--ink); font-weight: 700; font-size: 16px; }
 .mark { width: 27px; height: 27px; }
@@ -49,6 +49,7 @@ main button { width: 100%; height: 40px; margin-top: 6px; border: 0; border-radi
 main .eye { width: 32px; height: 30px; margin: 0; background: none; color: var(--muted); }
 .eye:hover, .eye[aria-pressed="true"] { color: var(--ink); }
 .eye svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+@media (pointer: coarse) { input { font-size: 16px; } }
 """;
 
     /// <summary>
