@@ -882,6 +882,24 @@ public final class Accounts {
     return Crypto.sameText(sign(id + "." + expires, sessionKey(user)), signature) ? user : null;
   }
 
+  /**
+   * A mark for an app's sign-in token, signed as a session is, so whatever ends the account's
+   * sessions (a new password, two-factor switched on or off, signing out everywhere) ends the app's
+   * sign-in too.
+   */
+  public String appMark(Map<String, Object> user, String token) {
+    return sign("app." + token, sessionKey(user));
+  }
+
+  /** The account an app's sign-in token acts as, while its mark still holds, or null. */
+  public Map<String, Object> fromAppMark(String id, String token, String mark) {
+    Map<String, Object> user = byId(id);
+    if (user == null) {
+      return null;
+    }
+    return Crypto.sameText(sign("app." + token, sessionKey(user)), mark) ? user : null;
+  }
+
   /** Ends every session an account has, in every browser, as signing out does. */
   public void endSessions(String id) {
     init();

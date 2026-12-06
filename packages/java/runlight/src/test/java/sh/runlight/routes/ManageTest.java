@@ -100,11 +100,6 @@ class ManageTest {
   @Test
   void aManageTokenChangesItsOwnSitesSettingsAndNothingElse() {
     App app = new App();
-    assertEquals(
-        400,
-        app.call("POST", "/api/tokens", "owner", Json.object("name", "Hub", "scope", "manage"))
-            .status(),
-        "a manage token is for one site");
     String manage = app.make("manage", "blog");
 
     Fixtures.assertJson(

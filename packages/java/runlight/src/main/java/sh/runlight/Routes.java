@@ -1257,6 +1257,18 @@ public final class Routes {
     if (managed.containsKey(request)) {
       return true;
     }
+    // An app signed in where there are no accounts was allowed by the owner, so it acts as the
+    // owner.
+    if (web == null) {
+      Map<String, Object> app = appToken(request);
+      if (app != null) {
+        long now = rl.now();
+        if (app.get("lastUsedAt") == null || now - Js.asLong(app.get("lastUsedAt")) > 60_000) {
+          store().touchToken((String) app.get("id"), now);
+        }
+        return true;
+      }
+    }
     Function<Request, Object> authorize = options.authorize;
     if (authorize != null || web != null) {
       // A script's bearer token still has full access beside the sign-ins.
@@ -1323,7 +1335,11 @@ public final class Routes {
         || (SITE_PATH.matcher(path).find() && method.equals("DELETE"));
   }
 
-  /** An API token from the bearer header: read-only, and maybe limited to one site. */
+  /**
+   * An API token from the bearer header: read-only, and maybe limited to one site. An app's sign-in
+   * (the account scope) is not one: it acts as a person, so it is answered as a sign-in ({@link
+   * #appToken}).
+   */
   private Map<String, Object> apiToken(Request request) {
     String given = bearer(request);
     if (!given.startsWith(TOKEN_PREFIX)) {
@@ -1331,7 +1347,7 @@ public final class Routes {
     }
     rl.init();
     Map<String, Object> row = store().tokenByHash(Hash.sha256(given));
-    if (row == null) {
+    if (row == null || "account".equals(row.get("scope"))) {
       return null;
     }
     long now = rl.now();
@@ -1340,6 +1356,21 @@ public final class Routes {
       store().touchToken((String) row.get("id"), now);
     }
     return row;
+  }
+
+  /**
+   * An app's sign-in from the bearer header: a token Sign in with Runlight made, which acts as the
+   * account that allowed it. Where there are accounts, the account side answers who that is; where
+   * there are none, only the owner could allow it, so it acts as the owner.
+   */
+  private Map<String, Object> appToken(Request request) {
+    String given = bearer(request);
+    if (!given.startsWith(TOKEN_PREFIX)) {
+      return null;
+    }
+    rl.init();
+    Map<String, Object> row = store().tokenByHash(Hash.sha256(given));
+    return row != null && "account".equals(row.get("scope")) ? row : null;
   }
 
   /**
@@ -2821,9 +2852,15 @@ public final class Routes {
       }
       Object asked = Js.get(body, "scope");
       String scope = "manage".equals(asked) ? "manage" : "embed".equals(asked) ? "embed" : "read";
-      if (scope.equals("manage") && site.isEmpty()) {
+      // A token that changes every site is as strong as an admin over them, so only the owner or
+      // an admin makes one.
+      if (scope.equals("manage")
+          && site.isEmpty()
+          && (members.containsKey(request) || restricted(request))) {
         return coded(
-            "A token that changes settings is for one site. Pick the site.", "token_site", 400);
+            "Only the owner or an admin can make a token that changes every site",
+            "token_all_sites",
+            403);
       }
       if (scope.equals("embed") && site.isEmpty()) {
         return coded("A dashboard key is for one site. Pick the site.", "embed_site", 400);
@@ -2912,7 +2949,12 @@ public final class Routes {
               || (path.equals("/api/assistant/chat") && request.method().equals("POST"));
       boolean manage =
           "member".equals(scopedAccount.get("role")) && managePath(request.method(), path);
-      if (!read && !assistant && !manage)
+      // An app signed in as the account asks who it is, and signs itself out, which says nothing of
+      // other sites.
+      boolean own =
+          path.equals("/api/token")
+              && (request.method().equals("GET") || request.method().equals("DELETE"));
+      if (!read && !assistant && !manage && !own)
         return coded("Your account only has access to its assigned site", "site_access", 403);
       if (path.equals("/api/assistant/chat")) {
         Object body;
@@ -2964,17 +3006,41 @@ public final class Routes {
       return json(about);
     }
 
-    // A hub asks what its token may do before offering to change anything.
+    // A hub asks what its token may do before offering to change anything, and an app who it is
+    // signed in as.
     if (path.equals("/api/token") && method.equals("GET")) {
       Map<String, Object> token = apiToken(request);
-      if (token == null) {
+      if (token != null) {
+        return json(Json.object("scope", token.get("scope"), "site", token.get("site")));
+      }
+      if (appToken(request) == null) {
         return denied(false);
       }
-      return json(Json.object("scope", token.get("scope"), "site", token.get("site")));
+      // Where there are accounts, the person it acts as; where there are none, the owner.
+      Map<String, Object> user = web != null ? web.signedIn(request) : null;
+      if (web != null && user == null) {
+        return denied(false);
+      }
+      Map<String, Object> who =
+          Json.object(
+              "scope",
+              "account",
+              "site",
+              user != null && user.get("site") != null ? user.get("site") : "",
+              "role",
+              user != null && user.get("role") != null ? user.get("role") : "owner");
+      if (user != null) {
+        who.put("email", user.get("email"));
+      }
+      return json(who);
     }
-    // A token can delete itself, which a hub does when it disconnects a site or gets a new token.
+    // A token can delete itself, which a hub does when it disconnects a site or gets a new token,
+    // and an app does when someone signs out of it.
     if (path.equals("/api/token") && method.equals("DELETE")) {
       Map<String, Object> token = apiToken(request);
+      if (token == null) {
+        token = appToken(request);
+      }
       if (token == null) {
         return denied(false);
       }
@@ -3068,7 +3134,16 @@ public final class Routes {
       String asked = url.searchParams().get("site");
       Matcher siteMatch = SITE_PATH.matcher(path);
       boolean isSite = siteMatch.find();
-      if ((asked != null && !asked.isEmpty() && !asked.equals(token.get("site")))
+      String target = isSite ? decodePart(siteMatch.group(1)) : asked;
+      boolean everySite = Js.string(token.get("site")).isEmpty();
+      if (everySite) {
+        // A token for every site changes one site at a time, and only the sites that live here.
+        if (target != null
+            && !target.isEmpty()
+            && (rl.site(target) == null || rl.remote(target) != null)) {
+          return coded("Unknown site", "unknown_site", 404);
+        }
+      } else if ((asked != null && !asked.isEmpty() && !asked.equals(token.get("site")))
           || (isSite && !Objects.equals(decodePart(siteMatch.group(1)), token.get("site")))) {
         return coded("Unknown site", "unknown_site", 404);
       }
@@ -3082,10 +3157,12 @@ public final class Routes {
           return coded("A connected hub cannot change a site's domains", "hub_domains", 403);
         }
       }
-      url = new Url(url.href());
-      SearchParams query = url.searchParams();
-      query.set("site", Js.string(token.get("site")));
-      url.setSearchParams(query);
+      if (!everySite) {
+        url = new Url(url.href());
+        SearchParams query = url.searchParams();
+        query.set("site", Js.string(token.get("site")));
+        url.setSearchParams(query);
+      }
       managed.put(request, token);
     }
     // A token this install made that tries a change it may not make is known, just not allowed, as

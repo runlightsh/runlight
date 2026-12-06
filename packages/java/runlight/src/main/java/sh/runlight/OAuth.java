@@ -39,7 +39,9 @@ import sh.runlight.store.SqlStore;
  *
  * <p>The token is an ordinary API token, so it appears in Settings, API and AI, beside the others,
  * and deleting it there disconnects the app. It reads stats, or with the "manage" scope (asked for
- * by a Runlight hub) it also changes one site's settings. With the "cms" scope (asked for by the
+ * by a Runlight hub) it also changes one site's settings. With the "account" scope (asked for by
+ * the Runlight apps for iPhone and Mac, as Sign in with Runlight) it acts as the account that
+ * allowed it: whatever that person can read and change. With the "cms" scope (asked for by the
  * WordPress, Drupal, and Craft plugins) it is the site's dashboard key, which only opens its
  * read-only dashboard in the CMS, and the answer also carries the site's agents key, so connecting
  * fills in the plugin's settings.
@@ -119,7 +121,7 @@ public final class OAuth {
     }
   }
 
-  private static final List<String> SCOPES = List.of("read", "manage", "cms");
+  private static final List<String> SCOPES = List.of("read", "manage", "cms", "account");
 
   /**
    * The scope the MCP endpoint offers. An MCP client asks for every scope it is offered, so it is
@@ -191,6 +193,7 @@ public final class OAuth {
   private static final Pattern HTTPS = Pattern.compile("^https://[^/]+");
   private static final Pattern LOOPBACK =
       Pattern.compile("^http://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:\\d+)?/");
+  private static final Pattern NATIVE = Pattern.compile("^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+:/[^/]");
   private static final Pattern TRAILING_DOTS = Pattern.compile("\\.+$");
   private static final Pattern SPACES = Pattern.compile("[" + Js.SPACE + "]+");
 
@@ -336,9 +339,28 @@ public final class OAuth {
         .encodeToString(Hash.sha256Bytes(Js.utf8(verifier)));
   }
 
-  /** Redirect addresses a client may register: https, or a local app's own loopback address. */
+  /**
+   * Where an app may be sent back to: an https address, one on this computer, or a native app's own
+   * address as RFC 8252 describes, a scheme named for a domain it owns such as
+   * sh.runlight.mac:/oauth. Another app could claim the same scheme on a phone, so the code is only
+   * good with the PKCE verifier the real app kept.
+   */
   private static boolean allowedRedirect(String value) {
-    return (HTTPS.matcher(value).find() || LOOPBACK.matcher(value).find()) && Url.canParse(value);
+    return (HTTPS.matcher(value).find()
+            || LOOPBACK.matcher(value).find()
+            || NATIVE.matcher(value).find())
+        && Url.canParse(value);
+  }
+
+  /**
+   * What the consent page names as where the answer goes: the site's host, or a native app's
+   * scheme.
+   */
+  private static String destination(String redirect) {
+    Url to = new Url(redirect);
+    return to.protocol.equals("https:") || to.protocol.equals("http:")
+        ? to.host()
+        : to.protocol.substring(0, to.protocol.length() - 1);
   }
 
   /**
@@ -446,7 +468,10 @@ public final class OAuth {
         }
       }
       if (redirects.isEmpty()) {
-        return oauthError("invalid_redirect_uri", "Register at least one https redirect address");
+        return oauthError(
+            "invalid_redirect_uri",
+            "Register at least one https redirect address, or a native app's own scheme such as"
+                + " com.example.app:/callback");
       }
       Object name = body == null ? Json.UNDEFINED : Js.get(body, "client_name");
       return register(
@@ -544,6 +569,8 @@ public final class OAuth {
             .toList();
     boolean cms = scopes.equals(List.of("cms"));
     boolean manage = scopes.equals(List.of("manage"));
+    // An app signing in as the person, such as Runlight for iPhone, which can do what they can.
+    boolean account = scopes.equals(List.of("account"));
     // A CMS plugin is for the site it runs on: one of the sites counting its admin's domain, or a
     // new one for it.
     String host = siteHost(redirect);
@@ -567,7 +594,12 @@ public final class OAuth {
       }
     }
 
-    if (!ctx.isOwner.test(request)) {
+    // Signing an app in as the person suits anyone signed in, a viewer too, since it can only do
+    // what they can.
+    boolean allowed =
+        ctx.isOwner.test(request)
+            || (account && ctx.isReader != null && ctx.isReader.test(request));
+    if (!allowed) {
       // Someone signed in who may only read would be sent to sign in again and again.
       if (ctx.isReader != null && ctx.isReader.test(request)) {
         return page(
@@ -641,7 +673,7 @@ public final class OAuth {
           "<p class=\"note\">"
               + t.html(
                   "oauth.sendsTo",
-                  Map.of("host", "<strong>" + esc(new Url(redirect).host()) + "</strong>"))
+                  Map.of("host", "<strong>" + esc(destination(redirect)) + "</strong>"))
               + "</p>";
       List<Map<String, Object>> sites = runlight.sites();
       String buttons =
@@ -705,6 +737,27 @@ public final class OAuth {
                 + "</select></label>\n"
                 + "<p class=\"note\">"
                 + t.html("oauth.cmsNote", Map.of("app", esc(name)))
+                + "</p>\n"
+                + buttons,
+            200);
+      }
+      if (account) {
+        return page(
+            lang,
+            t.html("oauth.connectTitle", Map.of("app", esc(name))),
+            "<p>"
+                + t.html("oauth.accountIntro", Map.of("app", "<strong>" + esc(name) + "</strong>"))
+                + "</p>\n"
+                + "<p>"
+                + t.html("oauth.accountDetail")
+                + "</p>\n"
+                + sendsTo
+                + "\n"
+                + formStart
+                + hidden
+                + "\n"
+                + "<p class=\"note\">"
+                + t.html("oauth.accountNote", Map.of("app", esc(name)))
                 + "</p>\n"
                 + buttons,
             200);
@@ -831,6 +884,10 @@ public final class OAuth {
       return back.apply(
           ordered("error", "invalid_request", "error_description", "Pick the site to manage"));
     }
+    // The person's own sign-in reaches the sites their account does, so it names none.
+    if (account) {
+      site = "";
+    }
     String code = Hash.randomId(32);
     String by = ctx.accountOf == null ? null : ctx.accountOf.apply(request);
     Map<String, Object> grant =
@@ -844,7 +901,7 @@ public final class OAuth {
             "site",
             site,
             "scope",
-            cms ? "cms" : manage ? "manage" : "read",
+            cms ? "cms" : manage ? "manage" : account ? "account" : "read",
             "expires",
             runlight.now() + CODE_MS);
     if (by != null && !by.isEmpty()) {
@@ -899,7 +956,14 @@ public final class OAuth {
     String scope =
         "cms".equals(grant.get("scope"))
             ? "cms"
-            : "manage".equals(grant.get("scope")) ? "manage" : "read";
+            : "manage".equals(grant.get("scope"))
+                ? "manage"
+                : "account".equals(grant.get("scope")) ? "account" : "read";
+    // Where there are accounts, an app's sign-in is a person's, so one allowed by nobody in
+    // particular cannot be made.
+    if (scope.equals("account") && ctx.accountOf != null && !Js.truthy(grant.get("by"))) {
+      return oauthError("invalid_grant", "Sign in to Runlight to allow this app");
+    }
     Object clientName = client.get("name");
     Map<String, Object> row =
         Json.object(

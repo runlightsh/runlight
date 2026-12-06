@@ -1,11 +1,13 @@
 package sh.runlight.accounts;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.logging.Level;
@@ -14,6 +16,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import sh.runlight.Body;
 import sh.runlight.CodedError;
+import sh.runlight.Hash;
 import sh.runlight.Js;
 import sh.runlight.Json;
 import sh.runlight.Messages;
@@ -78,6 +81,12 @@ public final class Web {
    */
   private static final String MADE_BY = "token-by:";
 
+  /** An app sign-in's mark, signed as a session is (Accounts.appMark), kept beside its token. */
+  private static final String APP_MARK = "token-mark:";
+
+  /** The prefix every API token starts with. */
+  private static final String TOKEN_PREFIX = "rl_";
+
   /**
    * When each account was last sent a sign-in link, at most one a minute; a setting, as the PHP
    * port keeps it, so every process shares it.
@@ -105,6 +114,13 @@ public final class Web {
   private final String homePath;
   private final boolean asksForToken;
   private volatile boolean existing;
+
+  /**
+   * Each request's app sign-in is looked up once, since its rights are asked about several times.
+   * Absent where it was not looked up yet; a null value is nobody.
+   */
+  private final Map<Request, Map<String, Object>> appSignIns =
+      Collections.synchronizedMap(new WeakHashMap<>());
 
   // Wrong passwords are counted three times. Per account and address, ten tries;
   // per account from anywhere, fifty, so a caller who invents a new address
@@ -258,7 +274,7 @@ public final class Web {
   public Map<String, Object> signedIn(Request request) {
     String value = readCookie(request, Accounts.SESSION_COOKIE);
     if (value.isEmpty()) {
-      return null;
+      return appSignedIn(request);
     }
     // A cookie that is not valid percent-encoding is nobody's session, never an error.
     String decoded = Js.decodeURIComponent(value);
@@ -268,14 +284,67 @@ public final class Web {
     return accounts.fromSession(decoded, now());
   }
 
+  /**
+   * Someone signed in through an app: a token of the account scope, sent as a bearer, acts as the
+   * account that allowed it, for as long as that account's sessions would last.
+   */
+  private Map<String, Object> appSignedIn(Request request) {
+    synchronized (appSignIns) {
+      if (appSignIns.containsKey(request)) {
+        return appSignIns.get(request);
+      }
+    }
+    Map<String, Object> user = appSignInOf(request);
+    appSignIns.put(request, user);
+    return user;
+  }
+
+  private Map<String, Object> appSignInOf(Request request) {
+    String header = request.headers().get("authorization");
+    String given =
+        header != null && header.length() >= 7 && Js.lower(header.substring(0, 7)).equals("bearer ")
+            ? Js.trim(header.substring(7))
+            : "";
+    if (!given.startsWith(TOKEN_PREFIX)) {
+      return null;
+    }
+    Map<String, Object> row = store.tokenByHash(Hash.sha256(given));
+    if (row == null || !"account".equals(row.get("scope"))) {
+      return null;
+    }
+    String id = (String) row.get("id");
+    String by = store.setting(MADE_BY + id);
+    String mark = store.setting(APP_MARK + id);
+    if (by == null || by.isEmpty() || mark == null || mark.isEmpty()) {
+      return null;
+    }
+    Map<String, Object> user = accounts.fromAppMark(by, id, mark);
+    // At most once a minute, so an app checking every few seconds does not write each time.
+    long at = now();
+    if (user != null
+        && (row.get("lastUsedAt") == null || at - Js.asLong(row.get("lastUsedAt")) > 60_000)) {
+      store.touchToken(id, at);
+    }
+    return user;
+  }
+
   private void dropTokensOf(String id) {
+    dropTokensOf(id, false);
+  }
+
+  private void dropTokensOf(String id, boolean keepAppSignIns) {
     for (Map<String, Object> setting : store.settingsStartingWith(MADE_BY)) {
       if (!id.equals(setting.get("value"))) {
         continue;
       }
       String key = (String) setting.get("key");
-      store.deleteToken(key.substring(MADE_BY.length()));
+      String token = key.substring(MADE_BY.length());
+      if (keepAppSignIns && Js.truthy(store.setting(APP_MARK + token))) {
+        continue;
+      }
+      store.deleteToken(token);
       store.setSetting(key, null);
+      store.setSetting(APP_MARK + token, null);
     }
   }
 
@@ -1281,9 +1350,10 @@ public final class Web {
           return coded("Pick admin, member, or viewer", "role_needed", 400);
         }
         Map<String, Object> changed = accounts.setRole(target, given);
-        // A viewer changes nothing, so the tokens they made before go too.
+        // A viewer changes nothing, so the tokens they made before go too. Their apps' sign-ins
+        // stay, since those act as the person and so now only read.
         if (given.equals("viewer")) {
-          dropTokensOf(target);
+          dropTokensOf(target, true);
         }
         return reply(Json.object("person", person(changed)));
       } catch (AccountError error) {
@@ -1323,12 +1393,19 @@ public final class Web {
 
   /**
    * Notes who made a token. A viewer makes no tokens; someone removed or made a viewer since
-   * allowing an app gets none for it, and false takes the token back.
+   * allowing an app gets none for it, and false takes the token back. An app's sign-in is the
+   * exception: it acts as the person, so anyone may sign in to an app.
    */
   public boolean tokenMade(Map<String, Object> token, String by) {
     Map<String, Object> maker = accounts.byId(by);
     Object role = maker == null ? null : maker.get("role");
-    if (role == null || maker.get("site") != null || role.equals("viewer")) {
+    if (role == null) {
+      return false;
+    }
+    if ("account".equals(token.get("scope"))) {
+      store.setSetting(
+          APP_MARK + token.get("id"), accounts.appMark(maker, (String) token.get("id")));
+    } else if (maker.get("site") != null || role.equals("viewer")) {
       return false;
     }
     store.setSetting(MADE_BY + token.get("id"), by);

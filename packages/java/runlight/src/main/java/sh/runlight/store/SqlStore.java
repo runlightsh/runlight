@@ -2156,7 +2156,9 @@ public final class SqlStore implements AutoCloseable {
         "scope",
             "manage".equals(r.get("scope"))
                 ? "manage"
-                : "embed".equals(r.get("scope")) ? "embed" : "read",
+                : "embed".equals(r.get("scope"))
+                    ? "embed"
+                    : "account".equals(r.get("scope")) ? "account" : "read",
         "hash", text(r.get("hash")),
         "hint", text(r.get("hint")),
         "createdAt", num(r.get("created_at")),
