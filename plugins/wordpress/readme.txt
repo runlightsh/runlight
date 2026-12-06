@@ -140,8 +140,11 @@ Sending to a Runlight you run elsewhere, the plugin talks to that Runlight alone
 == Changelog ==
 
 = Unreleased =
+* Sign in with Runlight. The Runlight apps for iPhone and Mac can sign in to the Runlight on your WordPress site through your WordPress login, with no token to copy. Only an administrator can allow an app. It signs in as Runlight's owner and stays signed in until you delete it under Settings, MCP & API.
 * A manage token can now cover every site, for a script that looks after them all.
 * The page where you allow an app fits a phone, with Allow on top, and fields keep to 16px text on touch screens so a phone no longer zooms in.
+* Fixed: connecting an app or a hub while signed out of WordPress ended on "This app is not registered" after signing in.
+* Fixed: a signed-in user who is not an administrator was shown the login form again and again, and now sees that only an administrator can open Runlight.
 
 = 0.7.0 =
 * Core Web Vitals. Turn on Measure Core Web Vitals under Settings, Core Web Vitals, and the tracker measures LCP, INP, CLS, FCP, and TTFB in visitors' browsers, the way Google's web-vitals library does, and keeps one set of numbers per page load. A Core Web Vitals box on the Runlight page shows the share of page loads good on LCP, INP, and CLS at once, Google's verdict for the site, and a tile for each vital that opens it in full, with its slowest pages and countries. While it is on, the tracker grows from 2.0 kB to 2.7 kB gzipped, and the snippet stays the same. It is off by default.

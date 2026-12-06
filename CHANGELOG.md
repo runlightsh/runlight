@@ -6,9 +6,14 @@ Every notable change to Runlight is listed here, newest first. The library, the 
 
 ### Added
 
-- Sign in with Runlight. OAuth has a new `account` scope for apps such as Runlight for iPhone and Runlight for Mac. Its token acts as the person who allowed it, with their role and the sites their account reaches, so a viewer's app only reads and an admin's app can change everything an admin can. Changing your password, turning two-factor on or off, or signing out everywhere signs the app out too, and so does deleting it in **Settings**, **MCP & API**, where it is listed as signed in. On an install without accounts only the owner can allow it, and it acts as the owner. `GET /api/token` answers who an app is signed in as, and `DELETE /api/token` signs it out.
+- Sign in with Runlight. OAuth has a new `account` scope for apps such as Runlight for iPhone and Runlight for Mac. Its token acts as the person who allowed it, with their role and the sites their account reaches, so a viewer's app only reads and an admin's app can change everything an admin can. Changing your password, turning two-factor on or off, or signing out everywhere signs the app out too, and so does deleting it in **Settings**, **MCP & API**, where it is listed as signed in. On an install without accounts, such as inside WordPress, Drupal, or Craft, only the owner can allow it, the page says it signs in as the owner, and it stays signed in until it is deleted. `GET /api/token` answers who an app is signed in as, and `DELETE /api/token` signs it out.
 - An app can register its own address for OAuth, such as `sh.runlight.mac:/oauth`, as RFC 8252 describes. The PKCE that Runlight already requires keeps another app with the same scheme from using the answer.
 - Manage tokens for every site. The owner or an admin can make a manage token with no site in **Settings**, **MCP & API**, for a script that looks after every site. It changes goals, funnels, short links, link domains, email reports, share links, and site settings on any site, one site per request, and never people, tokens, imports, or the mail service. A member who asks for one is told only the owner or an admin can make it (`token_all_sites`).
+
+### Fixed
+
+- WordPress: starting a connection while signed out of WordPress ended on "This app is not registered" after signing in, because the address to go back to lost its encoded characters. A signed-in user who is not an administrator was shown the login form again and again, and now sees that only an administrator can open Runlight.
+- Drupal: after choosing to run Runlight in the site, its addresses could stay "not found" for a while if they had been asked for before, because Drupal kept the earlier answer.
 
 ### Changed
 

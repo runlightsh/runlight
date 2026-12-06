@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- Sign in with Runlight. The Runlight apps for iPhone and Mac can sign in to the Runlight in Craft through your control panel login, with no token to copy. Only an admin can allow an app. It signs in as Runlight's owner and stays signed in until you delete it under Settings, MCP & API.
 - A manage token can now cover every site, for a script that looks after them all.
 
 ### Changed
