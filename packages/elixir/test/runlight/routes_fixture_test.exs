@@ -34,6 +34,19 @@ defmodule Runlight.RoutesFixtureTest do
 
   defp plain(%Object{} = o), do: Map.new(Object.to_list(o))
 
+  # A new token's id, hint, and secret are random, so they are compared by their shape alone. The fixture holds one
+  # since the owner may make a manage token for every site, which was a refusal when it was written.
+  defp random_token(text) do
+    if is_binary(text) and Regex.match?(~r/\A\{"token":\{.*"secret":"rl_[0-9a-f]{40}"\}\z/, text) do
+      text
+      |> String.replace(~r/"secret":"rl_[0-9a-f]{40}"/, ~s("secret":"rl_"))
+      |> String.replace(~r/"id":"[0-9a-f]{24}"/, ~s("id":""))
+      |> String.replace(~r/"hint":"[0-9a-f]{4}"/, ~s("hint":""))
+    else
+      text
+    end
+  end
+
   for {exchange, i} <- Enum.with_index(@fixture["exchanges"]) do
     @tag index: i
     test "answers as the TypeScript does: #{exchange["name"]}", %{index: i} do
@@ -70,7 +83,7 @@ defmodule Runlight.RoutesFixtureTest do
         if Object.has_key?(answer, "sha256") do
           assert Base.encode16(:crypto.hash(:sha256, response.body), case: :lower) == answer["sha256"], "#{label}: body"
         else
-          assert response.body == answer["text"], "#{label}: body"
+          assert random_token(response.body) == random_token(answer["text"]), "#{label}: body"
         end
       end
     end

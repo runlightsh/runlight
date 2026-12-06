@@ -806,6 +806,20 @@ defmodule Runlight.Accounts do
     end
   end
 
+  @doc """
+  A mark for an app's sign-in token, signed as a session is, so whatever ends the account's sessions (a new
+  password, two-factor switched on or off, signing out everywhere) ends the app's sign-in too.
+  """
+  def app_mark(acc, user, token), do: sign(acc, "app.#{token}", session_key(user))
+
+  @doc "The account an app's sign-in token acts as, while its mark still holds, or nil."
+  def from_app_mark(acc, id, token, mark) do
+    case by_id(acc, id) do
+      nil -> nil
+      user -> if Crypto.same_text?(sign(acc, "app.#{token}", session_key(user)), mark), do: user
+    end
+  end
+
   @doc "Ends every session an account has, in every browser, as signing out does."
   def end_sessions(acc, id) do
     init(acc)

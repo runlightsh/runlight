@@ -11,6 +11,7 @@ defmodule Runlight.Accounts.Web do
   alias Runlight.Accounts.Pages
   alias Runlight.Accounts.Throttle
   alias Runlight.Crypto
+  alias Runlight.Hash
   alias Runlight.Http.Request
   alias Runlight.Http.Response
   alias Runlight.JS
@@ -41,6 +42,10 @@ defmodule Runlight.Accounts.Web do
   @max_body_bytes 64 * 1024
   # Who made each token, kept beside it as a setting, so removing someone or making them a viewer deletes them.
   @made_by "token-by:"
+  # An app sign-in's mark, signed as a session is (Accounts.app_mark/3), kept beside its token.
+  @app_mark "token-mark:"
+  # The prefix every API token starts with.
+  @token_prefix "rl_"
 
   @doc """
   Accounts on the web. Options: `runlight`, `secret` (signs sessions and seals
@@ -160,7 +165,7 @@ defmodule Runlight.Accounts.Web do
   def signed_in(web, request) do
     case read_cookie(request, Accounts.session_cookie()) do
       "" ->
-        nil
+        app_signed_in(web, request)
 
       value ->
         # A cookie that is not valid percent-encoding is nobody's session, never an error.
@@ -171,12 +176,47 @@ defmodule Runlight.Accounts.Web do
     end
   end
 
-  defp drop_tokens_of(web, id) do
+  # Someone signed in through an app: a token of the account scope, sent as a bearer, acts as the account that
+  # allowed it, for as long as that account's sessions would last.
+  defp app_signed_in(web, request) do
+    header = Request.header(request, "authorization") || ""
+
+    given =
+      if String.starts_with?(JS.lower(header), "bearer "), do: JS.trim(JS.slice(header, 7)), else: ""
+
+    if String.starts_with?(given, @token_prefix) do
+      Runlight.init(web.rl)
+      store = web.rl.store
+
+      with %{} = row <- Store.token_by_hash(store, Hash.sha256(given)),
+           "account" <- row["scope"],
+           by when by not in [nil, ""] <- Store.setting(store, "#{@made_by}#{row["id"]}"),
+           mark when mark not in [nil, ""] <- Store.setting(store, "#{@app_mark}#{row["id"]}"),
+           %{} = user <- Accounts.from_app_mark(web.accounts, by, row["id"], mark) do
+        # At most once a minute, so an app checking every few seconds does not write each time.
+        if row["lastUsedAt"] == nil or now(web) - row["lastUsedAt"] > 60_000,
+          do: Store.touch_token(store, row["id"], now(web))
+
+        user
+      else
+        _ -> nil
+      end
+    end
+  end
+
+  # Drops the tokens an account made. Making someone a viewer keeps their apps' sign-ins, which act as the person
+  # and so now only read.
+  defp drop_tokens_of(web, id, keep_app_sign_ins \\ false) do
     store = web.rl.store
 
     for %{key: key, value: value} <- Store.settings_starting_with(store, @made_by), value == id do
-      Store.delete_token(store, String.replace_prefix(key, @made_by, ""))
-      Store.set_setting(store, key, nil)
+      token = String.replace_prefix(key, @made_by, "")
+
+      unless keep_app_sign_ins and Store.setting(store, "#{@app_mark}#{token}") not in [nil, ""] do
+        Store.delete_token(store, token)
+        Store.set_setting(store, key, nil)
+        Store.set_setting(store, "#{@app_mark}#{token}", nil)
+      end
     end
 
     :ok
@@ -1067,8 +1107,9 @@ defmodule Runlight.Accounts.Web do
 
                   role ->
                     changed = Accounts.set_role(acc, id, role)
-                    # A viewer changes nothing, so the tokens they made before go too.
-                    if role == "viewer", do: drop_tokens_of(web, id)
+                    # A viewer changes nothing, so the tokens they made before go too. Their apps' sign-ins stay,
+                    # since those act as the person and so now only read.
+                    if role == "viewer", do: drop_tokens_of(web, id, true)
                     reply(JS.obj(person: person(changed)))
                 end
             end
@@ -1175,18 +1216,33 @@ defmodule Runlight.Accounts.Web do
     end
   end
 
-  @doc "Notes who made a token. False when they can no longer make one (a viewer, or gone), which takes it back."
+  @doc """
+  Notes who made a token. False when they can no longer make one (a viewer, or gone), which takes it back. An app's
+  sign-in is the exception: it acts as the person, so anyone may sign in to an app.
+  """
   def token_made(web, token, by) do
     case Accounts.by_id(web.accounts, by) do
       nil ->
         false
 
       user ->
-        if user["site"] != nil or user["role"] == "viewer" do
-          false
-        else
-          Store.set_setting(web.rl.store, "#{@made_by}#{token["id"]}", by)
-          true
+        cond do
+          token["scope"] == "account" ->
+            Store.set_setting(
+              web.rl.store,
+              "#{@app_mark}#{token["id"]}",
+              Accounts.app_mark(web.accounts, user, token["id"])
+            )
+
+            Store.set_setting(web.rl.store, "#{@made_by}#{token["id"]}", by)
+            true
+
+          user["site"] != nil or user["role"] == "viewer" ->
+            false
+
+          true ->
+            Store.set_setting(web.rl.store, "#{@made_by}#{token["id"]}", by)
+            true
         end
     end
   end

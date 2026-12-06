@@ -4,9 +4,12 @@ defmodule Runlight.OAuth do
   # OAuth (the Claude and ChatGPT web connectors) can reach it (the SDK's
   # oauth.ts). Runlight is both the resource and the authorization server.
   # The token an app gets is an ordinary API token, so it appears in
-  # Settings, API and AI, beside the others. With the "cms" scope (asked for
-  # by the WordPress, Drupal, and Craft plugins) it is the site's dashboard
-  # key, and the answer also carries the site's agents key.
+  # Settings, API and AI, beside the others. With the "account" scope (asked
+  # for by the Runlight apps for iPhone and Mac, as Sign in with Runlight) it
+  # acts as the account that allowed it: whatever that person can read and
+  # change. With the "cms" scope (asked for by the WordPress, Drupal, and
+  # Craft plugins) it is the site's dashboard key, and the answer also carries
+  # the site's agents key.
 
   alias Runlight.Crypto
   alias Runlight.Errors
@@ -34,7 +37,7 @@ defmodule Runlight.OAuth do
     {"access-control-allow-methods", "GET, POST, OPTIONS"}
   ]
 
-  @scopes ["read", "manage", "cms"]
+  @scopes ["read", "manage", "cms", "account"]
   # The scope the MCP endpoint offers. An MCP client asks for every scope it is offered, so it is offered
   # only read: manage and cms are for a hub and the CMS plugins, which ask for them by name.
   @mcp_scope "read"
@@ -96,13 +99,25 @@ defmodule Runlight.OAuth do
   @doc "base64url of SHA-256, as PKCE's S256 method compares."
   def s256(verifier), do: :crypto.hash(:sha256, verifier) |> base64url()
 
-  # Redirect addresses a client may register: https, or a local app's own loopback address.
-  # And one that parses as an address at all.
+  # Where an app may be sent back to: an https address, one on this computer, or a native app's own address as
+  # RFC 8252 describes, a scheme named for a domain it owns such as sh.runlight.mac:/oauth. Another app could claim
+  # the same scheme on a phone, so the code is only good with the PKCE verifier the real app kept. And one that
+  # parses as an address at all.
   defp allowed_redirect?(value),
     do:
       (Regex.match?(~r/^https:\/\/[^\/]+/, value) or
-         Regex.match?(~r/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//, value)) and
+         Regex.match?(~r/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//, value) or
+         Regex.match?(~r/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+:\/[^\/]/, value)) and
         Url.parse(value) != nil
+
+  # What the consent page names as where the answer goes: the site's host, or a native app's scheme.
+  defp destination(redirect) do
+    to = Url.new(redirect)
+
+    if to.protocol in ["https:", "http:"],
+      do: Url.host(to),
+      else: String.trim_trailing(to.protocol, ":")
+  end
 
   # The most an OAuth request's body may be: a registration, a consent form, or a code swap is far smaller.
   @max_body_bytes 64 * 1024
@@ -243,7 +258,11 @@ defmodule Runlight.OAuth do
       end
 
     if redirects == [],
-      do: oauth_error("invalid_redirect_uri", "Register at least one https redirect address"),
+      do:
+        oauth_error(
+          "invalid_redirect_uri",
+          "Register at least one https redirect address, or a native app's own scheme such as com.example.app:/callback"
+        ),
       else: register(rl, JS.string(JS.nullish(body && JS.prop(body, "client_name"), "An app")), redirects)
   end
 
@@ -296,6 +315,8 @@ defmodule Runlight.OAuth do
       scopes = String.split(get.("scope") || "", ~r/\s+/u) |> Enum.filter(&(&1 in @scopes)) |> Enum.uniq()
       cms = scopes == ["cms"]
       manage = scopes == ["manage"]
+      # An app signing in as the person, such as Runlight for iPhone, which can do what they can.
+      account = scopes == ["account"]
       # A CMS plugin is for the site it runs on: one of the sites counting its admin's domain, or a new one for it.
       host = site_host(redirect)
 
@@ -314,7 +335,8 @@ defmodule Runlight.OAuth do
         get.("code_challenge_method") != "S256" or not Regex.match?(~r/\A[A-Za-z0-9_-]{43,128}\z/, challenge) ->
           refuse.([{"error", "invalid_request"}, {"error_description", "PKCE with S256 is required"}])
 
-        not ctx.is_owner.(request) ->
+        # Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can.
+        not (ctx.is_owner.(request) or (account and ctx.is_reader != nil and ctx.is_reader.(request))) ->
           cond do
             # Someone signed in who may only read would be sent to sign in again and again.
             ctx.is_reader && ctx.is_reader.(request) ->
@@ -349,7 +371,14 @@ defmodule Runlight.OAuth do
           end
 
         request.method == "GET" ->
-          consent(rl, base, client, form, redirect, lang, if(cms, do: {:cms, host, counting}, else: manage), ctx[:csrf])
+          mode =
+            cond do
+              cms -> {:cms, host, counting}
+              account -> :account
+              true -> manage
+            end
+
+          consent(rl, base, client, form, redirect, lang, mode, ctx[:csrf])
 
         true ->
           # The consent form posts here from this page only; a form from another site is refused.
@@ -371,6 +400,7 @@ defmodule Runlight.OAuth do
                     cond do
                       cms -> "cms"
                       manage -> "manage"
+                      account -> "account"
                       true -> "read"
                     end
 
@@ -431,6 +461,8 @@ defmodule Runlight.OAuth do
         back.([{"error", "invalid_request"}, {"error_description", "Pick the site to manage"}])
 
       true ->
+        # The person's own sign-in reaches the sites their account does, so it names none.
+        site = if ask.scope == "account", do: "", else: site
         code = Hash.random_id(32)
         by = if ctx.account_of, do: ctx.account_of.(request)
 
@@ -467,10 +499,11 @@ defmodule Runlight.OAuth do
     name = esc(client["name"])
     # The app names itself, so the page also shows where the answer goes, which it cannot fake.
     sends_to =
-      ~s(<p class="note">#{Messages.html(lang, "oauth.sendsTo", %{"host" => "<strong>#{esc(Url.host(Url.new(redirect)))}</strong>"})}</p>)
+      ~s(<p class="note">#{Messages.html(lang, "oauth.sendsTo", %{"host" => "<strong>#{esc(destination(redirect))}</strong>"})}</p>)
 
     case mode do
       {:cms, host, counting} -> cms_consent(rl, base, lang, name, hidden, sends_to, host, counting)
+      :account -> account_consent(base, lang, name, hidden, sends_to)
       true -> manage_consent(rl, base, lang, name, hidden, sends_to, form)
       false -> read_consent(rl, base, lang, name, hidden, sends_to)
     end
@@ -508,6 +541,24 @@ defmodule Runlight.OAuth do
         """
       )
     end
+  end
+
+  # The person's own sign-in has no site to pick: it reaches the sites their account does.
+  defp account_consent(base, lang, name, hidden, sends_to) do
+    h = &Messages.html(lang, &1, &2)
+
+    page(
+      lang,
+      h.("oauth.connectTitle", %{"app" => name}),
+      """
+      <p>#{h.("oauth.accountIntro", %{"app" => "<strong>#{name}</strong>"})}</p>
+      <p>#{h.("oauth.accountDetail", %{})}</p>
+      #{sends_to}
+      <form method="post" action="#{esc(base)}/oauth/authorize">#{hidden}
+      <p class="note">#{h.("oauth.accountNote", %{"app" => name})}</p>
+      <div class="buttons"><button type="submit" name="decision" value="deny" class="ghost">#{h.("oauth.deny", %{})}</button><button type="submit" name="decision" value="allow">#{h.("oauth.allow", %{})}</button></div></form>\
+      """
+    )
   end
 
   defp manage_consent(rl, base, lang, name, hidden, sends_to, form) do
@@ -614,47 +665,58 @@ defmodule Runlight.OAuth do
         end
 
         secret = "rl_" <> Hash.random_id(20)
-        scope = if grant["scope"] in ["cms", "manage"], do: grant["scope"], else: "read"
+        scope = if grant["scope"] in ["cms", "manage", "account"], do: grant["scope"], else: "read"
+        issue(ctx, grant, client, secret, scope)
+    end
+  end
 
-        row =
-          JS.obj(
-            id: Hash.random_id(),
-            name: JS.slice("#{client["name"] || "An app"} (OAuth)", 0, 100),
-            site: grant["site"],
-            # A CMS plugin's token is the site's dashboard key, which only opens its read-only dashboard there.
-            scope: if(scope == "cms", do: "embed", else: scope),
-            hash: Hash.sha256(secret),
-            hint: JS.slice(secret, -4),
-            createdAt: Runlight.now(rl),
-            lastUsedAt: nil
-          )
+  # The token for a code that checked out.
+  defp issue(ctx, grant, client, secret, scope) do
+    rl = ctx.rl
 
-        Store.insert_token(rl.store, row)
+    # Where there are accounts, an app's sign-in is a person's, so one allowed by nobody in particular cannot be made.
+    if scope == "account" and ctx.account_of != nil and not JS.truthy?(grant["by"]) do
+      oauth_error("invalid_grant", "Sign in to Runlight to allow this app")
+    else
+      row =
+        JS.obj(
+          id: Hash.random_id(),
+          name: JS.slice("#{client["name"] || "An app"} (OAuth)", 0, 100),
+          site: grant["site"],
+          # A CMS plugin's token is the site's dashboard key, which only opens its read-only dashboard there.
+          scope: if(scope == "cms", do: "embed", else: scope),
+          hash: Hash.sha256(secret),
+          hint: JS.slice(secret, -4),
+          createdAt: Runlight.now(rl),
+          lastUsedAt: nil
+        )
 
-        # Someone removed, or no longer an owner, between allowing the app and its swapping the code gets nothing.
-        if (JS.truthy?(grant["by"]) and ctx.token_made) && not ctx.token_made.(row, grant["by"]) do
-          Store.delete_token(rl.store, row["id"])
-          oauth_error("invalid_grant", "Whoever allowed this app can no longer connect it")
-        else
-          # A hub's own address, from where it asked to be sent back, so the picker only ever sends choices there.
-          if scope == "manage",
-            do: Store.set_setting(rl.store, "token-origin:#{row["id"]}", Url.origin(Url.new(grant["redirect"])))
+      Store.insert_token(rl.store, row)
 
-          out = JS.obj(access_token: secret, token_type: "Bearer", scope: scope)
+      # Someone removed, or no longer an owner, between allowing the app and its swapping the code gets nothing.
+      if (JS.truthy?(grant["by"]) and ctx.token_made) && not ctx.token_made.(row, grant["by"]) do
+        Store.delete_token(rl.store, row["id"])
+        oauth_error("invalid_grant", "Whoever allowed this app can no longer connect it")
+      else
+        # A hub's own address, from where it asked to be sent back, so the picker only ever sends choices there.
+        if scope == "manage",
+          do: Store.set_setting(rl.store, "token-origin:#{row["id"]}", Url.origin(Url.new(grant["redirect"])))
 
-          cond do
-            # A CMS plugin gets the site's agents key too, so connecting fills in every key its settings ask for.
-            scope == "cms" ->
-              json(Object.put(Object.put(out, "site", grant["site"]), "agents_key", agents_key(rl, grant["site"])))
+        out = JS.obj(access_token: secret, token_type: "Bearer", scope: scope)
 
-            # site is not part of OAuth, but a hub needs to know which site it was given.
-            JS.truthy?(grant["site"]) ->
-              json(Object.put(out, "site", grant["site"]))
+        cond do
+          # A CMS plugin gets the site's agents key too, so connecting fills in every key its settings ask for.
+          scope == "cms" ->
+            json(Object.put(Object.put(out, "site", grant["site"]), "agents_key", agents_key(rl, grant["site"])))
 
-            true ->
-              json(out)
-          end
+          # site is not part of OAuth, but a hub needs to know which site it was given.
+          JS.truthy?(grant["site"]) ->
+            json(Object.put(out, "site", grant["site"]))
+
+          true ->
+            json(out)
         end
+      end
     end
   end
 

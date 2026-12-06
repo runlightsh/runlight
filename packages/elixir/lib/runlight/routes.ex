@@ -554,6 +554,10 @@ defmodule Runlight.Routes do
       managed(request) != nil ->
         true
 
+      # An app signed in where there are no accounts was allowed by the owner, so it acts as the owner.
+      routes.web == nil and owner_app?(routes, request) ->
+        true
+
       routes.authorize != nil or routes.web != nil ->
         given = bearer(request)
 
@@ -599,7 +603,24 @@ defmodule Runlight.Routes do
     end
   end
 
-  # An API token from the bearer header: read-only, and maybe limited to one site.
+  # An app's sign-in where there are no accounts, noting when it was last used, at most once a minute.
+  defp owner_app?(routes, request) do
+    case app_token(routes, request) do
+      nil ->
+        false
+
+      app ->
+        now = Runlight.now(routes.rl)
+
+        if app["lastUsedAt"] == nil or now - app["lastUsedAt"] > 60_000,
+          do: Store.touch_token(routes.rl.store, app["id"], now)
+
+        true
+    end
+  end
+
+  # An API token from the bearer header: read-only, and maybe limited to one site. An app's sign-in (the account
+  # scope) is not one: it acts as a person, so it is answered as a sign-in (app_token/2).
   defp api_token(routes, request) do
     given = bearer(request)
 
@@ -607,18 +628,32 @@ defmodule Runlight.Routes do
       rl = routes.rl
       Runlight.init(rl)
 
-      case Store.token_by_hash(rl.store, Hash.sha256(given)) do
-        nil ->
-          nil
+      row = Store.token_by_hash(rl.store, Hash.sha256(given))
 
-        row ->
-          now = Runlight.now(rl)
-          # At most once a minute, so a busy assistant does not write on every call.
-          if row["lastUsedAt"] == nil or now - row["lastUsedAt"] > 60_000,
-            do: Store.touch_token(rl.store, row["id"], now)
+      if row == nil or row["scope"] == "account" do
+        nil
+      else
+        now = Runlight.now(rl)
+        # At most once a minute, so a busy assistant does not write on every call.
+        if row["lastUsedAt"] == nil or now - row["lastUsedAt"] > 60_000,
+          do: Store.touch_token(rl.store, row["id"], now)
 
-          row
+        row
       end
+    end
+  end
+
+  # An app's sign-in from the bearer header: a token Sign in with Runlight made, which acts as the account that
+  # allowed it. Where there are accounts, the account side answers who that is; where there are none, only the
+  # owner could allow it, so it acts as the owner.
+  defp app_token(routes, request) do
+    given = bearer(request)
+
+    if String.starts_with?(given, @token_prefix) do
+      rl = routes.rl
+      Runlight.init(rl)
+      row = Store.token_by_hash(rl.store, Hash.sha256(given))
+      if row != nil and row["scope"] == "account", do: row
     end
   end
 
@@ -2104,8 +2139,10 @@ defmodule Runlight.Routes do
             site != "" and not Enum.any?(Runlight.sites(rl), &(&1["id"] == site)) ->
               coded("Unknown site", "unknown_site", 404)
 
-            scope == "manage" and site == "" ->
-              coded("A token that changes settings is for one site. Pick the site.", "token_site", 400)
+            # A token that changes every site is as strong as an admin over them, so only the owner or an admin
+            # makes one.
+            scope == "manage" and site == "" and (member?(request) or restricted?(routes, request)) ->
+              coded("Only the owner or an admin can make a token that changes every site", "token_all_sites", 403)
 
             scope == "embed" and site == "" ->
               coded("A dashboard key is for one site. Pick the site.", "embed_site", 400)
@@ -2174,6 +2211,8 @@ defmodule Runlight.Routes do
           (path == "/api/assistant/chat" and request.method == "POST")
 
       manage = user["role"] == "member" and manage_path?(request.method, path)
+      # An app signed in as the account asks who it is, and signs itself out, which says nothing of other sites.
+      own = path == "/api/token" and request.method in ["GET", "DELETE"]
 
       chat_site =
         case Request.json(request) do
@@ -2186,7 +2225,7 @@ defmodule Runlight.Routes do
             (site_path != nil and JS.decode_uri_component(Enum.at(site_path, 1)) != site) ->
           coded("Unknown site", "unknown_site", 404)
 
-        not (read or assistant or manage) ->
+        not (read or assistant or manage or own) ->
           coded("Your account only has access to its assigned site", "site_access", 403)
 
         path == "/api/assistant/chat" and chat_site != site ->
@@ -2202,6 +2241,30 @@ defmodule Runlight.Routes do
       end
     else
       api_allowed(routes, request, path, url)
+    end
+  end
+
+  # Who an app's sign-in acts as: where there are accounts, the person; where there are none, the owner.
+  defp app_who(routes, request) do
+    app = app_token(routes, request)
+    user = if app != nil, do: session_scope(routes, request)
+
+    cond do
+      app == nil ->
+        denied(false)
+
+      routes.web != nil and user == nil ->
+        denied(false)
+
+      true ->
+        json(
+          JS.obj(
+            scope: "account",
+            site: (user && user["site"]) || "",
+            role: (user && user["role"]) || "owner",
+            email: if(user, do: user["email"], else: :undefined)
+          )
+        )
     end
   end
 
@@ -2222,16 +2285,17 @@ defmodule Runlight.Routes do
       path == "/api" and method == "GET" ->
         json(JS.obj([name: "runlight", version: Assets.version(), api: Assets.api_version()] ++ @implementation))
 
-      # A hub asks what its token may do before offering to change anything.
+      # A hub asks what its token may do before offering to change anything, and an app who it is signed in as.
       path == "/api/token" and method == "GET" ->
         case api_token(routes, request) do
-          nil -> denied(false)
+          nil -> app_who(routes, request)
           token -> json(JS.obj(scope: token["scope"], site: token["site"]))
         end
 
-      # A token can delete itself, which a hub does when it disconnects a site or gets a new token.
+      # A token can delete itself, which a hub does when it disconnects a site or gets a new token, and an app
+      # does when someone signs out of it.
       path == "/api/token" and method == "DELETE" ->
-        case api_token(routes, request) do
+        case api_token(routes, request) || app_token(routes, request) do
           nil ->
             denied(false)
 
@@ -2399,15 +2463,26 @@ defmodule Runlight.Routes do
       if token && token["scope"] == "manage" && manage_path?(method, path) do
         asked = param(url, "site")
         site_match = Regex.run(~r/\A\/api\/sites\/([^\/]+)\z/, path)
+        target = if site_match, do: JS.decode_uri_component(Enum.at(site_match, 1)), else: asked
+        every = token["site"] == ""
 
         cond do
-          (asked != nil and asked != token["site"]) or
-              (site_match != nil and JS.decode_uri_component(Enum.at(site_match, 1)) != token["site"]) ->
+          # A token for every site changes one site at a time, and only the sites that live here.
+          every and target not in [nil, ""] and (Runlight.site(rl, target) == nil or Runlight.remote(rl, target) != nil) ->
+            {coded("Unknown site", "unknown_site", 404), url}
+
+          not every and
+              ((asked != nil and asked != token["site"]) or
+                 (site_match != nil and JS.decode_uri_component(Enum.at(site_match, 1)) != token["site"])) ->
             {coded("Unknown site", "unknown_site", 404), url}
 
           site_match != nil and json?(request) and hub_domains?(request) ->
             # Where a site lives stays with its owner: a hub may rename it, never move it.
             {coded("A connected hub cannot change a site's domains", "hub_domains", 403), url}
+
+          every ->
+            set_managed(request, token)
+            {nil, url}
 
           true ->
             set_managed(request, token)

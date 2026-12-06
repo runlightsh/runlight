@@ -1788,6 +1788,8 @@ defmodule Runlight.Store do
         case r["scope"] do
           "manage" -> "manage"
           "embed" -> "embed"
+          # An app's sign-in, which Sign in with Runlight makes and which acts as the account that allowed it.
+          "account" -> "account"
           _ -> "read"
         end,
       hash: str(r["hash"]),
