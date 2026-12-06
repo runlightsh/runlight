@@ -963,7 +963,7 @@
   "error.unknown_report": "Diesen Bericht gibt es nicht mehr.",
   "error.unknown_share": "Diesen Freigabelink gibt es nicht mehr.",
   "error.token_name": "Gib dem Token einen Namen.",
-  "error.token_site": "Ein Token, das Einstellungen ändert, gilt für eine Website. Wähle die Website.",
+  "error.token_all_sites": "Nur der Eigentümer oder ein Admin kann ein Token erstellen, das alle Websites ändert.",
   "error.unknown_token": "Dieses Token gibt es nicht mehr.",
   "error.sites_in_code": "Die Websites sind hier im Code festgelegt und werden dort geändert.",
   "error.connect_url": "Gib die Adresse der Installation ein, etwa https://example.com/runlight",

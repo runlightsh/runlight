@@ -963,7 +963,7 @@
   "error.unknown_report": "Esse relatório já não existe.",
   "error.unknown_share": "Essa ligação de partilha já não existe.",
   "error.token_name": "Dá um nome ao token.",
-  "error.token_site": "Um token que altera definições serve para um só site. Escolhe o site.",
+  "error.token_all_sites": "Só o proprietário ou um administrador pode criar um token que altere todos os sites.",
   "error.unknown_token": "Esse token já não existe.",
   "error.sites_in_code": "Aqui os sites são definidos no código, por isso é lá que são alterados.",
   "error.connect_url": "Introduz o endereço da instalação, como https://example.com/runlight",

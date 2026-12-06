@@ -963,7 +963,7 @@
   "error.unknown_report": "That report no longer exists.",
   "error.unknown_share": "That share link no longer exists.",
   "error.token_name": "Name the token.",
-  "error.token_site": "A token that changes settings is for one site. Pick the site.",
+  "error.token_all_sites": "Only the owner or an admin can make a token that changes every site.",
   "error.unknown_token": "That token no longer exists.",
   "error.sites_in_code": "Sites are set in code here, so they are changed there.",
   "error.connect_url": "Enter the install's address, like https://example.com/runlight",

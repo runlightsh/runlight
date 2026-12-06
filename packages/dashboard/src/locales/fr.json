@@ -963,7 +963,7 @@
   "error.unknown_report": "Ce rapport n’existe plus.",
   "error.unknown_share": "Ce lien de partage n’existe plus.",
   "error.token_name": "Nommez le jeton.",
-  "error.token_site": "Un jeton qui modifie les réglages est pour un seul site. Choisissez le site.",
+  "error.token_all_sites": "Seul le propriétaire ou un administrateur peut créer un jeton qui modifie tous les sites.",
   "error.unknown_token": "Ce jeton n’existe plus.",
   "error.sites_in_code": "Les sites sont définis dans le code ici, alors ils se modifient là.",
   "error.connect_url": "Saisissez l’adresse de l’installation, par exemple https://example.com/runlight",
