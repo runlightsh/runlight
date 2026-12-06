@@ -122,8 +122,9 @@ final class Setup {
     if ($stale) {
       $config->save();
     }
-    // Pages with the script were cached for the settings as they were.
-    $this->invalidator->invalidateTags([self::TAG]);
+    // Pages with the script were cached for the settings as they were, and so were the routes and 404s for
+    // /runlight, which only exist while Runlight runs in this site.
+    $this->invalidator->invalidateTags([self::TAG, 'route_match', '4xx-response']);
   }
 
   /**

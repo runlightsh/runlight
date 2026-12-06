@@ -448,7 +448,12 @@ final class Local {
 	 * back to, which is always one of its own.
 	 */
 	private static function sign_in(): void {
-		$next = isset( $_GET['next'] ) ? sanitize_text_field( wp_unslash( $_GET['next'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- only names a page of Runlight's to go back to.
+		// Someone signed in who may not open Runlight would only be shown the login form again, round and round.
+		if ( is_user_logged_in() && ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Only an administrator of this site can open Runlight or connect an app to it.', 'runlight' ), esc_html__( 'Ask an administrator', 'runlight' ), array( 'response' => 403 ) );
+		}
+		// Cleaned as an address, which keeps its encoded characters, such as an app's own return address inside it.
+		$next = isset( $_GET['next'] ) ? esc_url_raw( wp_unslash( $_GET['next'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- only names a page of Runlight's to go back to.
 		$back = str_starts_with( $next, self::base() . '/' ) || self::base() === $next ? $next : self::base() . '/';
 		$home = wp_parse_url( home_url() );
 		$to   = ( $home['scheme'] ?? 'https' ) . '://' . ( $home['host'] ?? '' ) . ( isset( $home['port'] ) ? ':' . $home['port'] : '' ) . $back;

@@ -105,7 +105,7 @@ final class AppAccessTest extends TestCase
         $site = $rl->addSite(['name' => 'Blog', 'hostnames' => ['blog.example']]);
         ['token' => $token, 'consent' => $consent, 'scope' => $scope] = $this->signInApp($handler, ['authorization' => 'Bearer secret']);
         $this->assertSame('account', $scope);
-        $this->assertMatchesRegularExpression('/Runlight for iPhone<\/strong> wants to sign in to your Runlight as you/', $consent);
+        $this->assertMatchesRegularExpression('/Runlight for iPhone<\/strong> wants to sign in to this Runlight as its owner/', $consent);
         $this->assertMatchesRegularExpression('/sends you back to <strong>sh\.runlight\.mac<\/strong>/', $consent, 'the page names the app it goes back to');
 
         $as = static fn (string $method, string $path, mixed $body = null): Response => $handler(self::req("/runlight$path", $method, ['authorization' => "Bearer $token", 'content-type' => 'application/json'], $body === null ? '' : Json::encode($body)));
@@ -217,5 +217,33 @@ final class AppAccessTest extends TestCase
         $this->assertSame(403, $json($every, 'POST', '/api/tokens', ['name' => 'More', 'site' => ''])->status, 'never makes tokens');
         $this->assertNotSame(200, $json($every, 'GET', '/api/people')->status, 'never sees people');
         $this->assertSame('Alpha two', $rl->site($alpha)['name']);
+    }
+
+    public function testInsideAHostAppWithNoAccountsOnlyTheOwnerCanSignAnAppInSinceItsSignInActsAsTheOwner(): void
+    {
+        // As in a CMS: the host's own check says who may read and who owns it.
+        $rl = new Runlight(['store' => Stores::sqlite(':memory:'), 'managedSites' => true]);
+        $routes = $rl->routes(['signIn' => '/login', 'authorize' => static fn (Request $r): bool|string => match ($r->headers->get('cookie')) {
+            'owner' => true,
+            'viewer' => 'read',
+            default => false,
+        }]);
+        $handler = static fn (Request $r): Response => $routes->handle($r);
+        $rl->addSite(['name' => 'Blog', 'hostnames' => ['blog.example']]);
+        $registered = $handler(self::req('/runlight/oauth/register', 'POST', ['content-type' => 'application/json'], Json::encode(['client_name' => 'Runlight for iPhone', 'redirect_uris' => [self::APP]])));
+        $clientId = self::body($registered)['client_id'];
+        $params = (new SearchParams(['response_type' => 'code', 'client_id' => $clientId, 'redirect_uri' => self::APP, 'scope' => 'account', 'code_challenge' => str_repeat('a', 43), 'code_challenge_method' => 'S256']))->toString();
+
+        $viewer = $handler(self::req("/runlight/oauth/authorize?$params", 'GET', ['cookie' => 'viewer']));
+        $this->assertSame(403, $viewer->status, 'a viewer cannot hand an app the owner\'s rights');
+        $forced = $handler(self::req('/runlight/oauth/authorize', 'POST', ['cookie' => 'viewer', 'origin' => self::ORIGIN, 'content-type' => 'application/x-www-form-urlencoded'], "$params&decision=allow"));
+        $this->assertSame(403, $forced->status, 'nor by posting the consent form itself');
+        $this->assertNull($forced->headers->get('location'));
+
+        $owner = $handler(self::req("/runlight/oauth/authorize?$params", 'GET', ['cookie' => 'owner']));
+        $this->assertSame(200, $owner->status);
+        $page = $owner->text();
+        $this->assertStringContainsString('wants to sign in to this Runlight as its owner', $page, 'the owner is told it acts as the owner');
+        $this->assertStringNotContainsString('Changing your password', $page, 'and promised nothing about passwords, which the host keeps');
     }
 }

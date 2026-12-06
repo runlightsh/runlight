@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Runlight;
 
-use Runlight\Accounts\Pages;
 use Runlight\Accounts\Throttle;
 use Runlight\Http\Request;
 use Runlight\Http\Response;
@@ -315,7 +314,8 @@ final class OAuth
             $name = (string) $client['name'];
 
             // Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can.
-            $allowed = ($ctx['isOwner'])($request) || ($account && isset($ctx['isReader']) && ($ctx['isReader'])($request));
+            // Where there are no accounts an app's sign-in acts as the owner, so there only the owner may allow it.
+            $allowed = ($ctx['isOwner'])($request) || ($account && !empty($ctx['personal']) && isset($ctx['isReader']) && ($ctx['isReader'])($request));
             if (!$allowed) {
                 // Someone signed in who may only read would be sent to sign in again and again.
                 if (isset($ctx['isReader']) && ($ctx['isReader'])($request)) {
@@ -378,8 +378,8 @@ final class OAuth
                     return self::page(
                         $lang,
                         $h('oauth.connectTitle', ['app' => self::esc($name)]),
-                        '<p>' . $h('oauth.accountIntro', ['app' => '<strong>' . self::esc($name) . '</strong>']) . "</p>\n"
-                        . '<p>' . $h('oauth.accountDetail') . "</p>\n"
+                        '<p>' . $h(empty($ctx['personal']) ? 'oauth.ownerIntro' : 'oauth.accountIntro', ['app' => '<strong>' . self::esc($name) . '</strong>']) . "</p>\n"
+                        . '<p>' . $h(empty($ctx['personal']) ? 'oauth.ownerDetail' : 'oauth.accountDetail') . "</p>\n"
                         . "$sendsTo\n"
                         . '<form method="post" action="' . self::esc($base) . "/oauth/authorize\">$hidden\n"
                         . '<p class="note">' . $h('oauth.accountNote', ['app' => self::esc($name)]) . "</p>\n"
@@ -650,7 +650,7 @@ final class OAuth
     {
         return new Response(
             "<!doctype html><html lang=\"$lang\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex\"><title>$title | Runlight</title>\n"
-            . '<style>' . self::OAUTH_CSS . '</style></head><body><main><div class="brand">' . Pages::MARK . '<span>Runlight</span></div><h1>'
+            . '<style>' . self::OAUTH_CSS . '</style></head><body><main><div class="brand">' . Brand::MARK . '<span>Runlight</span></div><h1>'
             . "$title</h1>$body</main></body></html>",
             $status,
             [

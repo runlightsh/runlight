@@ -201,6 +201,8 @@ final class Routes
             // An account kept to one site connects no apps either, so it is told so rather than sent to sign in again.
             'isReader' => fn (Request $r): bool => isset($this->sessionScope($r)['site']) || ($authorize !== null ? $authorize($r) === 'read' : ($web ? $web->access($r) === 'read' : false)),
             'isSiteOnly' => fn (Request $r): bool => isset($this->sessionScope($r)['site']),
+            // Whether Runlight's own accounts are on, so an app's sign-in acts as the person who allowed it.
+            'personal' => $web !== null,
         ];
         if ($this->signIn !== null && $this->signIn !== '') {
             $oauth['signIn'] = $this->signIn;
