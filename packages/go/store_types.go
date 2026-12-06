@@ -130,7 +130,10 @@ type TokenRow struct {
 	// Scope is read, which reads stats, or manage, which for a Runlight hub also changes its one site's
 	// goals, funnels, short links, link domains, email reports, and share links, along with its name,
 	// timezone, and retention, and gets tickets for the element picker. Embed, for a CMS plugin, only gets
-	// tickets that open its one site's reports inside the CMS's admin pages, and reads nothing itself.
+	// tickets that open its one site's reports inside the CMS's admin pages, and reads nothing itself. A
+	// manage token with no site changes those things on every site, and only an owner or an admin makes one.
+	// Account, which only Sign in with Runlight makes, acts as the account that allowed it, as that person's
+	// own sign-in does.
 	Scope string `json:"scope"`
 	Hash  string `json:"hash"`
 	// Hint is the token's last four characters, so people can tell theirs apart.

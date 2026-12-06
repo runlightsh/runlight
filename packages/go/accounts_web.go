@@ -77,6 +77,9 @@ const deviceCookie = "runlight_device"
 // someone or making them a viewer deletes them.
 const madeBy = "token-by:"
 
+// appMark is an app sign-in's mark, signed as a session is (AccountStore.AppMark), kept beside its token.
+const appMark = "token-mark:"
+
 // NewAccountsWeb makes the accounts' pages and APIs.
 func NewAccountsWeb(options AccountsWebOptions) *AccountsWeb {
 	// Wrong passwords are counted three times. Per account and address, ten tries; per account from anywhere,
@@ -150,7 +153,7 @@ func (w *AccountsWeb) safeNext(value string) string {
 func (w *AccountsWeb) SignedIn(ctx context.Context, request *Request) (*User, error) {
 	value := readCookie(request, SessionCookie)
 	if value == "" {
-		return nil, nil
+		return w.appSignedIn(ctx, request)
 	}
 	// A cookie that is not valid percent-encoding is nobody's session, never an error.
 	decoded, ok := decodeURIComponent(value)
@@ -160,7 +163,44 @@ func (w *AccountsWeb) SignedIn(ctx context.Context, request *Request) (*User, er
 	return w.Accounts.FromSession(ctx, decoded, w.now())
 }
 
-func (w *AccountsWeb) dropTokensOf(ctx context.Context, id string) error {
+// appSignedIn is someone signed in through an app: a token of the account scope, sent as a bearer, acts as the
+// account that allowed it, for as long as that account's sessions would last.
+func (w *AccountsWeb) appSignedIn(ctx context.Context, request *Request) (*User, error) {
+	given := bearer(request)
+	if !strings.HasPrefix(given, tokenPrefix) {
+		return nil, nil
+	}
+	if err := w.r.Init(ctx); err != nil {
+		return nil, err
+	}
+	row, err := w.r.Store.TokenByHash(ctx, sha256Hex(given))
+	if err != nil || row == nil || row.Scope != "account" {
+		return nil, err
+	}
+	by, _, err := w.r.Store.Setting(ctx, madeBy+row.ID)
+	if err != nil {
+		return nil, err
+	}
+	mark, _, err := w.r.Store.Setting(ctx, appMark+row.ID)
+	if err != nil || by == "" || mark == "" {
+		return nil, err
+	}
+	user, err := w.Accounts.FromAppMark(ctx, by, row.ID, mark)
+	if err != nil || user == nil {
+		return nil, err
+	}
+	// At most once a minute, so an app checking every few seconds does not write each time.
+	if now := w.now(); row.LastUsedAt == nil || now-*row.LastUsedAt > 60_000 {
+		if err := w.r.Store.TouchToken(ctx, row.ID, now); err != nil {
+			return nil, err
+		}
+	}
+	return user, nil
+}
+
+// dropTokensOf deletes the tokens an account made. keepAppSignIns keeps its apps' sign-ins, for someone made
+// a viewer, since those act as the person and so now only read.
+func (w *AccountsWeb) dropTokensOf(ctx context.Context, id string, keepAppSignIns bool) error {
 	settings, err := w.r.Store.SettingsStartingWith(ctx, madeBy)
 	if err != nil {
 		return err
@@ -169,10 +209,23 @@ func (w *AccountsWeb) dropTokensOf(ctx context.Context, id string) error {
 		if s.Value != id {
 			continue
 		}
-		if _, err := w.r.Store.DeleteToken(ctx, s.Key[len(madeBy):]); err != nil {
+		token := s.Key[len(madeBy):]
+		if keepAppSignIns {
+			mark, _, err := w.r.Store.Setting(ctx, appMark+token)
+			if err != nil {
+				return err
+			}
+			if mark != "" {
+				continue
+			}
+		}
+		if _, err := w.r.Store.DeleteToken(ctx, token); err != nil {
 			return err
 		}
 		if err := w.r.Store.SetSetting(ctx, s.Key, nil); err != nil {
+			return err
+		}
+		if err := w.r.Store.SetSetting(ctx, appMark+token, nil); err != nil {
 			return err
 		}
 	}
@@ -835,7 +888,7 @@ func (w *AccountsWeb) api(ctx context.Context, request *Request, path string) (*
 		}
 		// Asked for after a password got out: the tokens and apps the account made could still read on.
 		if input.Value("revokeTokens") == true {
-			if err := w.dropTokensOf(ctx, user.ID); err != nil {
+			if err := w.dropTokensOf(ctx, user.ID, false); err != nil {
 				return nil, err
 			}
 		}
@@ -1096,7 +1149,7 @@ func (w *AccountsWeb) api(ctx context.Context, request *Request, path string) (*
 				return accountErrorAnswer(err, status(err))
 			}
 			// The tokens they made, and the apps they connected, stop working with them.
-			if err := w.dropTokensOf(ctx, m[1]); err != nil {
+			if err := w.dropTokensOf(ctx, m[1], false); err != nil {
 				return nil, err
 			}
 			return reply(js.NewObject("ok", true), 200), nil
@@ -1116,9 +1169,10 @@ func (w *AccountsWeb) api(ctx context.Context, request *Request, path string) (*
 		if err != nil {
 			return accountErrorAnswer(err, status(err))
 		}
-		// A viewer changes nothing, so the tokens they made before go too.
+		// A viewer changes nothing, so the tokens they made before go too. Their apps' sign-ins stay, since
+		// those act as the person and so now only read.
 		if role == "viewer" {
-			if err := w.dropTokensOf(ctx, m[1]); err != nil {
+			if err := w.dropTokensOf(ctx, m[1], true); err != nil {
 				return nil, err
 			}
 		}
@@ -1177,10 +1231,19 @@ func (w *AccountsWeb) AccountOf(ctx context.Context, request *Request) string {
 }
 
 // TokenMade notes who made a token. A viewer makes no tokens; someone
-// removed or made a viewer since allowing an app gets none for it.
+// removed or made a viewer since allowing an app gets none for it. An app's
+// sign-in is the exception: it acts as the person, so anyone may sign in to an app.
 func (w *AccountsWeb) TokenMade(ctx context.Context, token TokenRow, by string) bool {
 	user, err := w.Accounts.ByID(ctx, by)
-	if err != nil || user == nil || user.Site != "" || user.Role == "viewer" {
+	if err != nil || user == nil {
+		return false
+	}
+	if token.Scope == "account" {
+		mark, err := w.Accounts.AppMark(*user, token.ID)
+		if err != nil || w.r.Store.SetSetting(ctx, appMark+token.ID, &mark) != nil {
+			return false
+		}
+	} else if user.Site != "" || user.Role == "viewer" {
 		return false
 	}
 	return w.r.Store.SetSetting(ctx, madeBy+token.ID, &by) == nil

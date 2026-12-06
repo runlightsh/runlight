@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"regexp"
+	"strings"
 	"testing"
 
 	runlight "runlight.sh/go"
@@ -119,8 +121,19 @@ func replayRoutes(t *testing.T, exchange any, now int64) {
 			if hex.EncodeToString(digest[:]) != js.Str(sum) {
 				t.Errorf("%s: body's digest differs", label)
 			}
-		} else if string(response.Body) != js.Str(js.Dig(answer, "text")) {
-			t.Errorf("%s: body\n got %s\nwant %s", label, response.Body, js.Str(js.Dig(answer, "text")))
+		} else if got, want := madeToken(method, path, string(response.Body)), madeToken(method, path, js.Str(js.Dig(answer, "text"))); got != want {
+			t.Errorf("%s: body\n got %s\nwant %s", label, got, want)
 		}
 	}
+}
+
+var madeTokenParts = regexp.MustCompile(`"(id|hint|secret)":"(rl_)?[a-f0-9]+"`)
+
+// madeToken is an answer with a token made just now, its id, secret, and hint put aside: they are random, so
+// the TypeScript's and this replay's can never be the same.
+func madeToken(method, path, body string) string {
+	if method != "POST" || !strings.HasSuffix(path, "/api/tokens") {
+		return body
+	}
+	return madeTokenParts.ReplaceAllString(body, `"$1":"<random>"`)
 }

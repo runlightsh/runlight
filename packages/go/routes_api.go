@@ -124,7 +124,9 @@ func (rt *Routes) api(c *call, path string, u *whatwg.URL) (*Response, error) {
 		read := request.Method == "GET" && sharedPath(path)
 		assistant := (path == "/api/assistant" && request.Method == "GET") || (path == "/api/assistant/chat" && request.Method == "POST")
 		manage := scoped.Role == "member" && ManagePath(request.Method, path)
-		if !read && !assistant && !manage {
+		// An app signed in as the account asks who it is, and signs itself out, which says nothing of other sites.
+		own := path == "/api/token" && (request.Method == "GET" || request.Method == "DELETE")
+		if !read && !assistant && !manage && !own {
 			return Coded("Your account only has access to its assigned site", "site_access", 403, nil), nil
 		}
 		if path == "/api/assistant/chat" {
@@ -167,19 +169,39 @@ func (rt *Routes) api(c *call, path string, u *whatwg.URL) (*Response, error) {
 		return jsonAnswer(body, 200), nil
 	}
 
-	// A hub asks what its token may do before offering to change anything.
+	// A hub asks what its token may do before offering to change anything, and an app who it is signed in as.
 	if path == "/api/token" && (request.Method == "GET" || request.Method == "DELETE") {
 		token, err := rt.apiToken(c)
 		if err != nil {
 			return nil, err
 		}
+		if token != nil && request.Method == "GET" {
+			return jsonAnswer(js.NewObject("scope", token.Scope, "site", token.Site), 200), nil
+		}
+		if token == nil {
+			if token, err = rt.appToken(c); err != nil {
+				return nil, err
+			}
+		}
 		if token == nil {
 			return denied(canNo), nil
 		}
 		if request.Method == "GET" {
-			return jsonAnswer(js.NewObject("scope", token.Scope, "site", token.Site), 200), nil
+			// Where there are accounts, the person it acts as; where there are none, the owner.
+			if rt.web == nil {
+				return jsonAnswer(js.NewObject("scope", "account", "site", "", "role", "owner"), 200), nil
+			}
+			user, err := rt.web.SignedIn(ctx, request)
+			if err != nil {
+				return nil, err
+			}
+			if user == nil {
+				return denied(canNo), nil
+			}
+			return jsonAnswer(js.NewObject("scope", "account", "site", user.Site, "role", firstNonEmpty(user.Role, "owner"), "email", user.Email), 200), nil
 		}
-		// A token can delete itself, which a hub does when it disconnects a site or gets a new token.
+		// A token can delete itself, which a hub does when it disconnects a site or gets a new token, and an
+		// app does when someone signs out of it.
 		if _, err := r.Store.DeleteToken(ctx, token.ID); err != nil {
 			return nil, err
 		}
@@ -268,12 +290,26 @@ func (rt *Routes) api(c *call, path string, u *whatwg.URL) (*Response, error) {
 	if token != nil && token.Scope == "manage" && ManagePath(request.Method, path) {
 		asked, has := queryValue(u, "site")
 		siteMatch := siteOnePath.FindStringSubmatch(path)
-		if has && asked != "" && asked != token.Site {
-			return Coded("Unknown site", "unknown_site", 404, nil), nil
-		}
-		if siteMatch != nil {
-			if id, ok := decodeURIComponent(siteMatch[1]); !ok || id != token.Site {
+		if token.Site == "" {
+			// A token for every site changes one site at a time, and only the sites that live here.
+			target := asked
+			if siteMatch != nil {
+				target, _ = decodeURIComponent(siteMatch[1])
+			}
+			if target != "" {
+				_, known := r.Site(target)
+				if _, remote := r.Remote(target); !known || remote {
+					return Coded("Unknown site", "unknown_site", 404, nil), nil
+				}
+			}
+		} else {
+			if has && asked != "" && asked != token.Site {
 				return Coded("Unknown site", "unknown_site", 404, nil), nil
+			}
+			if siteMatch != nil {
+				if id, ok := decodeURIComponent(siteMatch[1]); !ok || id != token.Site {
+					return Coded("Unknown site", "unknown_site", 404, nil), nil
+				}
 			}
 		}
 		if siteMatch != nil && isJSON(request) {
@@ -286,10 +322,12 @@ func (rt *Routes) api(c *call, path string, u *whatwg.URL) (*Response, error) {
 				}
 			}
 		}
-		u = u.Clone()
-		q := u.SearchParams()
-		q.Set("site", token.Site)
-		u.SetSearchParams(q)
+		if token.Site != "" {
+			u = u.Clone()
+			q := u.SearchParams()
+			q.Set("site", token.Site)
+			u.SetSearchParams(q)
+		}
 		c.managed = token
 	}
 	// A token this install made that tries a change it may not make is known, just not allowed, as for a viewer.

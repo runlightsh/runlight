@@ -1012,6 +1012,28 @@ func (a *AccountStore) FromSession(ctx context.Context, value string, now int64)
 	return nil, nil
 }
 
+// AppMark is a mark for an app's sign-in token, signed as a session is, so whatever ends the account's sessions
+// (a new password, two-factor switched on or off, signing out everywhere) ends the app's sign-in too.
+func (a *AccountStore) AppMark(user User, token string) (string, error) {
+	return a.sign("app."+token, sessionKey(user))
+}
+
+// FromAppMark is the account an app's sign-in token acts as, while its mark still holds, or nil.
+func (a *AccountStore) FromAppMark(ctx context.Context, id, token, mark string) (*User, error) {
+	user, err := a.ByID(ctx, id)
+	if err != nil || user == nil {
+		return nil, err
+	}
+	signature, err := a.sign("app."+token, sessionKey(*user))
+	if err != nil {
+		return nil, err
+	}
+	if accounts.SameText(signature, mark) {
+		return user, nil
+	}
+	return nil, nil
+}
+
 // EndSessions ends every session an account has, in every browser, as signing out does.
 func (a *AccountStore) EndSessions(ctx context.Context, id string) error {
 	if err := a.init(ctx); err != nil {

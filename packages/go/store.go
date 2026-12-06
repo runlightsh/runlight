@@ -1794,7 +1794,7 @@ func (s *Store) JourneyPages(ctx context.Context, query Query, perVisit int) ([]
 
 func tokenRow(r Row) TokenRow {
 	scope := "read"
-	if v := str(r["scope"]); v == "manage" || v == "embed" {
+	if v := str(r["scope"]); v == "manage" || v == "embed" || v == "account" {
 		scope = v
 	}
 	return TokenRow{ID: str(r["id"]), Name: str(r["name"]), Site: strOr(r["site"], ""), Scope: scope, Hash: str(r["hash"]), Hint: strOr(r["hint"], ""),

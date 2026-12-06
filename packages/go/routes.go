@@ -287,6 +287,21 @@ func (rt *Routes) canRead(c *call) canResult {
 	if c.managed != nil {
 		return canFull
 	}
+	// An app signed in where there are no accounts was allowed by the owner, so it acts as the owner.
+	if rt.web == nil {
+		app, err := rt.appToken(c)
+		if err != nil {
+			return canNo
+		}
+		if app != nil {
+			if now := rt.r.now(); app.LastUsedAt == nil || now-*app.LastUsedAt > 60_000 {
+				if err := rt.r.Store.TouchToken(c.ctx, app.ID, now); err != nil {
+					return canNo
+				}
+			}
+			return canFull
+		}
+	}
 	if rt.options.Authorize != nil || rt.web != nil {
 		// A script's bearer token still has full access beside the sign-ins.
 		given := bearer(c.req)
@@ -345,7 +360,8 @@ func (rt *Routes) canRead(c *call) canResult {
 	return canNo
 }
 
-// apiToken is an API token from the bearer header: read-only, and maybe limited to one site.
+// apiToken is an API token from the bearer header: read-only, and maybe limited to one site. An app's
+// sign-in (the account scope) is not one: it acts as a person, so it is answered as a sign-in (appToken).
 func (rt *Routes) apiToken(c *call) (*TokenRow, error) {
 	given := bearer(c.req)
 	if !strings.HasPrefix(given, tokenPrefix) {
@@ -355,7 +371,7 @@ func (rt *Routes) apiToken(c *call) (*TokenRow, error) {
 		return nil, err
 	}
 	row, err := rt.r.Store.TokenByHash(c.ctx, sha256Hex(given))
-	if err != nil || row == nil {
+	if err != nil || row == nil || row.Scope == "account" {
 		return nil, err
 	}
 	now := rt.r.now()
@@ -364,6 +380,24 @@ func (rt *Routes) apiToken(c *call) (*TokenRow, error) {
 		if err := rt.r.Store.TouchToken(c.ctx, row.ID, now); err != nil {
 			return nil, err
 		}
+	}
+	return row, nil
+}
+
+// appToken is an app's sign-in from the bearer header: a token Sign in with Runlight made, which acts as the
+// account that allowed it. Where there are accounts, the account side answers who that is; where there are
+// none, only the owner could allow it, so it acts as the owner.
+func (rt *Routes) appToken(c *call) (*TokenRow, error) {
+	given := bearer(c.req)
+	if !strings.HasPrefix(given, tokenPrefix) {
+		return nil, nil
+	}
+	if err := rt.r.Init(c.ctx); err != nil {
+		return nil, err
+	}
+	row, err := rt.r.Store.TokenByHash(c.ctx, sha256Hex(given))
+	if err != nil || row == nil || row.Scope != "account" {
+		return nil, err
 	}
 	return row, nil
 }
@@ -1821,8 +1855,9 @@ func (rt *Routes) tokensAPI(c *call, path string) (*Response, error) {
 		if v := body.Value("scope"); v == "manage" || v == "embed" {
 			scope = v.(string)
 		}
-		if scope == "manage" && site == "" {
-			return Coded("A token that changes settings is for one site. Pick the site.", "token_site", 400, nil), nil
+		// A token that changes every site is as strong as an admin over them, so only the owner or an admin makes one.
+		if scope == "manage" && site == "" && (c.member || rt.restricted(c)) {
+			return Coded("Only the owner or an admin can make a token that changes every site", "token_all_sites", 403, nil), nil
 		}
 		if scope == "embed" && site == "" {
 			return Coded("A dashboard key is for one site. Pick the site.", "embed_site", 400, nil), nil

@@ -21,10 +21,12 @@ import (
 // so it appears in Settings, API and AI, beside the others, and deleting it
 // there disconnects the app. It reads stats, or with the "manage" scope
 // (asked for by a Runlight hub) it also changes one site's settings. With the
-// "cms" scope (asked for by the WordPress, Drupal, and Craft plugins) it is the
-// site's dashboard key, which only opens its read-only dashboard in the CMS,
-// and the answer also carries the site's agents key, so connecting fills in
-// the plugin's settings.
+// "account" scope (asked for by the Runlight apps for iPhone and Mac, as Sign
+// in with Runlight) it acts as the account that allowed it: whatever that
+// person can read and change. With the "cms" scope (asked for by the
+// WordPress, Drupal, and Craft plugins) it is the site's dashboard key, which
+// only opens its read-only dashboard in the CMS, and the answer also carries
+// the site's agents key, so connecting fills in the plugin's settings.
 
 const (
 	codeMs = 5 * 60_000
@@ -37,7 +39,7 @@ const (
 )
 
 // oauthScopes are the scopes a token from OAuth may have.
-var oauthScopes = []string{"read", "manage", "cms"}
+var oauthScopes = []string{"read", "manage", "cms", "account"}
 
 // mcpScope is the scope the MCP endpoint offers. An MCP client asks for every scope it is offered, so it is
 // offered only read: manage and cms are for a hub and the CMS plugins, which ask for them by name.
@@ -221,13 +223,26 @@ func S256(verifier string) string {
 var (
 	httpsRedirect    = regexp.MustCompile(`^https://[^/]+`)
 	loopbackRedirect = regexp.MustCompile(`^http://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?/`)
+	nativeRedirect   = regexp.MustCompile(`^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+:/[^/]`)
 	challengePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43,128}$`)
 	scopeSplit       = regexp.MustCompile(`[\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]+`)
 )
 
-// allowedRedirect: redirect addresses a client may register are https, or a local app's own loopback address.
+// allowedRedirect: where an app may be sent back to is an https address, one on this computer, or a native
+// app's own address as RFC 8252 describes, a scheme named for a domain it owns such as sh.runlight.mac:/oauth.
+// Another app could claim the same scheme on a phone, so the code is only good with the PKCE verifier the real
+// app kept.
 func allowedRedirect(value string) bool {
-	return (httpsRedirect.MatchString(value) || loopbackRedirect.MatchString(value)) && whatwg.CanParse(value)
+	return (httpsRedirect.MatchString(value) || loopbackRedirect.MatchString(value) || nativeRedirect.MatchString(value)) && whatwg.CanParse(value)
+}
+
+// destination is what the consent page names as where the answer goes: the site's host, or a native app's scheme.
+func destination(redirect string) string {
+	to := whatwg.MustParse(redirect)
+	if to.Protocol == "https:" || to.Protocol == "http:" {
+		return to.Host()
+	}
+	return strings.TrimSuffix(to.Protocol, ":")
 }
 
 // maxOAuthBody is the most an OAuth request's body may be: a registration, a consent form, or a code swap is far smaller.
@@ -287,7 +302,7 @@ func (o *oauthHost) respond(c *call, path string, u *whatwg.URL) (*Response, err
 			}
 		}
 		if len(redirects) == 0 {
-			return oauthError("invalid_redirect_uri", "Register at least one https redirect address", 400), nil
+			return oauthError("invalid_redirect_uri", "Register at least one https redirect address, or a native app's own scheme such as com.example.app:/callback", 400), nil
 		}
 		name := "An app"
 		if v := js.Dig(body, "client_name"); v != nil {
@@ -366,8 +381,12 @@ func (o *oauthHost) respond(c *call, path string, u *whatwg.URL) (*Response, err
 		}
 		secret := tokenPrefix + randomID(20)
 		scope := "read"
-		if g := grant.Value("scope"); g == "cms" || g == "manage" {
+		if g := grant.Value("scope"); g == "cms" || g == "manage" || g == "account" {
 			scope = g.(string)
+		}
+		// Where there are accounts, an app's sign-in is a person's, so one allowed by nobody in particular cannot be made.
+		if by, _ := grant.Value("by").(string); scope == "account" && o.accountOf != nil && by == "" {
+			return oauthError("invalid_grant", "Sign in to Runlight to allow this app", 400), nil
 		}
 		site := js.String(grant.Value("site"))
 		// A CMS plugin's token is the site's dashboard key, which only opens its read-only dashboard there.
@@ -485,6 +504,8 @@ func (o *oauthHost) authorize(c *call, u *whatwg.URL) (*Response, error) {
 	}
 	cms := len(scopes) == 1 && scopes[0] == "cms"
 	manage := len(scopes) == 1 && scopes[0] == "manage"
+	// An app signing in as the person, such as Runlight for iPhone, which can do what they can.
+	account := len(scopes) == 1 && scopes[0] == "account"
 	// A CMS plugin is for the site it runs on: one of the sites counting its admin's domain, or a new one for it.
 	host := siteHost(redirect)
 	// As the tracker counts: a site that lists the domain, or the only site here when it lists none, which counts any.
@@ -505,7 +526,9 @@ func (o *oauthHost) authorize(c *call, u *whatwg.URL) (*Response, error) {
 		}
 	}
 
-	if !o.isOwner(ctx, request) {
+	// Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can.
+	allowed := o.isOwner(ctx, request) || (account && o.isReader != nil && o.isReader(ctx, request))
+	if !allowed {
 		// Someone signed in who may only read would be sent to sign in again and again.
 		if o.isReader != nil && o.isReader(ctx, request) {
 			message := "oauth.viewer"
@@ -540,7 +563,7 @@ func (o *oauthHost) authorize(c *call, u *whatwg.URL) (*Response, error) {
 			hidden.WriteString(`<input type="hidden" name="csrf" value="` + escapeHTML(o.csrf()) + `">`)
 		}
 		// The app names itself, so the page also shows where the answer goes, which it cannot fake.
-		sendsTo := `<p class="note">` + h("oauth.sendsTo", "host", "<strong>"+escapeHTML(whatwg.MustParse(redirect).Host())+"</strong>") + `</p>`
+		sendsTo := `<p class="note">` + h("oauth.sendsTo", "host", "<strong>"+escapeHTML(destination(redirect))+"</strong>") + `</p>`
 		name := escapeHTML(client.name)
 		if cms {
 			if len(counting) == 0 && !r.ManagedSites {
@@ -559,6 +582,14 @@ func (o *oauthHost) authorize(c *call, u *whatwg.URL) (*Response, error) {
 <form method="post" action="`+escapeHTML(base)+`/oauth/authorize">`+hidden.String()+`
 <label>`+h("app.site")+`<select name="site">`+choices.String()+`</select></label>
 <p class="note">`+h("oauth.cmsNote", "app", name)+`</p>
+<div class="buttons"><button type="submit" name="decision" value="deny" class="ghost">`+h("oauth.deny")+`</button><button type="submit" name="decision" value="allow">`+h("oauth.allow")+`</button></div></form>`, 200), nil
+		}
+		if account {
+			return oauthPage(h("oauth.connectTitle", "app", name), `<p>`+h("oauth.accountIntro", "app", "<strong>"+name+"</strong>")+`</p>
+<p>`+h("oauth.accountDetail")+`</p>
+`+sendsTo+`
+<form method="post" action="`+escapeHTML(base)+`/oauth/authorize">`+hidden.String()+`
+<p class="note">`+h("oauth.accountNote", "app", name)+`</p>
 <div class="buttons"><button type="submit" name="decision" value="deny" class="ghost">`+h("oauth.deny")+`</button><button type="submit" name="decision" value="allow">`+h("oauth.allow")+`</button></div></form>`, 200), nil
 		}
 		if manage {
@@ -640,6 +671,10 @@ func (o *oauthHost) authorize(c *call, u *whatwg.URL) (*Response, error) {
 		scope = "cms"
 	} else if manage {
 		scope = "manage"
+	} else if account {
+		scope = "account"
+		// The person's own sign-in reaches the sites their account does, so it names none.
+		site = ""
 	}
 	grant := js.NewObject("client", clientID, "redirect", redirect, "challenge", challenge, "site", site, "scope", scope, "expires", r.now()+codeMs)
 	if o.accountOf != nil {
