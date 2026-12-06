@@ -674,6 +674,14 @@ class Routes:
         """Whether this request acts as the owner. "read" is someone signed in who may only read, such as a viewer."""
         if request in self.managed:
             return True
+        # An app signed in where there are no accounts was allowed by the owner, so it acts as the owner.
+        if self.web is None:
+            app = self._app_token(request)
+            if app:
+                now = self.rl.now()
+                if app["lastUsedAt"] is None or now - app["lastUsedAt"] > 60_000:
+                    self.rl.store.touch_token(app["id"], now)
+                return True
         authorize = self.options.get("authorize")
         if authorize is not None or self.web is not None:
             # A script's bearer token still has full access beside the sign-ins.
@@ -708,19 +716,31 @@ class Routes:
         return bool(cookie) and _constant_time_equal(cookie, cookie_value(self.token))
 
     def _api_token(self, request: Request) -> dict[str, Any] | None:
-        """An API token from the bearer header: read-only, and maybe limited to one site."""
+        """An API token from the bearer header: read-only, and maybe limited to one site. An app's sign-in
+        (the account scope) is not one: it acts as a person, so it is answered as a sign-in (_app_token)."""
         given = bearer(request)
         if not given.startswith(TOKEN_PREFIX):
             return None
         self.rl.init()
         row = self.rl.store.token_by_hash(sha256(given))
-        if not row:
+        if not row or row["scope"] == "account":
             return None
         now = self.rl.now()
         # At most once a minute, so a busy assistant does not write on every call.
         if row["lastUsedAt"] is None or now - row["lastUsedAt"] > 60_000:
             self.rl.store.touch_token(row["id"], now)
         return row
+
+    def _app_token(self, request: Request) -> dict[str, Any] | None:
+        """An app's sign-in from the bearer header: a token Sign in with Runlight made, which acts as the account
+        that allowed it. Where there are accounts, the account side answers who that is; where there are none,
+        only the owner could allow it, so it acts as the owner."""
+        given = bearer(request)
+        if not given.startswith(TOKEN_PREFIX):
+            return None
+        self.rl.init()
+        row = self.rl.store.token_by_hash(sha256(given))
+        return row if row and row["scope"] == "account" else None
 
     def _reader(self, request: Request) -> Any:
         """Who may read stats: the owner (True), an API token or a read-only sign-in, or nobody."""
@@ -1604,8 +1624,9 @@ class Routes:
                 return coded("Unknown site", "unknown_site", 404)
             asked_scope = _get(body, "scope")
             scope = asked_scope if asked_scope in ("manage", "embed") else "read"
-            if scope == "manage" and not site:
-                return coded("A token that changes settings is for one site. Pick the site.", "token_site", 400)
+            # A token that changes every site is as strong as an admin over them, so only the owner or an admin makes one.
+            if scope == "manage" and not site and (request in self.members or self._restricted(request)):
+                return coded("Only the owner or an admin can make a token that changes every site", "token_all_sites", 403)
             if scope == "embed" and not site:
                 return coded("A dashboard key is for one site. Pick the site.", "embed_site", 400)
             secret = f"{TOKEN_PREFIX}{random_id(20)}"
@@ -1661,7 +1682,9 @@ class Routes:
             read = method == "GET" and _shared_path(path)
             assistant = (path == "/api/assistant" and method == "GET") or (path == "/api/assistant/chat" and method == "POST")
             manage = scoped["role"] == "member" and manage_path(method, path)
-            if not read and not assistant and not manage:
+            # An app signed in as the account asks who it is, and signs itself out, which says nothing of other sites.
+            own = path == "/api/token" and method in ("GET", "DELETE")
+            if not read and not assistant and not manage and not own:
                 return coded("Your account only has access to its assigned site", "site_access", 403)
             if path == "/api/assistant/chat":
                 ok, body = _js.try_loads(request.body())
@@ -1690,15 +1713,25 @@ class Routes:
 
             return json({"name": "runlight", "version": VERSION, "api": API_VERSION, **IMPLEMENTATION})
 
-        # A hub asks what its token may do before offering to change anything.
+        # A hub asks what its token may do before offering to change anything, and an app who it is signed in as.
         if path == "/api/token" and method == "GET":
             token = self._api_token(request)
-            if not token:
+            if token:
+                return json({"scope": token["scope"], "site": token["site"]})
+            if not self._app_token(request):
                 return self._denied(False)
-            return json({"scope": token["scope"], "site": token["site"]})
-        # A token can delete itself, which a hub does when it disconnects a site or gets a new token.
+            # Where there are accounts, the person it acts as; where there are none, the owner.
+            user = self.web.signed_in(request) if self.web else None
+            if self.web and not user:
+                return self._denied(False)
+            answer: dict[str, Any] = {"scope": "account", "site": (user or {}).get("site") or "", "role": (user or {}).get("role") or "owner"}
+            if user:
+                answer["email"] = user["email"]
+            return json(answer)
+        # A token can delete itself, which a hub does when it disconnects a site or gets a new token, and an
+        # app does when someone signs out of it.
         if path == "/api/token" and method == "DELETE":
-            token = self._api_token(request)
+            token = self._api_token(request) or self._app_token(request)
             if not token:
                 return self._denied(False)
             rl.store.delete_token(token["id"])
@@ -1781,17 +1814,23 @@ class Routes:
         if token and token["scope"] == "manage" and manage_path(method, path):
             asked = url.search_params.get("site")
             site_match = re.fullmatch(r"/api/sites/([^/]+)", path)
-            if (asked and asked != token["site"]) or (site_match and _decode_part(site_match.group(1)) != token["site"]):
+            target = _decode_part(site_match.group(1)) if site_match else asked
+            if not token["site"]:
+                # A token for every site changes one site at a time, and only the sites that live here.
+                if target and (not rl.site(target) or rl.remote(target)):
+                    return coded("Unknown site", "unknown_site", 404)
+            elif (asked and asked != token["site"]) or (site_match and _decode_part(site_match.group(1)) != token["site"]):
                 return coded("Unknown site", "unknown_site", 404)
             if site_match and is_json(request):
                 # Where a site lives stays with its owner: a hub may rename it, never move it.
                 ok, body = _js.try_loads(request.body())
                 if ok and isinstance(body, dict) and "hostnames" in body:
                     return coded("A connected hub cannot change a site's domains", "hub_domains", 403)
-            url = url.copy()
-            query = url.search_params
-            query.set("site", token["site"])
-            url.set_search_params(query)
+            if token["site"]:
+                url = url.copy()
+                query = url.search_params
+                query.set("site", token["site"])
+                url.set_search_params(query)
             self.managed[request] = token
         # A token this install made that tries a change it may not make is known, just not allowed, as for a viewer.
         if token and request not in self.managed and method not in ("GET", "HEAD", "OPTIONS"):

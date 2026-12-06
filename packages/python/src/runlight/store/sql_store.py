@@ -8,7 +8,7 @@ keys, in the same order:
 - ReportRow: {id, site, email, frequency: "weekly" | "monthly", lang, token, origin, lastPeriod, lastSentAt, createdAt}
 - ShareRow: {id, site, name, createdAt}
 - FunnelRow: {id, site, name, steps: [{kind: "page" | "event", match}], createdAt}
-- TokenRow: {id, name, site, scope: "read" | "manage" | "embed", hash, hint, createdAt, lastUsedAt}
+- TokenRow: {id, name, site, scope: "read" | "manage" | "embed" | "account", hash, hint, createdAt, lastUsedAt}
 - LinkRow: {id, site, domain, slug, name, url, createdAt, updatedAt}
 - SessionRow: {id, site, visitor, startedAt, hostname, referrerHost, referrerPath, source, channel, utmSource,
   utmMedium, utmCampaign, utmTerm, utmContent, country, region, city, browser, browserVersion, os, osVersion,
@@ -1216,7 +1216,7 @@ class SqlStore:
             "id": _string(r["id"]),
             "name": _string(r["name"]),
             "site": _string(_or(r.get("site"), "")),
-            "scope": r["scope"] if r.get("scope") in ("manage", "embed") else "read",
+            "scope": r["scope"] if r.get("scope") in ("manage", "embed", "account") else "read",
             "hash": _string(r["hash"]),
             "hint": _string(_or(r.get("hint"), "")),
             "createdAt": _js.number(r["created_at"]),

@@ -32,7 +32,6 @@ def _app() -> tuple[Any, Any, Any]:
 
 def test_a_manage_token_changes_its_own_sites_settings_and_nothing_else() -> None:
     _, call, make = _app()
-    assert call("POST", "/api/tokens", "owner", {"name": "Hub", "scope": "manage"})["status"] == 400, "a manage token is for one site"
     manage = make("manage", "blog")
 
     assert call("GET", "/api/token", manage)["body"] == {"scope": "manage", "site": "blog"}

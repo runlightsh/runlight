@@ -712,6 +712,18 @@ class Accounts:
             return None
         return user if same_text(self._sign(f"{id_}.{expires}", self._session_key(user)), signed) else None
 
+    def app_mark(self, user: dict[str, Any], token: str) -> str:
+        """A mark for an app's sign-in token, signed as a session is, so whatever ends the account's sessions
+        (a new password, two-factor switched on or off, signing out everywhere) ends the app's sign-in too."""
+        return self._sign(f"app.{token}", self._session_key(user))
+
+    def from_app_mark(self, id: str, token: str, mark: str) -> dict[str, Any] | None:  # noqa: A002
+        """The account an app's sign-in token acts as, while its mark still holds, or None."""
+        user = self.by_id(id)
+        if user is None:
+            return None
+        return user if same_text(self._sign(f"app.{token}", self._session_key(user)), mark) else None
+
     def end_sessions(self, id: str) -> None:  # noqa: A002
         """Ends every session an account has, in every browser, as signing out does."""
         self._init()

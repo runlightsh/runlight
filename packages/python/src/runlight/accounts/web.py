@@ -10,11 +10,13 @@ from __future__ import annotations
 import re
 import sys
 import threading
+import weakref
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from .. import _js
 from ..brand import email_logo
+from ..hash import sha256
 from ..messages import accepted_language, translator
 from ..http import Headers, Request, Response, SearchParams, Url
 from .auth import SESSION_COOKIE, SESSION_MS, AccountError, Accounts, Lockout, Throttle, otpauth_uri
@@ -58,6 +60,10 @@ def _text(request: Request) -> str:
 
 # Who made each token, kept beside it as a setting, so removing someone or making them a viewer deletes them.
 MADE_BY = "token-by:"
+# An app sign-in's mark, signed as a session is (Accounts.app_mark), kept beside its token.
+APP_MARK = "token-mark:"
+# The prefix every API token starts with.
+TOKEN_PREFIX = "rl_"
 # When each account was last sent a sign-in link, at most one a minute; a setting, so every worker process
 # shares it.
 LINK_SENT = "login-link-sent:"
@@ -161,6 +167,8 @@ class AccountsWeb:
         self.home_path = f"{self.base}/"
         self.asks_for_token = isinstance(self.first, Mapping) and "token" in self.first
         self._existing = False
+        # Each request is looked up once, since its rights are asked about several times.
+        self._seen: weakref.WeakKeyDictionary[Request, dict[str, Any] | None] = weakref.WeakKeyDictionary()
         # Wrong passwords are counted three times. Per account and address, ten tries;
         # per account from anywhere, fifty, so a caller who invents a new address
         # for every try still cannot guess on and on. Addresses come from
@@ -208,21 +216,53 @@ class AccountsWeb:
         return self.home_path if path.startswith(("//", "/\\")) else path
 
     def signed_in(self, request: Request) -> dict[str, Any] | None:
+        if request not in self._seen:
+            self._seen[request] = self._who_is_signed_in(request)
+        return self._seen[request]
+
+    def _who_is_signed_in(self, request: Request) -> dict[str, Any] | None:
         value = _read_cookie(request, SESSION_COOKIE)
         if not value:
-            return None
+            return self._app_signed_in(request)
         decoded = _js.decode_uri_component(value)
         # A cookie that is not valid percent-encoding is nobody's session, never an error.
         if decoded is None:
             return None
         return self.accounts.from_session(decoded, self.now())
 
-    def _drop_tokens_of(self, id_: str) -> None:
+    def _app_signed_in(self, request: Request) -> dict[str, Any] | None:
+        """Someone signed in through an app: a token of the account scope, sent as a bearer, acts as the account
+        that allowed it, for as long as that account's sessions would last."""
+        header = request.headers.get("authorization") or ""
+        given = _js.trim(header[7:]) if header.lower().startswith("bearer ") else ""
+        if not given.startswith(TOKEN_PREFIX):
+            return None
+        row = self.store.token_by_hash(sha256(given))
+        if not row or row["scope"] != "account":
+            return None
+        by = self.store.setting(f"{MADE_BY}{row['id']}")
+        mark = self.store.setting(f"{APP_MARK}{row['id']}")
+        if not by or not mark:
+            return None
+        user = self.accounts.from_app_mark(by, row["id"], mark)
+        # At most once a minute, so an app checking every few seconds does not write each time.
+        now = self.now()
+        if user is not None and (row["lastUsedAt"] is None or now - row["lastUsedAt"] > 60_000):
+            self.store.touch_token(row["id"], now)
+        return user
+
+    def _drop_tokens_of(self, id_: str, keep_app_sign_ins: bool = False) -> None:
+        """Deletes the tokens an account made, and with keep_app_sign_ins, keeps its apps' sign-ins, which act as
+        the person."""
         for setting in self.store.settings_starting_with(MADE_BY):
             if setting["value"] != id_:
                 continue
-            self.store.delete_token(setting["key"][len(MADE_BY) :])
+            token = setting["key"][len(MADE_BY) :]
+            if keep_app_sign_ins and self.store.setting(f"{APP_MARK}{token}"):
+                continue
+            self.store.delete_token(token)
             self.store.set_setting(setting["key"], None)
+            self.store.set_setting(f"{APP_MARK}{token}", None)
 
     def _session_cookie(self, request: Request, value: str, max_age: int) -> str:
         secure = "; Secure" if _is_secure(request) else ""
@@ -686,9 +726,10 @@ class AccountsWeb:
                 if role is None:
                     return _coded("Pick admin, member, or viewer", "role_needed", 400)
                 changed = self.accounts.set_role(match.group(1), role)
-                # A viewer changes nothing, so the tokens they made before go too.
+                # A viewer changes nothing, so the tokens they made before go too. Their apps' sign-ins stay, since
+                # those act as the person and so now only read.
                 if role == "viewer":
-                    self._drop_tokens_of(match.group(1))
+                    self._drop_tokens_of(match.group(1), True)
                 return _reply({"person": _person(changed)})
             except AccountError as error:
                 status = 404 if error.code == "unknown_account" else 403 if error.code == "owner_protected" else 400
@@ -710,9 +751,14 @@ class AccountsWeb:
 
     def token_made(self, token: Mapping[str, Any], by: str) -> bool:
         """Notes who made a token. A viewer makes no tokens; someone removed or made a viewer since allowing an app
-        gets none for it, and False takes the token back."""
+        gets none for it, and False takes the token back. An app's sign-in is the exception: it acts as the person,
+        so anyone may sign in to an app."""
         user = self.accounts.by_id(by)
-        if user is None or user.get("site") is not None or user["role"] == "viewer":
+        if user is None:
+            return False
+        if token.get("scope") == "account":
+            self.store.set_setting(f"{APP_MARK}{token['id']}", self.accounts.app_mark(user, token["id"]))
+        elif user.get("site") is not None or user["role"] == "viewer":
             return False
         self.store.set_setting(f"{MADE_BY}{token['id']}", by)
         return True

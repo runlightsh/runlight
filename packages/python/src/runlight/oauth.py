@@ -11,7 +11,9 @@ resource and the authorization server:
 The token is an ordinary API token, so it appears in Settings, API and AI,
 beside the others, and deleting it there disconnects the app. It reads
 stats, or with the "manage" scope (asked for by a Runlight hub) it also
-changes one site's settings. With the "cms" scope (asked for by the
+changes one site's settings. With the "account" scope (asked for by the
+Runlight apps for iPhone and Mac, as Sign in with Runlight) it acts as the
+account that allowed it: whatever that person can read and change. With the "cms" scope (asked for by the
 WordPress, Drupal, and Craft plugins) it is the site's dashboard key, which
 only opens its read-only dashboard in the CMS, and the answer also carries
 the site's agents key, so connecting fills in the plugin's settings.
@@ -39,7 +41,7 @@ from .http import Request, Response, SearchParams, Url
 from .messages import accepted_language, translator
 from .mail.secret import seal, unseal
 
-SCOPES = ["read", "manage", "cms"]
+SCOPES = ["read", "manage", "cms", "account"]
 # The scope the MCP endpoint offers. An MCP client asks for every scope it is offered, so it is offered
 # only read: manage and cms are for a hub and the CMS plugins, which ask for them by name.
 MCP_SCOPE = "read"
@@ -158,12 +160,21 @@ def s256(verifier: str) -> str:
 
 _HTTPS = re.compile(r"https://[^/]+")
 _LOOPBACK = re.compile(r"http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?/")
+_NATIVE = re.compile(r"[a-z][a-z0-9-]*(\.[a-z0-9-]+)+:/[^/]")
 
 
 def _allowed_redirect(value: str) -> bool:
-    """Redirect addresses a client may register: https, or a local app's own loopback address, and one that parses
-    as an address at all."""
-    return bool(_HTTPS.match(value) or _LOOPBACK.match(value)) and Url.can_parse(value)
+    """Where an app may be sent back to: an https address, one on this computer, or a native app's own address as
+    RFC 8252 describes, a scheme named for a domain it owns such as sh.runlight.mac:/oauth. Another app could claim
+    the same scheme on a phone, so the code is only good with the PKCE verifier the real app kept. And one that
+    parses as an address at all."""
+    return bool(_HTTPS.match(value) or _LOOPBACK.match(value) or _NATIVE.match(value)) and Url.can_parse(value)
+
+
+def _destination(redirect: str) -> str:
+    """What the consent page names as where the answer goes: the site's host, or a native app's scheme."""
+    to = Url(redirect)
+    return to.host if to.protocol in ("https:", "http:") else to.protocol[:-1]
 
 
 # The most an OAuth request's body may be: a registration, a consent form, or a code swap is far smaller.
@@ -249,7 +260,7 @@ def oauth_response(ctx: Mapping[str, Any], request: Request, path: str, url: Url
         uris = body.get("redirect_uris") if isinstance(body, dict) else None
         redirects = [r for r in (_js.string(u) for u in uris) if _allowed_redirect(r)][:10] if isinstance(uris, list) else []
         if not redirects:
-            return _oauth_error("invalid_redirect_uri", "Register at least one https redirect address")
+            return _oauth_error("invalid_redirect_uri", "Register at least one https redirect address, or a native app's own scheme such as com.example.app:/callback")
         name = body.get("client_name") if isinstance(body, dict) else None
         return _register(runlight, "An app" if name is None else _js.string(name), redirects)
 
@@ -302,13 +313,17 @@ def oauth_response(ctx: Mapping[str, Any], request: Request, path: str, url: Url
         scopes = list(dict.fromkeys(s for s in _js.SPACES.split(form.get("scope") or "") if s in SCOPES))
         cms = scopes == ["cms"]
         manage = scopes == ["manage"]
+        # An app signing in as the person, such as Runlight for iPhone, which can do what they can.
+        account = scopes == ["account"]
         # A CMS plugin is for the site it runs on: one of the sites counting its admin's domain, or a new one for it.
         host = _site_host(redirect)
         # As the tracker counts: a site that lists the domain, or the only site here when it lists none, which counts any.
         local = [s for s in runlight.sites if not runlight.remote(s["id"])]
         counting = local if len(local) == 1 and not local[0]["hostnames"] else [s for s in local if host in s["hostnames"]]
 
-        if not ctx["isOwner"](request):
+        # Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can.
+        allowed = ctx["isOwner"](request) or (account and bool(ctx.get("isReader")) and ctx["isReader"](request))
+        if not allowed:
             # Someone signed in who may only read would be sent to sign in again and again.
             if ctx.get("isReader") and ctx["isReader"](request):
                 site_only = ctx["isSiteOnly"](request) if ctx.get("isSiteOnly") else False
@@ -328,7 +343,7 @@ def oauth_response(ctx: Mapping[str, Any], request: Request, path: str, url: Url
                 for k in ("response_type", "client_id", "redirect_uri", "code_challenge", "code_challenge_method", "state", "scope", "resource")
             ) + (f'<input type="hidden" name="csrf" value="{_esc(str(ctx["csrf"]()))}">' if ctx.get("csrf") else "")
             # The app names itself, so the page also shows where the answer goes, which it cannot fake.
-            sends_to = f'<p class="note">{html("oauth.sendsTo", {"host": f"<strong>{_esc(Url(redirect).host)}</strong>"})}</p>'
+            sends_to = f'<p class="note">{html("oauth.sendsTo", {"host": f"<strong>{_esc(_destination(redirect))}</strong>"})}</p>'
             buttons = (
                 f'<div class="buttons"><button type="submit" name="decision" value="deny" class="ghost">{html("oauth.deny")}</button>'
                 f'<button type="submit" name="decision" value="allow">{html("oauth.allow")}</button></div></form>'
@@ -347,6 +362,16 @@ def oauth_response(ctx: Mapping[str, Any], request: Request, path: str, url: Url
                     f'<form method="post" action="{_esc(base)}/oauth/authorize">{hidden}\n'
                     f'<label>{html("app.site")}<select name="site">{choices}</select></label>\n'
                     f'<p class="note">{html("oauth.cmsNote", {"app": _esc(name)})}</p>\n'
+                    f"{buttons}",
+                )
+            if account:
+                return page(
+                    html("oauth.connectTitle", {"app": _esc(name)}),
+                    f"<p>{html('oauth.accountIntro', {'app': f'<strong>{_esc(name)}</strong>'})}</p>\n"
+                    f"<p>{html('oauth.accountDetail')}</p>\n"
+                    f"{sends_to}\n"
+                    f'<form method="post" action="{_esc(base)}/oauth/authorize">{hidden}\n'
+                    f'<p class="note">{html("oauth.accountNote", {"app": _esc(name)})}</p>\n'
                     f"{buttons}",
                 )
             sites = runlight.sites
@@ -405,6 +430,9 @@ def oauth_response(ctx: Mapping[str, Any], request: Request, path: str, url: Url
             return back({"error": "invalid_request", "error_description": "Unknown site"})
         if manage and (not site or runlight.remote(site)):
             return back({"error": "invalid_request", "error_description": "Pick the site to manage"})
+        # The person's own sign-in reaches the sites their account does, so it names none.
+        if account:
+            site = ""
         code = random_id(32)
         by = ctx["accountOf"](request) if ctx.get("accountOf") else None
         grant: dict[str, Any] = {
@@ -412,7 +440,7 @@ def oauth_response(ctx: Mapping[str, Any], request: Request, path: str, url: Url
             "redirect": redirect,
             "challenge": challenge,
             "site": site,
-            "scope": "cms" if cms else "manage" if manage else "read",
+            "scope": "cms" if cms else "manage" if manage else "account" if account else "read",
             "expires": runlight.now() + CODE_MS,
         }
         if by:
@@ -445,7 +473,10 @@ def oauth_response(ctx: Mapping[str, Any], request: Request, path: str, url: Url
                 found["usedKey"], _js.dumps({**found["client"], "usedAt": runlight.now()}) if stored_client else _js.string(runlight.now())
             )
         secret = f"rl_{random_id(20)}"
-        scope = "cms" if grant.get("scope") == "cms" else "manage" if grant.get("scope") == "manage" else "read"
+        scope = grant.get("scope") if grant.get("scope") in ("cms", "manage", "account") else "read"
+        # Where there are accounts, an app's sign-in is a person's, so one allowed by nobody in particular cannot be made.
+        if scope == "account" and ctx.get("accountOf") and not grant.get("by"):
+            return _oauth_error("invalid_grant", "Sign in to Runlight to allow this app")
         client_name = client.get("name")
         row = {
             "id": random_id(),
