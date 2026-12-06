@@ -240,6 +240,9 @@ func (r *Runlight) Routes(options RoutesOptions) (*Routes, error) {
 			}
 			return false
 		},
+		// Whether Runlight's own accounts are on, so an app's sign-in acts as the person who allowed it. Without them it
+		// acts as the owner.
+		personal:  rt.web != nil,
 		signIn:    rt.signIn,
 		accountOf: rt.accountOf,
 		tokenMade: rt.tokenMade,

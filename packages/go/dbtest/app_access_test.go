@@ -103,7 +103,7 @@ func TestAnAppSignedInWhereThereAreNoAccountsActsAsTheOwnerAndSignsItselfOut(t *
 	if scope != "account" {
 		t.Errorf("scope %q", scope)
 	}
-	if !strings.Contains(consent, "Runlight for iPhone</strong> wants to sign in to your Runlight as you") {
+	if !strings.Contains(consent, "Runlight for iPhone</strong> wants to sign in to this Runlight as its owner") {
 		t.Errorf("the consent page: %s", consent)
 	}
 	if !strings.Contains(consent, "sends you back to <strong>sh.runlight.mac</strong>") {
@@ -340,5 +340,58 @@ func TestAManageTokenForEverySiteChangesAnySitesSettingsAndOnlyTheOwnerOrAnAdmin
 	}
 	if got, _ := rl.Site(alpha.ID); got.Name != "Alpha two" {
 		t.Errorf("renamed: %q", got.Name)
+	}
+}
+
+func TestInsideAHostAppWithNoAccountsOnlyTheOwnerCanSignAnAppInSinceItsSignInActsAsTheOwner(t *testing.T) {
+	ctx := context.Background()
+	rl, err := runlight.New(runlight.Options{Store: Store(t, Kinds()[0]), ManagedSites: true, Logf: func(string, ...any) {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As in a CMS: the host's own check says who may read and who owns it.
+	routes, err := rl.Routes(runlight.RoutesOptions{SignIn: "/login", Authorize: func(_ context.Context, request *runlight.Request) runlight.Access {
+		switch request.Header.Get("cookie") {
+		case "owner":
+			return runlight.AccessFull
+		case "viewer":
+			return runlight.AccessRead
+		}
+		return runlight.AccessNone
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle := appRoutes(t, routes)
+	if _, err := rl.AddSite(ctx, js.NewObject("name", "Blog", "hostnames", []any{"blog.example"})); err != nil {
+		t.Fatal(err)
+	}
+	registered, _ := handle("POST", "/runlight/oauth/register", []string{"content-type", "application/json"}, `{"client_name":"Runlight for iPhone","redirect_uris":["`+appCallback+`"]}`).JSON()
+	params := url.Values{
+		"response_type": {"code"}, "client_id": {js.Str(js.Dig(registered, "client_id"))}, "redirect_uri": {appCallback}, "scope": {"account"},
+		"code_challenge": {strings.Repeat("a", 43)}, "code_challenge_method": {"S256"},
+	}.Encode()
+
+	if viewer := handle("GET", "/runlight/oauth/authorize?"+params, []string{"cookie", "viewer"}, ""); viewer.Status != 403 {
+		t.Errorf("a viewer cannot hand an app the owner's rights: %d %s", viewer.Status, viewer.Text())
+	}
+	forced := handle("POST", "/runlight/oauth/authorize", []string{"cookie", "viewer", "origin", "https://example.com", "content-type", formType}, params+"&decision=allow")
+	if forced.Status != 403 {
+		t.Errorf("nor by posting the consent form itself: %d %s", forced.Status, forced.Text())
+	}
+	if got := forced.Header.Get("location"); got != "" {
+		t.Errorf("sent on to %q", got)
+	}
+
+	owner := handle("GET", "/runlight/oauth/authorize?"+params, []string{"cookie", "owner"}, "")
+	if owner.Status != 200 {
+		t.Fatalf("the owner's consent page: %d %s", owner.Status, owner.Text())
+	}
+	page := owner.Text()
+	if !strings.Contains(page, "wants to sign in to this Runlight as its owner") {
+		t.Errorf("the owner is told it acts as the owner: %s", page)
+	}
+	if strings.Contains(page, "Changing your password") {
+		t.Errorf("and promised nothing about passwords, which the host keeps: %s", page)
 	}
 }

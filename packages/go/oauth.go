@@ -103,6 +103,9 @@ type oauthHost struct {
 	base     string
 	isOwner  func(ctx context.Context, request *Request) bool
 	isReader func(ctx context.Context, request *Request) bool
+	// personal is whether Runlight's own accounts are on, so an app's sign-in (the account scope) acts as the person who
+	// allowed it. Without them it acts as the owner, so only the owner may allow one.
+	personal bool
 	// isSiteOnly is whether the request comes from an account kept to one site, which connects no apps and is told so in its own words.
 	isSiteOnly func(ctx context.Context, request *Request) bool
 	signIn     string
@@ -527,8 +530,9 @@ func (o *oauthHost) authorize(c *call, u *whatwg.URL) (*Response, error) {
 		}
 	}
 
-	// Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can.
-	allowed := o.isOwner(ctx, request) || (account && o.isReader != nil && o.isReader(ctx, request))
+	// Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can. Where
+	// there are no accounts it acts as the owner instead, so there only the owner may allow it.
+	allowed := o.isOwner(ctx, request) || (account && o.personal && o.isReader != nil && o.isReader(ctx, request))
 	if !allowed {
 		// Someone signed in who may only read would be sent to sign in again and again.
 		if o.isReader != nil && o.isReader(ctx, request) {
@@ -586,8 +590,12 @@ func (o *oauthHost) authorize(c *call, u *whatwg.URL) (*Response, error) {
 <div class="buttons"><button type="submit" name="decision" value="deny" class="ghost">`+h("oauth.deny")+`</button><button type="submit" name="decision" value="allow">`+h("oauth.allow")+`</button></div></form>`, 200), nil
 		}
 		if account {
-			return oauthPage(h("oauth.connectTitle", "app", name), `<p>`+h("oauth.accountIntro", "app", "<strong>"+name+"</strong>")+`</p>
-<p>`+h("oauth.accountDetail")+`</p>
+			intro, detail := "oauth.accountIntro", "oauth.accountDetail"
+			if !o.personal {
+				intro, detail = "oauth.ownerIntro", "oauth.ownerDetail"
+			}
+			return oauthPage(h("oauth.connectTitle", "app", name), `<p>`+h(intro, "app", "<strong>"+name+"</strong>")+`</p>
+<p>`+h(detail)+`</p>
 `+sendsTo+`
 <form method="post" action="`+escapeHTML(base)+`/oauth/authorize">`+hidden.String()+`
 <p class="note">`+h("oauth.accountNote", "app", name)+`</p>
