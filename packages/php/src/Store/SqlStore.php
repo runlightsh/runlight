@@ -21,7 +21,7 @@ use Runlight\Query;
  * - ReportRow: array{id, site, email, frequency: 'weekly'|'monthly', lang, token, origin, lastPeriod, lastSentAt: ?int, createdAt: int}
  * - ShareRow: array{id, site, name, createdAt: int}
  * - FunnelRow: array{id, site, name, steps: list<array{kind: 'page'|'event', match: string}>, createdAt: int}
- * - TokenRow: array{id, name, site, scope: 'read'|'manage', hash, hint, createdAt: int, lastUsedAt: ?int}
+ * - TokenRow: array{id, name, site, scope: 'read'|'manage'|'embed'|'account', hash, hint, createdAt: int, lastUsedAt: ?int}
  * - LinkRow: array{id, site, domain, slug, name, url, createdAt: int, updatedAt: int}
  * - SessionRow: array{id, site, visitor, startedAt: int, hostname, referrerHost, referrerPath, source, channel, utmSource,
  *   utmMedium, utmCampaign, utmTerm, utmContent, country, region, city, browser, browserVersion, os, osVersion, device, screen, language}
@@ -1484,6 +1484,7 @@ final class SqlStore
             'scope' => match ($r['scope'] ?? null) {
                 'manage' => 'manage',
                 'embed' => 'embed',
+                'account' => 'account',
                 default => 'read',
             },
             'hash' => (string) $r['hash'],

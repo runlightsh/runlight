@@ -6,6 +6,7 @@ namespace Runlight\Accounts;
 
 use Runlight\Body;
 use Runlight\Brand;
+use Runlight\Hash;
 use Runlight\Http\BodyTooLong;
 use Runlight\Http\Headers;
 use Runlight\Http\Request;
@@ -42,6 +43,10 @@ final class Web
     private const DEVICE_COOKIE = 'runlight_device';
     /** Who made each token, kept beside it as a setting, so removing someone or making them a viewer deletes them. */
     private const MADE_BY = 'token-by:';
+    /** An app sign-in's mark, signed as a session is (Accounts::appMark()), kept beside its token. */
+    private const APP_MARK = 'token-mark:';
+    /** The prefix every API token starts with. */
+    private const TOKEN_PREFIX = 'rl_';
     /** When each account was last sent a sign-in link, at most one a minute; a setting, since PHP forgets between requests. */
     private const LINK_SENT = 'login-link-sent:';
     /** What a password check that found no free place answers, at sign-in (503) and in the Account API. */
@@ -68,6 +73,12 @@ final class Web
     private string $homePath;
     private bool $asksForToken;
     private bool $existing = false;
+    /**
+     * Each request is looked up once, since its rights are asked about several times.
+     *
+     * @var \WeakMap<Request, array{user: User|null}>
+     */
+    private \WeakMap $seen;
 
     // Wrong passwords are counted three times. Per account and address, ten tries;
     // per account from anywhere, fifty, so a caller who invents a new address
@@ -116,6 +127,7 @@ final class Web
         $this->confirmTries = new Throttle($this->store, 'confirm', 5, clock: $clock);
         $this->rechecks = new Throttle($this->store, 'recheck', 10, clock: $clock);
         $this->checks = new Slots($this->rl->dataDir ?? null);
+        $this->seen = new \WeakMap();
     }
 
     /**
@@ -211,9 +223,18 @@ final class Web
     /** @return User|null */
     public function signedIn(Request $request): ?array
     {
+        if (!isset($this->seen[$request])) {
+            $this->seen[$request] = ['user' => $this->whoIsSignedIn($request)];
+        }
+        return $this->seen[$request]['user'];
+    }
+
+    /** @return User|null */
+    private function whoIsSignedIn(Request $request): ?array
+    {
         $value = self::readCookie($request, Accounts::SESSION_COOKIE);
         if ($value === '') {
-            return null;
+            return $this->appSignedIn($request);
         }
         // A cookie that is not valid percent-encoding is nobody's session, never an error.
         $decoded = Js::decodeURIComponent($value);
@@ -223,14 +244,51 @@ final class Web
         return $this->accounts->fromSession($decoded, $this->now());
     }
 
-    private function dropTokensOf(string $id): void
+    /**
+     * Someone signed in through an app: a token of the account scope, sent as a bearer, acts as the account
+     * that allowed it, for as long as that account's sessions would last.
+     *
+     * @return User|null
+     */
+    private function appSignedIn(Request $request): ?array
+    {
+        $header = $request->headers->get('authorization') ?? '';
+        $given = strtolower(substr($header, 0, 7)) === 'bearer ' ? Js::trim(substr($header, 7)) : '';
+        if (!str_starts_with($given, self::TOKEN_PREFIX)) {
+            return null;
+        }
+        $row = $this->store->tokenByHash(Hash::sha256($given));
+        if ($row === null || $row['scope'] !== 'account') {
+            return null;
+        }
+        $by = $this->store->setting(self::MADE_BY . $row['id']);
+        $mark = $this->store->setting(self::APP_MARK . $row['id']);
+        if ($by === null || $by === '' || $mark === null || $mark === '') {
+            return null;
+        }
+        $user = $this->accounts->fromAppMark($by, $row['id'], $mark);
+        // At most once a minute, so an app checking every few seconds does not write each time.
+        $now = $this->now();
+        if ($user !== null && ($row['lastUsedAt'] === null || $now - $row['lastUsedAt'] > 60_000)) {
+            $this->store->touchToken($row['id'], $now);
+        }
+        return $user;
+    }
+
+    /** Deletes the tokens an account made, and with keepAppSignIns, keeps its apps' sign-ins, which act as the person. */
+    private function dropTokensOf(string $id, bool $keepAppSignIns = false): void
     {
         foreach ($this->store->settingsStartingWith(self::MADE_BY) as ['key' => $key, 'value' => $value]) {
             if ($value !== $id) {
                 continue;
             }
-            $this->store->deleteToken(substr($key, strlen(self::MADE_BY)));
+            $token = substr($key, strlen(self::MADE_BY));
+            if ($keepAppSignIns && ($this->store->setting(self::APP_MARK . $token) ?? '') !== '') {
+                continue;
+            }
+            $this->store->deleteToken($token);
             $this->store->setSetting($key, null);
+            $this->store->setSetting(self::APP_MARK . $token, null);
         }
     }
 
@@ -896,9 +954,10 @@ final class Web
                     return self::coded('Pick admin, member, or viewer', 'role_needed', 400);
                 }
                 $changed = $this->accounts->setRole($match[1], $role);
-                // A viewer changes nothing, so the tokens they made before go too.
+                // A viewer changes nothing, so the tokens they made before go too. Their apps' sign-ins stay, since
+                // those act as the person and so now only read.
                 if ($role === 'viewer') {
-                    $this->dropTokensOf($match[1]);
+                    $this->dropTokensOf($match[1], true);
                 }
                 return self::reply(['person' => self::person($changed)]);
             } catch (AccountError $error) {
@@ -927,16 +986,20 @@ final class Web
 
     /**
      * Notes who made a token. A viewer makes no tokens; someone removed or made a viewer since allowing an app
-     * gets none for it, and false takes the token back.
+     * gets none for it, and false takes the token back. An app's sign-in is the exception: it acts as the person,
+     * so anyone may sign in to an app.
      *
-     * @param array{id: string} $token
+     * @param array{id: string, scope?: string} $token
      */
     public function tokenMade(array $token, string $by): bool
     {
         $user = $this->accounts->byId($by);
-        if (isset($user['site'])) return false;
-        $role = $user['role'] ?? null;
-        if ($role === null || $role === 'viewer') {
+        if ($user === null) {
+            return false;
+        }
+        if (($token['scope'] ?? null) === 'account') {
+            $this->store->setSetting(self::APP_MARK . $token['id'], $this->accounts->appMark($user, $token['id']));
+        } elseif (isset($user['site']) || $user['role'] === 'viewer') {
             return false;
         }
         $this->store->setSetting(self::MADE_BY . $token['id'], $by);

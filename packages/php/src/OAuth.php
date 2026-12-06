@@ -25,7 +25,9 @@ use Runlight\Mail\Secret;
  * The token is an ordinary API token, so it appears in Settings, API and AI,
  * beside the others, and deleting it there disconnects the app. It reads
  * stats, or with the "manage" scope (asked for by a Runlight hub) it also
- * changes one site's settings. With the "cms" scope (asked for by the
+ * changes one site's settings. With the "account" scope (asked for by the
+ * Runlight apps for iPhone and Mac, as Sign in with Runlight) it acts as the
+ * account that allowed it: whatever that person can read and change. With the "cms" scope (asked for by the
  * WordPress, Drupal, and Craft plugins) it is the site's dashboard key, which
  * only opens its read-only dashboard in the CMS, and the answer also carries
  * the site's agents key, so connecting fills in the plugin's settings.
@@ -51,7 +53,7 @@ final class OAuth
      */
     public const OLD_REGISTRATIONS = 'oauth-registrations';
 
-    private const SCOPES = ['read', 'manage', 'cms'];
+    private const SCOPES = ['read', 'manage', 'cms', 'account'];
     /** The scope the MCP endpoint offers. An MCP client asks for every scope it is offered, so it is offered only read: manage and cms are for a hub and the CMS plugins, which ask for them by name. */
     public const MCP_SCOPE = 'read';
 
@@ -171,10 +173,24 @@ final class OAuth
         return self::base64url(hash('sha256', $verifier, true));
     }
 
-    /** Redirect addresses a client may register: https, or a local app's own loopback address, and one that parses as an address at all. */
+    /**
+     * Where an app may be sent back to: an https address, one on this computer, or a native app's own address as
+     * RFC 8252 describes, a scheme named for a domain it owns such as sh.runlight.mac:/oauth. Another app could claim
+     * the same scheme on a phone, so the code is only good with the PKCE verifier the real app kept. And one that
+     * parses as an address at all.
+     */
     private static function allowedRedirect(string $value): bool
     {
-        return ((bool) preg_match('#^https://[^/]+#', $value) || (bool) preg_match('#^http://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?/#', $value)) && Url::canParse($value);
+        return ((bool) preg_match('#^https://[^/]+#', $value)
+            || (bool) preg_match('#^http://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?/#', $value)
+            || (bool) preg_match('#^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+:/[^/]#', $value)) && Url::canParse($value);
+    }
+
+    /** What the consent page names as where the answer goes: the site's host, or a native app's scheme. */
+    private static function destination(string $redirect): string
+    {
+        $to = new Url($redirect);
+        return $to->protocol === 'https:' || $to->protocol === 'http:' ? $to->host() : substr($to->protocol, 0, -1);
     }
 
     /** The most an OAuth request's body may be: a registration, a consent form, or a code swap is far smaller. */
@@ -240,7 +256,7 @@ final class OAuth
                 $redirects = array_slice(array_values(array_filter(array_map(Js::string(...), $uris), self::allowedRedirect(...))), 0, 10);
             }
             if (!$redirects) {
-                return self::oauthError('invalid_redirect_uri', 'Register at least one https redirect address');
+                return self::oauthError('invalid_redirect_uri', "Register at least one https redirect address, or a native app's own scheme such as com.example.app:/callback");
             }
             $name = $body !== null && Js::isObject($body) ? Js::get($body, 'client_name') : null;
             return self::register($runlight, Js::string($name === null || $name instanceof Undefined ? 'An app' : $name), $redirects);
@@ -288,6 +304,8 @@ final class OAuth
             $scopes = array_values(array_unique(array_intersect(preg_split('/[' . Js::SPACE . ']+/u', $form->get('scope') ?? '') ?: [], self::SCOPES)));
             $cms = $scopes === ['cms'];
             $manage = $scopes === ['manage'];
+            // An app signing in as the person, such as Runlight for iPhone, which can do what they can.
+            $account = $scopes === ['account'];
             // A CMS plugin is for the site it runs on: one of the sites counting its admin's domain, or a new one for it.
             $host = self::siteHost($redirect);
             // As the tracker counts: a site that lists the domain, or the only site here when it lists none, which counts any.
@@ -295,7 +313,9 @@ final class OAuth
             $counting = count($local) === 1 && $local[0]['hostnames'] === [] ? $local : array_values(array_filter($local, static fn (array $s): bool => in_array($host, $s['hostnames'], true)));
             $name = (string) $client['name'];
 
-            if (!($ctx['isOwner'])($request)) {
+            // Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can.
+            $allowed = ($ctx['isOwner'])($request) || ($account && isset($ctx['isReader']) && ($ctx['isReader'])($request));
+            if (!$allowed) {
                 // Someone signed in who may only read would be sent to sign in again and again.
                 if (isset($ctx['isReader']) && ($ctx['isReader'])($request)) {
                     $siteOnly = isset($ctx['isSiteOnly']) && ($ctx['isSiteOnly'])($request);
@@ -327,7 +347,7 @@ final class OAuth
                     $hidden .= '<input type="hidden" name="csrf" value="' . self::esc((string) ($ctx['csrf'])()) . '">';
                 }
                 // The app names itself, so the page also shows where the answer goes, which it cannot fake.
-                $sendsTo = '<p class="note">' . $h('oauth.sendsTo', ['host' => '<strong>' . self::esc((new Url($redirect))->host()) . '</strong>']) . '</p>';
+                $sendsTo = '<p class="note">' . $h('oauth.sendsTo', ['host' => '<strong>' . self::esc(self::destination($redirect)) . '</strong>']) . '</p>';
                 $buttons = '<div class="buttons"><button type="submit" name="decision" value="deny" class="ghost">' . $h('oauth.deny') . '</button><button type="submit" name="decision" value="allow">' . $h('oauth.allow') . '</button></div></form>';
                 $sites = $runlight->sites();
                 if ($cms) {
@@ -350,6 +370,18 @@ final class OAuth
                         . '<form method="post" action="' . self::esc($base) . "/oauth/authorize\">$hidden\n"
                         . '<label>' . $h('app.site') . "<select name=\"site\">$choices</select></label>\n"
                         . '<p class="note">' . $h('oauth.cmsNote', ['app' => self::esc($name)]) . "</p>\n"
+                        . $buttons,
+                    );
+                }
+                if ($account) {
+                    return self::page(
+                        $lang,
+                        $h('oauth.connectTitle', ['app' => self::esc($name)]),
+                        '<p>' . $h('oauth.accountIntro', ['app' => '<strong>' . self::esc($name) . '</strong>']) . "</p>\n"
+                        . '<p>' . $h('oauth.accountDetail') . "</p>\n"
+                        . "$sendsTo\n"
+                        . '<form method="post" action="' . self::esc($base) . "/oauth/authorize\">$hidden\n"
+                        . '<p class="note">' . $h('oauth.accountNote', ['app' => self::esc($name)]) . "</p>\n"
                         . $buttons,
                     );
                 }
@@ -419,9 +451,13 @@ final class OAuth
             if ($manage && ($site === '' || $runlight->remote($site) !== null)) {
                 return $back(['error' => 'invalid_request', 'error_description' => 'Pick the site to manage']);
             }
+            // The person's own sign-in reaches the sites their account does, so it names none.
+            if ($account) {
+                $site = '';
+            }
             $code = Hash::randomId(32);
             $by = isset($ctx['accountOf']) ? ($ctx['accountOf'])($request) : null;
-            $grant = ['client' => $clientId, 'redirect' => $redirect, 'challenge' => $challenge, 'site' => $site, 'scope' => $cms ? 'cms' : ($manage ? 'manage' : 'read'), 'expires' => $runlight->now() + self::CODE_MS];
+            $grant = ['client' => $clientId, 'redirect' => $redirect, 'challenge' => $challenge, 'site' => $site, 'scope' => $cms ? 'cms' : ($manage ? 'manage' : ($account ? 'account' : 'read')), 'expires' => $runlight->now() + self::CODE_MS];
             if ($by !== null && $by !== '') {
                 $grant['by'] = $by;
             }
@@ -462,8 +498,13 @@ final class OAuth
             $scope = match ($grant['scope'] ?? '') {
                 'cms' => 'cms',
                 'manage' => 'manage',
+                'account' => 'account',
                 default => 'read',
             };
+            // Where there are accounts, an app's sign-in is a person's, so one allowed by nobody in particular cannot be made.
+            if ($scope === 'account' && isset($ctx['accountOf']) && (!isset($grant['by']) || $grant['by'] === '')) {
+                return self::oauthError('invalid_grant', 'Sign in to Runlight to allow this app');
+            }
             // A CMS plugin's token is the site's dashboard key, which only opens its read-only dashboard there.
             $row = [
                 'id' => Hash::randomId(),

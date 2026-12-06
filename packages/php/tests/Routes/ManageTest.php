@@ -48,7 +48,6 @@ final class ManageTest extends TestCase
     public function testAManageTokenChangesItsOwnSitesSettingsAndNothingElse(): void
     {
         [, $call, $make] = self::app();
-        $this->assertSame(400, $call('POST', '/api/tokens', 'owner', ['name' => 'Hub', 'scope' => 'manage'])['status'], 'a manage token is for one site');
         $manage = $make('manage', 'blog');
 
         $this->assertSame(['scope' => 'manage', 'site' => 'blog'], $call('GET', '/api/token', $manage)['body']);

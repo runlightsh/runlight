@@ -708,6 +708,31 @@ final class Accounts
         return Crypto::sameText($this->sign("$id.$expires", $this->sessionKey($user)), $signature) ? $user : null;
     }
 
+    /**
+     * A mark for an app's sign-in token, signed as a session is, so whatever ends the account's sessions
+     * (a new password, two-factor switched on or off, signing out everywhere) ends the app's sign-in too.
+     *
+     * @param User $user
+     */
+    public function appMark(array $user, string $token): string
+    {
+        return $this->sign("app.$token", $this->sessionKey($user));
+    }
+
+    /**
+     * The account an app's sign-in token acts as, while its mark still holds, or null.
+     *
+     * @return User|null
+     */
+    public function fromAppMark(string $id, string $token, string $mark): ?array
+    {
+        $user = $this->byId($id);
+        if ($user === null) {
+            return null;
+        }
+        return Crypto::sameText($this->sign("app.$token", $this->sessionKey($user)), $mark) ? $user : null;
+    }
+
     /** Ends every session an account has, in every browser, as signing out does. */
     public function endSessions(string $id): void
     {

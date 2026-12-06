@@ -743,6 +743,17 @@ final class Routes
         if (isset($this->managed[$request])) {
             return true;
         }
+        // An app signed in where there are no accounts was allowed by the owner, so it acts as the owner.
+        if ($this->web === null) {
+            $app = $this->appToken($request);
+            if ($app !== null) {
+                $now = $this->rl->now();
+                if ($app['lastUsedAt'] === null || $now - $app['lastUsedAt'] > 60_000) {
+                    $this->store()->touchToken($app['id'], $now);
+                }
+                return true;
+            }
+        }
         $authorize = $this->options['authorize'] ?? null;
         if ($authorize !== null || $this->web !== null) {
             // A script's bearer token still has full access beside the sign-ins.
@@ -793,7 +804,8 @@ final class Routes
     }
 
     /**
-     * An API token from the bearer header: read-only, and maybe limited to one site.
+     * An API token from the bearer header: read-only, and maybe limited to one site. An app's sign-in
+     * (the account scope) is not one: it acts as a person, so it is answered as a sign-in (appToken()).
      *
      * @return array<string, mixed>|null
      */
@@ -805,7 +817,7 @@ final class Routes
         }
         $this->rl->init();
         $row = $this->store()->tokenByHash(Hash::sha256($given));
-        if ($row === null) {
+        if ($row === null || $row['scope'] === 'account') {
             return null;
         }
         $now = $this->rl->now();
@@ -814,6 +826,24 @@ final class Routes
             $this->store()->touchToken($row['id'], $now);
         }
         return $row;
+    }
+
+    /**
+     * An app's sign-in from the bearer header: a token Sign in with Runlight made, which acts as the account
+     * that allowed it. Where there are accounts, the account side answers who that is; where there are none,
+     * only the owner could allow it, so it acts as the owner.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function appToken(Request $request): ?array
+    {
+        $given = self::bearer($request);
+        if (!str_starts_with($given, self::TOKEN_PREFIX)) {
+            return null;
+        }
+        $this->rl->init();
+        $row = $this->store()->tokenByHash(Hash::sha256($given));
+        return $row !== null && $row['scope'] === 'account' ? $row : null;
     }
 
     /**
@@ -1880,8 +1910,9 @@ final class Routes
                 'embed' => 'embed',
                 default => 'read',
             };
-            if ($scope === 'manage' && $site === '') {
-                return self::coded('A token that changes settings is for one site. Pick the site.', 'token_site', 400);
+            // A token that changes every site is as strong as an admin over them, so only the owner or an admin makes one.
+            if ($scope === 'manage' && $site === '' && (isset($this->members[$request]) || $this->restricted($request))) {
+                return self::coded('Only the owner or an admin can make a token that changes every site', 'token_all_sites', 403);
             }
             if ($scope === 'embed' && $site === '') {
                 return self::coded('A dashboard key is for one site. Pick the site.', 'embed_site', 400);
@@ -1944,7 +1975,9 @@ final class Routes
             $read = $method === 'GET' && self::sharedPath($path);
             $assistant = ($path === '/api/assistant' && $method === 'GET') || ($path === '/api/assistant/chat' && $method === 'POST');
             $manage = $scoped['role'] === 'member' && self::managePath($method, $path);
-            if (!$read && !$assistant && !$manage) return self::coded('Your account only has access to its assigned site', 'site_access', 403);
+            // An app signed in as the account asks who it is, and signs itself out, which says nothing of other sites.
+            $own = $path === '/api/token' && ($method === 'GET' || $method === 'DELETE');
+            if (!$read && !$assistant && !$manage && !$own) return self::coded('Your account only has access to its assigned site', 'site_access', 403);
             // Each body is read here as the route itself reads it (a byte order mark skipped, bytes that are not
             // UTF-8 repaired), so nothing this check cannot read is read differently further on.
             if ($path === '/api/assistant/chat') {
@@ -1976,17 +2009,30 @@ final class Routes
             return self::json(['name' => 'runlight', 'version' => Version::version(), 'api' => Version::apiVersion()] + self::IMPLEMENTATION);
         }
 
-        // A hub asks what its token may do before offering to change anything.
+        // A hub asks what its token may do before offering to change anything, and an app who it is signed in as.
         if ($path === '/api/token' && $method === 'GET') {
             $token = $this->apiToken($request);
-            if ($token === null) {
+            if ($token !== null) {
+                return self::json(['scope' => $token['scope'], 'site' => $token['site']]);
+            }
+            if ($this->appToken($request) === null) {
                 return self::denied(false);
             }
-            return self::json(['scope' => $token['scope'], 'site' => $token['site']]);
+            // Where there are accounts, the person it acts as; where there are none, the owner.
+            $user = $this->web !== null ? $this->web->signedIn($request) : null;
+            if ($this->web !== null && $user === null) {
+                return self::denied(false);
+            }
+            $answer = ['scope' => 'account', 'site' => $user['site'] ?? '', 'role' => $user['role'] ?? 'owner'];
+            if ($user !== null) {
+                $answer['email'] = $user['email'];
+            }
+            return self::json($answer);
         }
-        // A token can delete itself, which a hub does when it disconnects a site or gets a new token.
+        // A token can delete itself, which a hub does when it disconnects a site or gets a new token, and an
+        // app does when someone signs out of it.
         if ($path === '/api/token' && $method === 'DELETE') {
-            $token = $this->apiToken($request);
+            $token = $this->apiToken($request) ?? $this->appToken($request);
             if ($token === null) {
                 return self::denied(false);
             }
@@ -2084,7 +2130,13 @@ final class Routes
         if ($token !== null && $token['scope'] === 'manage' && self::managePath($method, $path)) {
             $asked = $url->searchParams()->get('site');
             $siteMatch = preg_match('#^/api/sites/([^/]+)\z#', $path, $sm) ? $sm : null;
-            if (($asked !== null && $asked !== '' && $asked !== $token['site']) || ($siteMatch !== null && self::decodePart($siteMatch[1]) !== $token['site'])) {
+            $target = $siteMatch !== null ? self::decodePart($siteMatch[1]) : $asked;
+            if ($token['site'] === '') {
+                // A token for every site changes one site at a time, and only the sites that live here.
+                if ($target !== null && $target !== '' && ($rl->site($target) === null || $rl->remote($target) !== null)) {
+                    return self::coded('Unknown site', 'unknown_site', 404);
+                }
+            } elseif (($asked !== null && $asked !== '' && $asked !== $token['site']) || ($siteMatch !== null && self::decodePart($siteMatch[1]) !== $token['site'])) {
                 return self::coded('Unknown site', 'unknown_site', 404);
             }
             if ($siteMatch !== null && self::isJson($request)) {
@@ -2094,10 +2146,12 @@ final class Routes
                     return self::coded("A connected hub cannot change a site's domains", 'hub_domains', 403);
                 }
             }
-            $url = new Url($url->href());
-            $query = $url->searchParams();
-            $query->set('site', (string) $token['site']);
-            $url->setSearchParams($query);
+            if ($token['site'] !== '') {
+                $url = new Url($url->href());
+                $query = $url->searchParams();
+                $query->set('site', (string) $token['site']);
+                $url->setSearchParams($query);
+            }
             $this->managed[$request] = $token;
         }
         // A token this install made that tries a change it may not make is known, just not allowed, as for a viewer.
