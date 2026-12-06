@@ -51,6 +51,12 @@ public sealed class OAuthContext
     /// <summary>Whether the request comes from someone signed in who may only read.</summary>
     public Func<Request, CancellationToken, Task<bool>>? IsReader { get; init; }
 
+    /// <summary>
+    /// Whether Runlight's own accounts are on, so an app's sign-in (the account scope) acts as the person who allowed it.
+    /// Without them it acts as the owner, so only the owner may allow one.
+    /// </summary>
+    public bool Personal { get; init; }
+
     /// <summary>The id of the account signed in, when accounts are on.</summary>
     public Func<Request, CancellationToken, Task<string?>>? AccountOf { get; init; }
 
@@ -429,9 +435,10 @@ public static class OAuth
             counting = local.Count == 1 && Hosts(local[0]).Count == 0 ? local : local.Where(s => Hosts(s).Any(h => h is string t && t == host)).ToList();
         }
 
-        // Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can.
+        // Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can. Where
+        // there are no accounts it acts as the owner instead, so there only the owner may allow it.
         bool allowed = await ctx.IsOwner(request, cancellationToken).ConfigureAwait(false)
-            || (account && ctx.IsReader != null && await ctx.IsReader(request, cancellationToken).ConfigureAwait(false));
+            || (account && ctx.Personal && ctx.IsReader != null && await ctx.IsReader(request, cancellationToken).ConfigureAwait(false));
         if (!allowed)
         {
             // Someone signed in who may only read would be sent to sign in again and again.
@@ -501,8 +508,8 @@ public static class OAuth
                 return Page(
                     lang,
                     tr.Html("oauth.connectTitle", new JsObject { ["app"] = Esc(name) }),
-                    "<p>" + tr.Html("oauth.accountIntro", new JsObject { ["app"] = "<strong>" + Esc(name) + "</strong>" }) + "</p>\n"
-                    + "<p>" + tr.Html("oauth.accountDetail") + "</p>\n"
+                    "<p>" + tr.Html(ctx.Personal ? "oauth.accountIntro" : "oauth.ownerIntro", new JsObject { ["app"] = "<strong>" + Esc(name) + "</strong>" }) + "</p>\n"
+                    + "<p>" + tr.Html(ctx.Personal ? "oauth.accountDetail" : "oauth.ownerDetail") + "</p>\n"
                     + sendsTo + "\n"
                     + "<form method=\"post\" action=\"" + Esc(basePath) + "/oauth/authorize\">" + hidden + "\n"
                     + "<p class=\"note\">" + tr.Html("oauth.accountNote", new JsObject { ["app"] = Esc(name) }) + "</p>\n"

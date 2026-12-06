@@ -251,6 +251,9 @@ public sealed class Routes
                     ? await authorize(r, ct).ConfigureAwait(false) is "read"
                     : web != null && await web.AccessAsync(r, ct).ConfigureAwait(false) is "read"),
             IsSiteOnly = async (r, ct) => (await SessionScopeAsync(r, ct).ConfigureAwait(false))?.Str("site") != null,
+            // Whether Runlight's own accounts are on, so an app's sign-in acts as the person who allowed it. Without them it
+            // acts as the owner.
+            Personal = web != null,
             SignIn = string.IsNullOrEmpty(_signIn) ? null : _signIn,
             AccountOf = _accountOf,
             TokenMade = _tokenMade,

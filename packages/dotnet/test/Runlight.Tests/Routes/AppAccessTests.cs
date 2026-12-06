@@ -82,7 +82,7 @@ public sealed class AppAccessTests : RoutesTestCase
         string site = (await rl.AddSiteAsync(new JsObject { ["name"] = "Blog", ["hostnames"] = L("blog.example") })).Str("id")!;
         var (token, consent, scope) = await SignInAppAsync(Handler, Bearer("secret"));
         Assert.Equal("account", scope);
-        Assert.Contains("Runlight for iPhone</strong> wants to sign in to your Runlight as you", consent, StringComparison.Ordinal);
+        Assert.Contains("Runlight for iPhone</strong> wants to sign in to this Runlight as its owner", consent, StringComparison.Ordinal);
         Assert.Contains("sends you back to <strong>sh.runlight.mac</strong>", consent, StringComparison.Ordinal); // the page names the app it goes back to
 
         var asApp = Bearer(token);
@@ -209,5 +209,42 @@ public sealed class AppAccessTests : RoutesTestCase
         Assert.Equal(403, (await Call(handler, every, "POST", "/api/tokens", new JsObject { ["name"] = "More", ["site"] = "" })).Status); // never makes tokens
         Assert.NotEqual(200, (await Call(handler, every, "GET", "/api/people")).Status); // never sees people
         Assert.Equal("Alpha two", app.Rl.Site(alpha)!.Str("name"));
+    }
+
+    [Fact]
+    public async Task Inside_a_host_app_with_no_accounts_only_the_owner_can_sign_an_app_in_since_its_sign_in_acts_as_the_owner()
+    {
+        // As in a CMS: the host's own check says who may read and who owns it.
+        var rl = await RunlightAsync(managedSites: true);
+        var routes = rl.Routes(new RoutesOptions
+        {
+            SignIn = "/login",
+            Authorize = (r, _) => Task.FromResult<object>(r.Headers.Get("cookie") switch { "owner" => true, "viewer" => "read", _ => false }),
+        });
+        Task<Response> Handler(Request r) => routes.HandleAsync(r);
+        await rl.AddSiteAsync(new JsObject { ["name"] = "Blog", ["hostnames"] = L("blog.example") });
+        var registered = await Handler(new Request(Origin + "/runlight/oauth/register", "POST", H(("content-type", "application/json")), Json.Stringify(new JsObject { ["client_name"] = "Runlight for iPhone", ["redirect_uris"] = L(App) })));
+        var parameters = new SearchParams();
+        parameters.Append("response_type", "code");
+        parameters.Append("client_id", Obj(registered).Str("client_id")!);
+        parameters.Append("redirect_uri", App);
+        parameters.Append("scope", "account");
+        parameters.Append("code_challenge", new string('a', 43));
+        parameters.Append("code_challenge_method", "S256");
+
+        var viewer = await Handler(new Request(Origin + "/runlight/oauth/authorize?" + parameters, "GET", Cookie("viewer"), ""));
+        Assert.Equal(403, viewer.Status); // a viewer cannot hand an app the owner's rights
+        var posting = Cookie("viewer");
+        posting.Set("origin", Origin);
+        posting.Set("content-type", "application/x-www-form-urlencoded");
+        var forced = await Handler(new Request(Origin + "/runlight/oauth/authorize", "POST", posting, parameters + "&decision=allow"));
+        Assert.Equal(403, forced.Status); // nor by posting the consent form itself
+        Assert.Null(forced.Headers.Get("location"));
+
+        var owner = await Handler(new Request(Origin + "/runlight/oauth/authorize?" + parameters, "GET", Cookie("owner"), ""));
+        Assert.Equal(200, owner.Status);
+        string page = owner.Text();
+        Assert.Contains("wants to sign in to this Runlight as its owner", page, StringComparison.Ordinal); // the owner is told it acts as the owner
+        Assert.DoesNotContain("Changing your password", page, StringComparison.Ordinal); // and promised nothing about passwords, which the host keeps
     }
 }
