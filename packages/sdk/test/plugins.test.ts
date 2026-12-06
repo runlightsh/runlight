@@ -666,7 +666,8 @@ test("the Drupal module keeps where Runlight runs in state, with settings.php ov
   assert.deepEqual(after[0], { mode: "", address: "https://stats.example.com", site: "", observe_key: "rlo_old", dashboard_key: "rl_new" });
   // Nothing of the connection is left in exported config; the counting settings stay.
   assert.deepEqual(after[1], { mode: "", address: "", observe_key: "", dashboard_key: "", outbound: true });
-  assert.deepEqual(after[2], ["config:runlight.settings"]);
+  // The routes and 404s for /runlight too, which only exist while Runlight runs in the site.
+  assert.deepEqual(after[2], ["config:runlight.settings", "route_match", "4xx-response"]);
   assert.deepEqual(override, ["rl_env", "", "https://stats.example.com"]);
 });
 
