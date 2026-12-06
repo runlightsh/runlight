@@ -1,5 +1,17 @@
 # Release Notes for Runlight
 
+## Unreleased
+
+### Added
+- Core Web Vitals. Turn on **Measure Core Web Vitals** under Settings, Core Web Vitals, and the tracker measures LCP, INP, CLS, FCP, and TTFB in visitors' browsers, the way Google's web-vitals library does, and keeps one set of numbers per page load. A **Core Web Vitals** box on the dashboard shows the share of page loads good on LCP, INP, and CLS at once, Google's verdict for the site, and a tile for each vital that opens it in full, with its slowest pages and countries. While it is on, the tracker grows from 2.0 kB to 2.7 kB gzipped, and the snippet stays the same. It is off by default.
+- The live view (**here now**) has a map with a dot for each place people are in now, a Devices tab, and the browser and device on each line of the feed.
+- The dashboard has a refreshed design, in light and dark, and the Settings sidebar links to the docs in the dashboard's language.
+
+### Fixed
+- Visits with no source read Direct in Sources, Referrers, and a goal's sources, as the Channels tab already called them. They read "(none)" before.
+- Export says it is exporting until a busy site's ZIP starts to download, and a failure shows beside the button instead of at the top of the page.
+- A HEAD request for the tracker script gets the same answer as a GET, so uptime monitors and link checkers no longer report it missing. Visitors were never affected.
+
 ## 0.6.2 - 2026-11-29
 
 ### Security

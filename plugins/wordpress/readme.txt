@@ -139,6 +139,14 @@ Sending to a Runlight you run elsewhere, the plugin talks to that Runlight alone
 
 == Changelog ==
 
+= Unreleased =
+* Core Web Vitals. Turn on Measure Core Web Vitals under Settings, Core Web Vitals, and the tracker measures LCP, INP, CLS, FCP, and TTFB in visitors' browsers, the way Google's web-vitals library does, and keeps one set of numbers per page load. A Core Web Vitals box on the Runlight page shows the share of page loads good on LCP, INP, and CLS at once, Google's verdict for the site, and a tile for each vital that opens it in full, with its slowest pages and countries. While it is on, the tracker grows from 2.0 kB to 2.7 kB gzipped, and the snippet stays the same. It is off by default.
+* The live view (here now) has a map with a dot for each place people are in now, a Devices tab, and the browser and device on each line of the feed.
+* The Runlight page has a refreshed design, in light and dark, and the Settings sidebar links to the docs in the dashboard's language.
+* Visits with no source read Direct in Sources, Referrers, and a goal's sources, as the Channels tab already called them. They read "(none)" before.
+* Export says it is exporting until a busy site's ZIP starts to download, and a failure shows beside the button instead of at the top of the page.
+* A HEAD request for the tracker script gets the same answer as a GET, so uptime monitors and link checkers no longer report it missing. Visitors were never affected.
+
 = 0.6.2 =
 * Security: the AI Assistant drafts an email report only to an address you typed in the chat. Page titles, referrers, and event properties are written by your visitors and reach the assistant as data, so an address that came from them is never used.
 * Security: test emails and report samples can no longer be used to send mail without end. A site sends at most 20 of them in an hour, and a sample waits a minute for the whole site, not for each report.
