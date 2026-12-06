@@ -101,6 +101,11 @@ pub trait OAuthHost: Send + Sync {
     fn is_owner<'a>(&'a self, request: &'a Request) -> BoxFuture<'a, bool>;
     /// Whether the request comes from someone signed in who may only read, such as a viewer.
     fn is_reader<'a>(&'a self, request: &'a Request) -> BoxFuture<'a, bool>;
+    /// Whether Runlight's own accounts are on, so an app's sign-in (the account scope) acts as the person who allowed
+    /// it. Without them it acts as the owner, so only the owner may allow one.
+    fn personal(&self) -> bool {
+        false
+    }
     /// Whether the request comes from an account kept to one site, which connects no apps and is told so in its
     /// own words.
     fn is_site_only<'a>(&'a self, _request: &'a Request) -> BoxFuture<'a, bool> {
@@ -502,8 +507,9 @@ async fn authorize(host: &dyn OAuthHost, request: &Request, url: &Url) -> Result
     };
     let name = esc(&client.name_text());
 
-    // Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can.
-    let allowed = host.is_owner(request).await || (account && host.is_reader(request).await);
+    // Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can. Where
+    // there are no accounts it acts as the owner instead, so there only the owner may allow it.
+    let allowed = host.is_owner(request).await || (account && host.personal() && host.is_reader(request).await);
     if !allowed {
         // Someone signed in who may only read would be sent to sign in again and again.
         if host.is_reader(request).await {
@@ -615,8 +621,11 @@ async fn authorize(host: &dyn OAuthHost, request: &Request, url: &Url) -> Result
 <form method=\"post\" action=\"{action}/oauth/authorize\">{hidden}
 <p class=\"note\">{note}</p>
 {buttons}",
-                    intro = h("oauth.accountIntro", &[("app", &format!("<strong>{name}</strong>"))]),
-                    detail = h("oauth.accountDetail", &[]),
+                    intro = h(
+                        if host.personal() { "oauth.accountIntro" } else { "oauth.ownerIntro" },
+                        &[("app", &format!("<strong>{name}</strong>"))]
+                    ),
+                    detail = h(if host.personal() { "oauth.accountDetail" } else { "oauth.ownerDetail" }, &[]),
                     note = h("oauth.accountNote", &[("app", &name)]),
                 ),
                 200,

@@ -91,6 +91,12 @@ impl crate::oauth::OAuthHost for Routes {
         Box::pin(async move { self.can_read(request, &Call::default()).await == CanRead::Yes })
     }
 
+    // Whether Runlight's own accounts are on, so an app's sign-in acts as the person who allowed it. Without them it
+    // acts as the owner.
+    fn personal(&self) -> bool {
+        self.0.web.is_some()
+    }
+
     fn is_site_only<'a>(&'a self, request: &'a Request) -> BoxFuture<'a, bool> {
         Box::pin(async move { self.session_scope(request).await.ok().flatten().is_some_and(|u| u.site.is_some()) })
     }

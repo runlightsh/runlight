@@ -6,6 +6,7 @@
 
 use runlight::http::{Request, Response, SearchParams, Url};
 use runlight::js::{self, Object, Value};
+use runlight::routes::Access;
 use runlight::store::SiteRow;
 use runlight::{Routes, RoutesOptions, Runlight, RunlightOptions, TokenOption, obj};
 
@@ -137,7 +138,10 @@ async fn an_app_signed_in_where_there_are_no_accounts_acts_as_the_owner_and_sign
     let site = add_site(&rl, "Blog", "blog.example").await;
     let SignedIn { token, consent, scope } = sign_in_app(&routes, &bearer("secret")).await;
     assert_eq!(scope, "account");
-    assert!(consent.contains("Runlight for iPhone</strong> wants to sign in to your Runlight as you"), "{consent}");
+    assert!(
+        consent.contains("Runlight for iPhone</strong> wants to sign in to this Runlight as its owner"),
+        "{consent}"
+    );
     assert!(
         consent.contains("sends you back to <strong>sh.runlight.mac</strong>"),
         "the page names the app it goes back to"
@@ -333,4 +337,71 @@ async fn a_manage_token_for_every_site_changes_any_sites_settings_and_only_the_o
     assert_eq!(a.status(&every, "POST", "/api/tokens", Some(more)).await, 403, "never makes tokens");
     assert_ne!(a.status(&every, "GET", "/api/people", None).await, 200, "never sees people");
     assert_eq!(a.rl.site(Some(&alpha)).unwrap().name, "Alpha two");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn inside_a_host_app_with_no_accounts_only_the_owner_can_sign_an_app_in_since_its_sign_in_acts_as_the_owner() {
+    // As in a CMS: the host's own check says who may read and who owns it.
+    let rl = runlight_on_sqlite(None).await;
+    let authorize: runlight::routes::Authorize = std::sync::Arc::new(|request: &Request| {
+        let access = match request.headers.get("cookie").as_deref() {
+            Some("owner") => Access::Full,
+            Some("viewer") => Access::Read,
+            _ => Access::Denied,
+        };
+        Box::pin(async move { access })
+    });
+    let routes = rl
+        .routes(RoutesOptions {
+            sign_in: Some("/login".into()),
+            authorize: Some(authorize),
+            ..RoutesOptions::default()
+        })
+        .unwrap();
+    add_site(&rl, "Blog", "blog.example").await;
+    let registered =
+        routes
+            .handle(req("POST", "/runlight/oauth/register").header("content-type", "application/json").body(
+                obj! { "client_name" => "Runlight for iPhone", "redirect_uris" => runlight::arr![APP] }.to_json(),
+            ))
+            .await;
+    let client_id = js::str_or_empty(registered.json_body().unwrap().get("client_id"));
+    let challenge = "a".repeat(43);
+    let params = SearchParams::from_pairs([
+        ("response_type", "code"),
+        ("client_id", client_id.as_str()),
+        ("redirect_uri", APP),
+        ("scope", "account"),
+        ("code_challenge", challenge.as_str()),
+        ("code_challenge_method", "S256"),
+    ])
+    .to_string();
+
+    let viewer =
+        routes.handle(req("GET", &format!("/runlight/oauth/authorize?{params}")).header("cookie", "viewer")).await;
+    assert_eq!(viewer.status, 403, "a viewer cannot hand an app the owner's rights");
+    let forced = routes
+        .handle(
+            req("POST", "/runlight/oauth/authorize")
+                .header("cookie", "viewer")
+                .header("origin", "https://example.com")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(format!("{params}&decision=allow")),
+        )
+        .await;
+    assert_eq!(forced.status, 403, "nor by posting the consent form itself");
+    assert_eq!(forced.headers.get("location"), None);
+
+    let owner =
+        routes.handle(req("GET", &format!("/runlight/oauth/authorize?{params}")).header("cookie", "owner")).await;
+    assert_eq!(owner.status, 200);
+    let page = owner.text();
+    assert!(
+        page.contains("wants to sign in to this Runlight as its owner"),
+        "the owner is told it acts as the owner: {page}"
+    );
+    assert!(
+        !page.contains("Changing your password"),
+        "and promised nothing about passwords, which the host keeps: {page}"
+    );
 }
