@@ -98,7 +98,7 @@ const setups: Setup[] = [
       { path: "/runlight/api/reports/nope?site=blog", method: "DELETE", headers: owner },
       { path: "/runlight/api/tokens", method: "POST", headers: ownerJson, body: "{}" },
       { path: "/runlight/api/tokens", method: "POST", headers: ownerJson, body: JSON.stringify({ name: "x", site: "nope" }) },
-      { path: "/runlight/api/tokens", method: "POST", headers: ownerJson, body: JSON.stringify({ name: "x", scope: "manage" }) },
+      { path: "/runlight/api/tokens", method: "POST", headers: ownerJson, body: JSON.stringify({ name: "x", scope: "manage", site: "nope" }) },
       { path: "/runlight/api/tokens/" + "d".repeat(24), method: "DELETE", headers: owner },
       { path: "/runlight/api/token", headers: owner },
       { path: "/runlight/api/sites", method: "PUT", headers: ownerJson, body: "{}" },
