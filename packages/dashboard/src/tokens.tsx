@@ -11,9 +11,10 @@ const dateOf = (ms: number) => day(new Date(ms).toISOString().slice(0, 10));
 
 /**
  * Settings, MCP & API: tokens for scripts, apps, and AI assistants, and how to connect one. A token reads stats, or
- * reads them and changes one site's settings; the API makes a manage token only for one site.
+ * reads them and changes settings, for one site or, made by the owner or an admin, every site. Apps signed in with
+ * Sign in with Runlight are listed here too, as the person who signed in to them.
  */
-export function Tokens({ site: current, sites }: { site: Site; sites: Site[] }) {
+export function Tokens({ site: current, sites, admin = true }: { site: Site; sites: Site[]; admin?: boolean }) {
   const [tokens, setTokens] = useState<ApiToken[] | null>(null);
   const [name, setName] = useState("");
   const [site, setSite] = useState("");
@@ -22,8 +23,10 @@ export function Tokens({ site: current, sites }: { site: Site; sites: Site[] }) 
   const [error, setError] = useState("");
   const server = `${location.origin}${base}/mcp`;
   const siteName = (id: string) => sites.find((s) => s.id === id)?.name ?? id;
-  // A manage token is for one site, the one these settings are open on unless another is picked.
-  const target = scope === "manage" ? site || current.id : site;
+  // A manage token is for the site these settings are open on unless another is picked, or every site, which only
+  // the owner or an admin may choose.
+  const [everySite, setEverySite] = useState(false);
+  const target = scope === "manage" ? (everySite && admin ? "" : site || current.id) : site;
 
   const load = () =>
     api
@@ -91,7 +94,7 @@ export function Tokens({ site: current, sites }: { site: Site; sites: Site[] }) 
                 <span class="share-meta">
                   {`rl_…${token.hint}`}
                   {" · "}
-                  {token.site ? t("tokens.siteOnly", { site: siteName(token.site) }) : t("tokens.allSites")}
+                  {token.scope === "account" ? t("tokens.signedIn") : token.site ? t("tokens.siteOnly", { site: siteName(token.site) }) : t("tokens.allSites")}
                   {token.scope === "manage" ? ` · ${t("tokens.manages")}` : token.scope === "embed" ? ` · ${t("tokens.embeds")}` : ""}
                   {" · "}
                   {t("links.createdOn", { date: dateOf(token.createdAt) })}
@@ -125,8 +128,17 @@ export function Tokens({ site: current, sites }: { site: Site; sites: Site[] }) 
           <option value="manage">{t("tokens.manage")}</option>
         </select>
         {sites.length > 1 ? (
-          <select class="value" value={target} aria-label={t("tokens.scope")} onChange={(e) => setSite((e.target as HTMLSelectElement).value)}>
-            {scope === "manage" ? null : <option value="">{t("tokens.allSites")}</option>}
+          <select
+            class="value"
+            value={target}
+            aria-label={t("tokens.scope")}
+            onChange={(e) => {
+              const value = (e.target as HTMLSelectElement).value;
+              setEverySite(value === "");
+              setSite(value);
+            }}
+          >
+            {scope === "manage" && !admin ? null : <option value="">{t("tokens.allSites")}</option>}
             {sites.map((s) => (
               <option value={s.id}>{t("tokens.siteOnly", { site: s.name })}</option>
             ))}
@@ -137,7 +149,7 @@ export function Tokens({ site: current, sites }: { site: Site; sites: Site[] }) 
           {t("tokens.create")}
         </button>
       </form>
-      {scope === "manage" ? <p class="field-hint">{t("tokens.manageHint", { site: siteName(target) })}</p> : null}
+      {scope === "manage" ? <p class="field-hint">{target ? t("tokens.manageHint", { site: siteName(target) }) : t("tokens.manageEveryHint")}</p> : null}
       {error ? <span class="settings-error">{error}</span> : null}
     </div>
   );

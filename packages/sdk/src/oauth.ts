@@ -12,7 +12,9 @@
  * The token is an ordinary API token, so it appears in Settings, API and AI,
  * beside the others, and deleting it there disconnects the app. It reads
  * stats, or with the "manage" scope (asked for by a Runlight hub) it also
- * changes one site's settings. With the "cms" scope (asked for by the
+ * changes one site's settings. With the "account" scope (asked for by the
+ * Runlight apps for iPhone and Mac, as Sign in with Runlight) it acts as the
+ * account that allowed it: whatever that person can read and change. With the "cms" scope (asked for by the
  * WordPress, Drupal, and Craft plugins) it is the site's dashboard key, which
  * only opens its read-only dashboard in the CMS, and the answer also carries
  * the site's agents key, so connecting fills in the plugin's settings.
@@ -44,8 +46,8 @@ interface Code {
   by?: string;
 }
 
-type Scope = "read" | "manage" | "cms";
-const SCOPES: Scope[] = ["read", "manage", "cms"];
+type Scope = "read" | "manage" | "cms" | "account";
+const SCOPES: Scope[] = ["read", "manage", "cms", "account"];
 /**
  * The scope the MCP endpoint offers. An MCP client asks for every scope it is offered, so it is offered
  * only read: manage and cms are for a hub and the CMS plugins, which ask for them by name.
@@ -152,7 +154,18 @@ export async function s256(verifier: string): Promise<string> {
 }
 
 /** Redirect addresses a client may register: https, or a local app's own loopback address, and one that parses as an address at all. */
-const allowedRedirect = (value: string) => (/^https:\/\/[^/]+/.test(value) || /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//.test(value)) && URL.canParse(value);
+/**
+ * Where an app may be sent back to: an https address, one on this computer, or a native app's own address as
+ * RFC 8252 describes, a scheme named for a domain it owns such as sh.runlight.mac:/oauth. Another app could claim
+ * the same scheme on a phone, so the code is only good with the PKCE verifier the real app kept.
+ */
+const allowedRedirect = (value: string) =>
+  (/^https:\/\/[^/]+/.test(value) || /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//.test(value) || /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+:\/[^/]/.test(value)) && URL.canParse(value);
+/** What the consent page names as where the answer goes: the site's host, or a native app's scheme. */
+const destination = (redirect: string) => {
+  const to = new URL(redirect);
+  return to.protocol === "https:" || to.protocol === "http:" ? to.host : to.protocol.slice(0, -1);
+};
 
 /** The most an OAuth request's body may be: a registration, a consent form, or a code swap is far smaller. */
 const MAX_BODY_BYTES = 64 * 1024;
@@ -224,7 +237,7 @@ async function respond(ctx: OAuthContext, request: Request, path: string, url: U
     if (!(await limit.allow(runlight.clientIp(request, context)))) return oauthError("invalid_client_metadata", "Too many registrations from this address. Wait a minute and try again.", 429);
     const body = (await readJsonCapped(request, MAX_BODY_BYTES).catch(notJson)) as { client_name?: unknown; redirect_uris?: unknown } | null;
     const redirects = Array.isArray(body?.redirect_uris) ? body!.redirect_uris.map(String).filter(allowedRedirect).slice(0, 10) : [];
-    if (!redirects.length) return oauthError("invalid_redirect_uri", "Register at least one https redirect address");
+    if (!redirects.length) return oauthError("invalid_redirect_uri", "Register at least one https redirect address, or a native app's own scheme such as com.example.app:/callback");
     return register(runlight, String(body?.client_name ?? "An app"), redirects);
   }
 
@@ -261,13 +274,17 @@ async function respond(ctx: OAuthContext, request: Request, path: string, url: U
     const scopes = [...new Set((form.get("scope") ?? "").split(/\s+/).filter((s): s is Scope => (SCOPES as string[]).includes(s)))];
     const cms = scopes.length === 1 && scopes[0] === "cms";
     const manage = scopes.length === 1 && scopes[0] === "manage";
+    // An app signing in as the person, such as Runlight for iPhone, which can do what they can.
+    const account = scopes.length === 1 && scopes[0] === "account";
     // A CMS plugin is for the site it runs on: one of the sites counting its admin's domain, or a new one for it.
     const host = siteHost(redirect);
     // As the tracker counts: a site that lists the domain, or the only site here when it lists none, which counts any.
     const local = runlight.sites.filter((s) => !runlight.remote(s.id));
     const counting = local.length === 1 && local[0]!.hostnames.length === 0 ? local : local.filter((s) => s.hostnames.includes(host));
 
-    if (!(await ctx.isOwner(asker()))) {
+    // Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can.
+    const allowed = (await ctx.isOwner(asker())) || (account && ctx.isReader ? await ctx.isReader(asker()) : false);
+    if (!allowed) {
       // Someone signed in who may only read would be sent to sign in again and again.
       if (ctx.isReader && (await ctx.isReader(asker()))) {
         const siteOnly = ctx.isSiteOnly ? await ctx.isSiteOnly(asker()) : false;
@@ -284,7 +301,7 @@ async function respond(ctx: OAuthContext, request: Request, path: string, url: U
         .map((k) => (form.get(k) !== null ? `<input type="hidden" name="${k}" value="${esc(form.get(k)!)}">` : ""))
         .join("") + (ctx.csrf ? `<input type="hidden" name="csrf" value="${esc(ctx.csrf())}">` : "");
       // The app names itself, so the page also shows where the answer goes, which it cannot fake.
-      const sendsTo = `<p class="note">${html("oauth.sendsTo", { host: `<strong>${esc(new URL(redirect).host)}</strong>` })}</p>`;
+      const sendsTo = `<p class="note">${html("oauth.sendsTo", { host: `<strong>${esc(destination(redirect))}</strong>` })}</p>`;
       if (cms) {
         if (!counting.length && !runlight.managedSites) {
           return page(html("oauth.addSiteTitle"), `<p>${html("oauth.addSite", { host: `<strong>${esc(host)}</strong>`, app: esc(client.name) })}</p>`, 400);
@@ -298,6 +315,17 @@ ${sendsTo}
 <form method="post" action="${esc(base)}/oauth/authorize">${hidden}
 <label>${html("app.site")}<select name="site">${choices}</select></label>
 <p class="note">${html("oauth.cmsNote", { app: esc(client.name) })}</p>
+<div class="buttons"><button type="submit" name="decision" value="deny" class="ghost">${html("oauth.deny")}</button><button type="submit" name="decision" value="allow">${html("oauth.allow")}</button></div></form>`,
+        );
+      }
+      if (account) {
+        return page(
+          html("oauth.connectTitle", { app: esc(client.name) }),
+          `<p>${html("oauth.accountIntro", { app: `<strong>${esc(client.name)}</strong>` })}</p>
+<p>${html("oauth.accountDetail")}</p>
+${sendsTo}
+<form method="post" action="${esc(base)}/oauth/authorize">${hidden}
+<p class="note">${html("oauth.accountNote", { app: esc(client.name) })}</p>
 <div class="buttons"><button type="submit" name="decision" value="deny" class="ghost">${html("oauth.deny")}</button><button type="submit" name="decision" value="allow">${html("oauth.allow")}</button></div></form>`,
         );
       }
@@ -348,9 +376,11 @@ ${sendsTo}
     }
     if (site && !runlight.site(site)) return back({ error: "invalid_request", error_description: "Unknown site" });
     if (manage && (!site || runlight.remote(site))) return back({ error: "invalid_request", error_description: "Pick the site to manage" });
+    // The person's own sign-in reaches the sites their account does, so it names none.
+    if (account) site = "";
     const code = randomId(32);
     const by = (await ctx.accountOf?.(asker())) ?? null;
-    const grant: Code = { client: clientId, redirect, challenge, site, scope: cms ? "cms" : manage ? "manage" : "read", expires: runlight.now() + CODE_MS, ...(by ? { by } : {}) };
+    const grant: Code = { client: clientId, redirect, challenge, site, scope: cms ? "cms" : manage ? "manage" : account ? "account" : "read", expires: runlight.now() + CODE_MS, ...(by ? { by } : {}) };
     await runlight.store.setSetting(`oauth-code:${await sha256(code)}`, JSON.stringify(grant));
     return back({ code });
   }
@@ -375,7 +405,9 @@ ${sendsTo}
       await runlight.store.setSetting(found.usedKey, stored ? JSON.stringify({ ...found.client, usedAt: runlight.now() }) : String(runlight.now()));
     }
     const secret = `rl_${randomId(20)}`;
-    const scope = grant.scope === "cms" ? "cms" : grant.scope === "manage" ? "manage" : "read";
+    const scope = grant.scope === "cms" ? "cms" : grant.scope === "manage" ? "manage" : grant.scope === "account" ? "account" : "read";
+    // Where there are accounts, an app's sign-in is a person's, so one allowed by nobody in particular cannot be made.
+    if (scope === "account" && ctx.accountOf && !grant.by) return oauthError("invalid_grant", "Sign in to Runlight to allow this app");
     // A CMS plugin's token is the site's dashboard key, which only opens its read-only dashboard there.
     const row: TokenRow = { id: randomId(), name: `${client.name ?? "An app"} (OAuth)`.slice(0, 100), site: grant.site, scope: scope === "cms" ? "embed" : scope, hash: await sha256(secret), hint: secret.slice(-4), createdAt: runlight.now(), lastUsedAt: null };
     await runlight.store.insertToken(row);

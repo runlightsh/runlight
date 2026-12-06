@@ -32735,19 +32735,64 @@
             "content-type": "application/json"
           },
           "body": {
-            "name": "X",
+            "name": "Every site",
             "scope": "manage"
           },
+          "capture": {
+            "every": "secret"
+          },
+          "advance": 1000,
           "expect": {
-            "status": 400,
+            "status": 201,
             "headers": {
               "content-type": "application/json",
               "cache-control": "no-store",
               "x-content-type-options": "nosniff"
             },
             "body": {
-              "error": "A token that changes settings is for one site. Pick the site.",
-              "code": "token_site"
+              "token": {
+                "id": "<id>",
+                "name": "Every site",
+                "site": "",
+                "scope": "manage",
+                "hint": "<hint>",
+                "createdAt": 1791288001000,
+                "lastUsedAt": null
+              },
+              "secret": "<secret>"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/tokens",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "name": "Sneaky",
+            "scope": "account"
+          },
+          "advance": 1000,
+          "expect": {
+            "status": 201,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "token": {
+                "id": "<id>",
+                "name": "Sneaky",
+                "site": "",
+                "scope": "read",
+                "hint": "<hint>",
+                "createdAt": 1791288002000,
+                "lastUsedAt": null
+              },
+              "secret": "<secret>"
             }
           }
         },
@@ -32810,6 +32855,7 @@
             "all": "secret",
             "allId": "token.id"
           },
+          "advance": 1000,
           "expect": {
             "status": 201,
             "headers": {
@@ -32824,7 +32870,7 @@
                 "site": "",
                 "scope": "read",
                 "hint": "<hint>",
-                "createdAt": 1791288000000,
+                "createdAt": 1791288003000,
                 "lastUsedAt": null
               },
               "secret": "<secret>"
@@ -32860,7 +32906,7 @@
                 "site": "blog",
                 "scope": "read",
                 "hint": "<hint>",
-                "createdAt": 1791288001000,
+                "createdAt": 1791288004000,
                 "lastUsedAt": null
               },
               "secret": "<secret>"
@@ -32898,7 +32944,7 @@
                 "site": "shop",
                 "scope": "manage",
                 "hint": "<hint>",
-                "createdAt": 1791288002000,
+                "createdAt": 1791288005000,
                 "lastUsedAt": null
               },
               "secret": "<secret>"
@@ -32926,7 +32972,7 @@
                   "site": "shop",
                   "scope": "manage",
                   "hint": "<hint>",
-                  "createdAt": 1791288002000,
+                  "createdAt": 1791288005000,
                   "lastUsedAt": null
                 },
                 {
@@ -32935,7 +32981,7 @@
                   "site": "blog",
                   "scope": "read",
                   "hint": "<hint>",
-                  "createdAt": 1791288001000,
+                  "createdAt": 1791288004000,
                   "lastUsedAt": null
                 },
                 {
@@ -32944,7 +32990,25 @@
                   "site": "",
                   "scope": "read",
                   "hint": "<hint>",
-                  "createdAt": 1791288000000,
+                  "createdAt": 1791288003000,
+                  "lastUsedAt": null
+                },
+                {
+                  "id": "<id>",
+                  "name": "Sneaky",
+                  "site": "",
+                  "scope": "read",
+                  "hint": "<hint>",
+                  "createdAt": 1791288002000,
+                  "lastUsedAt": null
+                },
+                {
+                  "id": "<id>",
+                  "name": "Every site",
+                  "site": "",
+                  "scope": "manage",
+                  "hint": "<hint>",
+                  "createdAt": 1791288001000,
                   "lastUsedAt": null
                 }
               ]
@@ -33328,7 +33392,7 @@
                 "value": 0,
                 "valueProp": "",
                 "currency": "USD",
-                "createdAt": 1791288002000
+                "createdAt": 1791288005000
               }
             }
           }
@@ -33392,7 +33456,7 @@
                   "value": 0,
                   "valueProp": "",
                   "currency": "USD",
-                  "createdAt": 1791288002000,
+                  "createdAt": 1791288005000,
                   "conversions": 0,
                   "visitors": 0,
                   "revenue": 0,
@@ -33794,7 +33858,7 @@
                 "id": "<hex>",
                 "site": "shop",
                 "name": "From the hub",
-                "createdAt": 1791288002000,
+                "createdAt": 1791288005000,
                 "path": "/runlight/share/<hex>"
               }
             }
@@ -33915,6 +33979,279 @@
           }
         },
         {
+          "method": "GET",
+          "path": "/api/token",
+          "headers": {
+            "authorization": "Bearer {{every}}"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "scope": "manage",
+              "site": ""
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/goals?site=shop",
+          "headers": {
+            "authorization": "Bearer {{every}}",
+            "content-type": "application/json"
+          },
+          "body": {
+            "name": "Every goal",
+            "kind": "event",
+            "match": "Every"
+          },
+          "expect": {
+            "status": 201,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "goal": {
+                "id": "<id>",
+                "site": "shop",
+                "name": "Every goal",
+                "kind": "event",
+                "match": "Every",
+                "clickBy": "",
+                "valueMode": "none",
+                "value": 0,
+                "valueProp": "",
+                "currency": "USD",
+                "createdAt": 1791288005000
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/goals?site=blog",
+          "headers": {
+            "authorization": "Bearer {{every}}",
+            "content-type": "application/json"
+          },
+          "body": {
+            "name": "Every goal",
+            "kind": "event",
+            "match": "Every"
+          },
+          "expect": {
+            "status": 201,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "goal": {
+                "id": "<id>",
+                "site": "blog",
+                "name": "Every goal",
+                "kind": "event",
+                "match": "Every",
+                "clickBy": "",
+                "valueMode": "none",
+                "value": 0,
+                "valueProp": "",
+                "currency": "USD",
+                "createdAt": 1791288005000
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/goals?site=nope",
+          "headers": {
+            "authorization": "Bearer {{every}}",
+            "content-type": "application/json"
+          },
+          "body": {
+            "name": "Every goal",
+            "kind": "event",
+            "match": "Every"
+          },
+          "expect": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "Unknown site",
+              "code": "unknown_site"
+            }
+          }
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/sites/blog",
+          "headers": {
+            "authorization": "Bearer {{every}}",
+            "content-type": "application/json"
+          },
+          "body": {
+            "name": "Every blog"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": {
+                "id": "blog",
+                "name": "Every blog",
+                "hostnames": [
+                  "blog.example.com"
+                ],
+                "timezone": "UTC"
+              }
+            }
+          }
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/sites/shop",
+          "headers": {
+            "authorization": "Bearer {{every}}",
+            "content-type": "application/json"
+          },
+          "body": {
+            "hostnames": [
+              "evil.example"
+            ]
+          },
+          "expect": {
+            "status": 403,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "A connected hub cannot change a site's domains",
+              "code": "hub_domains"
+            }
+          }
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/sites/nope",
+          "headers": {
+            "authorization": "Bearer {{every}}",
+            "content-type": "application/json"
+          },
+          "body": {
+            "name": "Nobody"
+          },
+          "expect": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "Unknown site",
+              "code": "unknown_site"
+            }
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/api/mail",
+          "headers": {
+            "authorization": "Bearer {{every}}",
+            "content-type": "application/json"
+          },
+          "body": {
+            "service": "webhook",
+            "url": "https://hooks.example.net/",
+            "from": "a@example.com"
+          },
+          "expect": {
+            "status": 403,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "A manage token changes only its own site's settings",
+              "code": "token_manage_only"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/tokens",
+          "headers": {
+            "authorization": "Bearer {{every}}",
+            "content-type": "application/json"
+          },
+          "body": {
+            "name": "More"
+          },
+          "expect": {
+            "status": 403,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "A manage token changes only its own site's settings",
+              "code": "token_manage_only"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/stats?site=shop&period=today&compare=off",
+          "headers": {
+            "authorization": "Bearer {{every}}"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "shop",
+              "range": {
+                "from": "2026-10-06",
+                "to": "2026-10-06",
+                "interval": "hour",
+                "timezone": "UTC"
+              },
+              "stats": {
+                "visitors": 1,
+                "visits": 1,
+                "pageviews": 1,
+                "viewsPerVisit": 1,
+                "bounceRate": 1,
+                "visitDuration": 0
+              }
+            }
+          }
+        },
+        {
           "method": "DELETE",
           "path": "/api/token",
           "headers": {
@@ -33972,8 +34309,8 @@
                   "site": "blog",
                   "scope": "read",
                   "hint": "<hint>",
-                  "createdAt": 1791288001000,
-                  "lastUsedAt": 1791288002000
+                  "createdAt": 1791288004000,
+                  "lastUsedAt": 1791288005000
                 },
                 {
                   "id": "<id>",
@@ -33981,8 +34318,26 @@
                   "site": "",
                   "scope": "read",
                   "hint": "<hint>",
-                  "createdAt": 1791288000000,
-                  "lastUsedAt": 1791288002000
+                  "createdAt": 1791288003000,
+                  "lastUsedAt": 1791288005000
+                },
+                {
+                  "id": "<id>",
+                  "name": "Sneaky",
+                  "site": "",
+                  "scope": "read",
+                  "hint": "<hint>",
+                  "createdAt": 1791288002000,
+                  "lastUsedAt": null
+                },
+                {
+                  "id": "<id>",
+                  "name": "Every site",
+                  "site": "",
+                  "scope": "manage",
+                  "hint": "<hint>",
+                  "createdAt": 1791288001000,
+                  "lastUsedAt": 1791288005000
                 }
               ]
             }
@@ -37391,7 +37746,8 @@
               "scopes_supported": [
                 "read",
                 "manage",
-                "cms"
+                "cms",
+                "account"
               ]
             }
           }
@@ -37429,7 +37785,8 @@
               "scopes_supported": [
                 "read",
                 "manage",
-                "cms"
+                "cms",
+                "account"
               ]
             }
           }
@@ -37497,7 +37854,7 @@
             },
             "body": {
               "error": "invalid_redirect_uri",
-              "error_description": "Register at least one https redirect address"
+              "error_description": "Register at least one https redirect address, or a native app's own scheme such as com.example.app:/callback"
             }
           }
         },
@@ -37526,7 +37883,7 @@
             },
             "body": {
               "error": "invalid_redirect_uri",
-              "error_description": "Register at least one https redirect address"
+              "error_description": "Register at least one https redirect address, or a native app's own scheme such as com.example.app:/callback"
             }
           }
         },
@@ -38936,6 +39293,7 @@
           "capture": {
             "mixed": "access_token"
           },
+          "advance": 1000,
           "expect": {
             "status": 200,
             "headers": {
@@ -38970,6 +39328,342 @@
             "body": {
               "scope": "read",
               "site": "shop"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/oauth/register",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "client_name": "Runlight for iPhone",
+            "redirect_uris": [
+              "sh.runlight.mac:/oauth",
+              "runlight:/oauth",
+              "sh.runlight.mac://oauth"
+            ]
+          },
+          "capture": {
+            "app": "client_id"
+          },
+          "expect": {
+            "status": 201,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff",
+              "access-control-allow-origin": "*",
+              "access-control-allow-methods": "GET, POST, OPTIONS",
+              "access-control-allow-headers": "authorization, content-type, mcp-protocol-version"
+            },
+            "body": {
+              "client_id": "eyJuIjoiUnVubGlnaHQgZm9yIGlQaG9uZSIsInIiOlsic2gucnVubGlnaHQubWFjOi9vYXV0aCJdLCJ0IjoxNzkxMjg4MzYxMDAwfQ.<hex>",
+              "client_name": "Runlight for iPhone",
+              "redirect_uris": [
+                "sh.runlight.mac:/oauth"
+              ],
+              "token_endpoint_auth_method": "none",
+              "grant_types": [
+                "authorization_code"
+              ],
+              "response_types": [
+                "code"
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/oauth/authorize?response_type=code&client_id={{app}}&redirect_uri=sh.runlight.mac%3A%2Foauth&code_challenge=o_UBuWlNRvSWwsVYJqrs5EQo89Jn7Cm_gk-BDYsu17Y&code_challenge_method=S256&scope=account",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "look": [
+            "wants to sign in to your Runlight as you",
+            "<strong>sh.runlight.mac</strong>"
+          ],
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "text/html",
+              "cache-control": "no-store",
+              "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; frame-ancestors 'none'",
+              "x-frame-options": "DENY",
+              "referrer-policy": "same-origin"
+            },
+            "found": [
+              true,
+              true
+            ]
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/oauth/authorize",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "form": {
+            "response_type": "code",
+            "client_id": "{{app}}",
+            "redirect_uri": "sh.runlight.mac:/oauth",
+            "code_challenge": "o_UBuWlNRvSWwsVYJqrs5EQo89Jn7Cm_gk-BDYsu17Y",
+            "code_challenge_method": "S256",
+            "scope": "account",
+            "state": "s7",
+            "decision": "allow",
+            "site": "blog"
+          },
+          "capture": {
+            "code7": "header:location~code=([a-f0-9]+)"
+          },
+          "expect": {
+            "status": 303,
+            "headers": {
+              "cache-control": "no-store",
+              "location": "sh.runlight.mac:/oauth?code=<value>&state=s7"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/oauth/token",
+          "form": {
+            "grant_type": "authorization_code",
+            "code": "{{code7}}",
+            "client_id": "{{app}}",
+            "redirect_uri": "sh.runlight.mac:/oauth",
+            "code_verifier": "conformance-verifier-0123456789-abcdefghijklmnopqrstuvwxyz"
+          },
+          "capture": {
+            "phone": "access_token"
+          },
+          "advance": 1000,
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff",
+              "access-control-allow-origin": "*",
+              "access-control-allow-methods": "GET, POST, OPTIONS",
+              "access-control-allow-headers": "authorization, content-type, mcp-protocol-version"
+            },
+            "body": {
+              "access_token": "<access_token>",
+              "token_type": "Bearer",
+              "scope": "account"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/token",
+          "headers": {
+            "authorization": "Bearer {{phone}}"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "scope": "account",
+              "site": "",
+              "role": "owner"
+            }
+          }
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/sites/shop",
+          "headers": {
+            "authorization": "Bearer {{phone}}",
+            "content-type": "application/json"
+          },
+          "body": {
+            "name": "From the phone"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": {
+                "id": "shop",
+                "name": "From the phone",
+                "hostnames": [
+                  "shop.example.com"
+                ],
+                "timezone": "UTC"
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/goals?site=shop",
+          "headers": {
+            "authorization": "Bearer {{phone}}",
+            "content-type": "application/json"
+          },
+          "body": {
+            "name": "Phone goal",
+            "kind": "event",
+            "match": "Phone"
+          },
+          "expect": {
+            "status": 201,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "goal": {
+                "id": "<id>",
+                "site": "shop",
+                "name": "Phone goal",
+                "kind": "event",
+                "match": "Phone",
+                "clickBy": "",
+                "valueMode": "none",
+                "value": 0,
+                "valueProp": "",
+                "currency": "USD",
+                "createdAt": 1791288362000
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/stats?site=shop&period=today&compare=off",
+          "headers": {
+            "authorization": "Bearer {{phone}}"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "shop",
+              "range": {
+                "from": "2026-10-06",
+                "to": "2026-10-06",
+                "interval": "hour",
+                "timezone": "UTC"
+              },
+              "stats": {
+                "visitors": 0,
+                "visits": 0,
+                "pageviews": 0,
+                "viewsPerVisit": 0,
+                "bounceRate": 0,
+                "visitDuration": 0
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/tokens",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "tokens": [
+                {
+                  "id": "<id>",
+                  "name": "Runlight for iPhone (OAuth)",
+                  "site": "",
+                  "scope": "account",
+                  "hint": "<hint>",
+                  "createdAt": 1791288362000,
+                  "lastUsedAt": 1791288362000
+                },
+                {
+                  "id": "<id>",
+                  "name": "Claude (OAuth)",
+                  "site": "shop",
+                  "scope": "read",
+                  "hint": "<hint>",
+                  "createdAt": 1791288361000,
+                  "lastUsedAt": 1791288361000
+                },
+                {
+                  "id": "<id>",
+                  "name": "Claude (OAuth)",
+                  "site": "shop",
+                  "scope": "manage",
+                  "hint": "<hint>",
+                  "createdAt": 1791288360000,
+                  "lastUsedAt": 1791288360000
+                },
+                {
+                  "id": "<id>",
+                  "name": "Claude (OAuth)",
+                  "site": "blog",
+                  "scope": "read",
+                  "hint": "<hint>",
+                  "createdAt": 1791288000000,
+                  "lastUsedAt": 1791288360000
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/token",
+          "headers": {
+            "authorization": "Bearer {{phone}}"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "ok": true
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/token",
+          "headers": {
+            "authorization": "Bearer {{phone}}"
+          },
+          "expect": {
+            "status": 401,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "Unauthorized",
+              "code": "unauthorized"
             }
           }
         },
@@ -39040,7 +39734,8 @@
               "scopes_supported": [
                 "read",
                 "manage",
-                "cms"
+                "cms",
+                "account"
               ]
             }
           }
@@ -76751,7 +77446,7 @@
             },
             "body": {
               "error": "invalid_redirect_uri",
-              "error_description": "Register at least one https redirect address"
+              "error_description": "Register at least one https redirect address, or a native app's own scheme such as com.example.app:/callback"
             }
           }
         },

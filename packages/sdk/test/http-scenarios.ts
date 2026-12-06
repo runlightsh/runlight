@@ -811,10 +811,11 @@ const TOKENS: Scenario[] = [
       hit({ k: "pageview", u: "https://shop.example.com/", i: "b1" }, "203.0.113.2"),
       post("/api/tokens", { name: "  " }),
       post("/api/tokens", { name: "X", site: "nope" }),
-      post("/api/tokens", { name: "X", scope: "manage" }),
+      later(1000, { ...post("/api/tokens", { name: "Every site", scope: "manage" }), capture: { every: "secret" } }),
+      later(1000, post("/api/tokens", { name: "Sneaky", scope: "account" })),
       post("/api/tokens", { name: "X" }, { "content-type": "text/plain" }),
       post("/api/tokens", { name: "X" }, { ...auth, "content-type": "text/plain" }),
-      { ...post("/api/tokens", { name: "Everything" }), capture: { all: "secret", allId: "token.id" } },
+      later(1000, { ...post("/api/tokens", { name: "Everything" }), capture: { all: "secret", allId: "token.id" } }),
       later(1000, { ...post("/api/tokens", { name: "Blog only", site: "blog" }), capture: { blog: "secret" } }),
       later(1000, { ...post("/api/tokens", { name: "Hub", site: "shop", scope: "manage" }), capture: { hub: "secret", hubId: "token.id" } }),
       get("/api/tokens"),
@@ -850,6 +851,17 @@ const TOKENS: Scenario[] = [
       post("/api/reports", { email: "hub@example.com" }, asJson("{{hub}}")),
       getAs("/api/stats?period=today&compare=off", as("{{hub}}")),
       getAs("/api/sites", as("{{hub}}")),
+      // A manage token for every site changes any one of them, but nothing install-wide.
+      getAs("/api/token", as("{{every}}")),
+      post("/api/goals?site=shop", { name: "Every goal", kind: "event", match: "Every" }, asJson("{{every}}")),
+      post("/api/goals?site=blog", { name: "Every goal", kind: "event", match: "Every" }, asJson("{{every}}")),
+      post("/api/goals?site=nope", { name: "Every goal", kind: "event", match: "Every" }, asJson("{{every}}")),
+      patch("/api/sites/blog", { name: "Every blog" }, asJson("{{every}}")),
+      patch("/api/sites/shop", { hostnames: ["evil.example"] }, asJson("{{every}}")),
+      patch("/api/sites/nope", { name: "Nobody" }, asJson("{{every}}")),
+      put("/api/mail", { service: "webhook", url: "https://hooks.example.net/", from: "a@example.com" }, asJson("{{every}}")),
+      post("/api/tokens", { name: "More" }, asJson("{{every}}")),
+      getAs("/api/stats?site=shop&period=today&compare=off", as("{{every}}")),
       // The hub disconnects: its token deletes itself.
       del("/api/token", as("{{hub}}")),
       getAs("/api/token", as("{{hub}}")),
@@ -984,6 +996,9 @@ const MCP: Scenario[] = [
   },
 ];
 
+/** Where a native app is sent back to: its own scheme, named for a domain it owns, as RFC 8252 describes. */
+const APP_CALLBACK = "sh.runlight.mac:/oauth";
+
 const OAUTH: Scenario[] = [
   {
     name: "OAuth: discovery, registration, consent, and tokens",
@@ -1068,8 +1083,25 @@ const OAUTH: Scenario[] = [
         look: ["<strong>Claude</strong> wants to read", "change its settings", "wants to count", "A new site for"],
       },
       { method: "POST", path: "/oauth/authorize", headers: auth, form: { response_type: "code", client_id: "{{client}}", redirect_uri: CALLBACK, code_challenge: CHALLENGE, code_challenge_method: "S256", scope: "manage cms", decision: "allow", site: "shop" }, capture: { code6: "header:location~code=([a-f0-9]+)" } },
-      { method: "POST", path: "/oauth/token", form: { grant_type: "authorization_code", code: "{{code6}}", client_id: "{{client}}", redirect_uri: CALLBACK, code_verifier: VERIFIER }, capture: { mixed: "access_token" } },
+      later(1000, { method: "POST", path: "/oauth/token", form: { grant_type: "authorization_code", code: "{{code6}}", client_id: "{{client}}", redirect_uri: CALLBACK, code_verifier: VERIFIER }, capture: { mixed: "access_token" } }),
       getAs("/api/token", as("{{mixed}}")),
+      // An app on a phone signs in as the person, sent back to its own scheme. With no accounts here, that is the owner.
+      { method: "POST", path: "/oauth/register", headers: { "content-type": "application/json" }, body: { client_name: "Runlight for iPhone", redirect_uris: [APP_CALLBACK, "runlight:/oauth", "sh.runlight.mac://oauth"] }, capture: { app: "client_id" } },
+      {
+        method: "GET",
+        path: `/oauth/authorize?response_type=code&client_id={{app}}&redirect_uri=${encodeURIComponent(APP_CALLBACK)}&code_challenge=${CHALLENGE}&code_challenge_method=S256&scope=account`,
+        headers: auth,
+        look: ["wants to sign in to your Runlight as you", "<strong>sh.runlight.mac</strong>"],
+      },
+      { method: "POST", path: "/oauth/authorize", headers: auth, form: { response_type: "code", client_id: "{{app}}", redirect_uri: APP_CALLBACK, code_challenge: CHALLENGE, code_challenge_method: "S256", scope: "account", state: "s7", decision: "allow", site: "blog" }, capture: { code7: "header:location~code=([a-f0-9]+)" } },
+      later(1000, { method: "POST", path: "/oauth/token", form: { grant_type: "authorization_code", code: "{{code7}}", client_id: "{{app}}", redirect_uri: APP_CALLBACK, code_verifier: VERIFIER }, capture: { phone: "access_token" } }),
+      getAs("/api/token", as("{{phone}}")),
+      patch("/api/sites/shop", { name: "From the phone" }, asJson("{{phone}}")),
+      post("/api/goals?site=shop", { name: "Phone goal", kind: "event", match: "Phone" }, asJson("{{phone}}")),
+      getAs("/api/stats?site=shop&period=today&compare=off", as("{{phone}}")),
+      get("/api/tokens"),
+      del("/api/token", as("{{phone}}")),
+      getAs("/api/token", as("{{phone}}")),
       { method: "GET", path: "/oauth/nothing" },
     ],
   },

@@ -370,7 +370,7 @@ export interface ApiToken {
   /** "" for every site. */
   site: string;
   /** "manage" also changes its site's settings, for a Runlight hub; "embed" only opens its site's dashboard inside a CMS. */
-  scope?: "read" | "manage" | "embed";
+  scope?: "read" | "manage" | "embed" | "account";
   hint: string;
   createdAt: number;
   lastUsedAt: number | null;

@@ -21,7 +21,6 @@ async function app() {
 
 test("a manage token changes its own site's settings and nothing else", async () => {
   const { call, make } = await app();
-  assert.equal((await call("POST", "/api/tokens", "owner", { name: "Hub", scope: "manage" })).status, 400, "a manage token is for one site");
   const manage = await make("manage", "blog");
 
   assert.deepEqual((await call("GET", "/api/token", manage)).body, { scope: "manage", site: "blog" });

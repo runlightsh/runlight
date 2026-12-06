@@ -5,6 +5,7 @@ import { emailLogo } from "../brand.js";
  */
 import type { Runlight, RequestContext } from "../runlight.js";
 import type { TokenRow } from "../store.js";
+import { sha256 } from "../hash.js";
 import { AccountError, Accounts, Lockout, SESSION_COOKIE, SESSION_MS, Throttle, otpauthUri, type Invite, type Role, type User } from "./auth.js";
 import { randomBytes, base64url, sameText } from "./crypto.js";
 import { acceptedLanguage, translator } from "../messages.js";
@@ -56,6 +57,10 @@ const DEVICE_COOKIE = "runlight_device";
 const MAX_BODY_BYTES = 64 * 1024;
 /** Who made each token, kept beside it as a setting, so removing someone or making them a viewer deletes them. */
 const MADE_BY = "token-by:";
+/** An app sign-in's mark, signed as a session is (Accounts.appMark), kept beside its token. */
+const APP_MARK = "token-mark:";
+/** The prefix every API token starts with. */
+const TOKEN_PREFIX = "rl_";
 
 function readCookie(request: Request, name: string): string {
   for (const part of (request.headers.get("cookie") ?? "").split(";")) {
@@ -123,9 +128,16 @@ export function accountsWeb(options: AccountsWebOptions): AccountsWeb {
     }
   };
 
-  const signedIn = async (request: Request) => {
+  // Each request is looked up once, since its rights are asked about several times.
+  const seen = new WeakMap<Request, Promise<User | null>>();
+  const signedIn = (request: Request): Promise<User | null> => {
+    let found = seen.get(request);
+    if (!found) seen.set(request, (found = whoIsSignedIn(request)));
+    return found;
+  };
+  const whoIsSignedIn = async (request: Request): Promise<User | null> => {
     const value = readCookie(request, SESSION_COOKIE);
-    if (!value) return null;
+    if (!value) return appSignedIn(request);
     // A cookie that is not valid percent-encoding is nobody's session, never an error.
     let decoded: string;
     try {
@@ -136,11 +148,32 @@ export function accountsWeb(options: AccountsWebOptions): AccountsWeb {
     return accounts.fromSession(decoded, now());
   };
 
-  const dropTokensOf = async (id: string) => {
+  /**
+   * Someone signed in through an app: a token of the account scope, sent as a bearer, acts as the account
+   * that allowed it, for as long as that account's sessions would last.
+   */
+  const appSignedIn = async (request: Request): Promise<User | null> => {
+    const header = request.headers.get("authorization") ?? "";
+    const given = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
+    if (!given.startsWith(TOKEN_PREFIX)) return null;
+    const row = await store.tokenByHash(await sha256(given));
+    if (!row || row.scope !== "account") return null;
+    const [by, mark] = await Promise.all([store.setting(`${MADE_BY}${row.id}`), store.setting(`${APP_MARK}${row.id}`)]);
+    if (!by || !mark) return null;
+    const user = await accounts.fromAppMark(by, row.id, mark);
+    // At most once a minute, so an app checking every few seconds does not write each time.
+    if (user && (row.lastUsedAt === null || now() - row.lastUsedAt > 60_000)) await store.touchToken(row.id, now());
+    return user;
+  };
+
+  const dropTokensOf = async (id: string, keepAppSignIns = false) => {
     for (const { key, value } of await store.settingsStartingWith(MADE_BY)) {
       if (value !== id) continue;
-      await store.deleteToken(key.slice(MADE_BY.length));
+      const token = key.slice(MADE_BY.length);
+      if (keepAppSignIns && (await store.setting(`${APP_MARK}${token}`))) continue;
+      await store.deleteToken(token);
       await store.setSetting(key, null);
+      await store.setSetting(`${APP_MARK}${token}`, null);
     }
   };
 
@@ -554,8 +587,9 @@ export function accountsWeb(options: AccountsWebOptions): AccountsWeb {
         const role = roleOf(input.role);
         if (!role) return coded("Pick admin, member, or viewer", "role_needed", 400);
         const changed = await accounts.setRole(match[1]!, role);
-        // A viewer changes nothing, so the tokens they made before go too.
-        if (role === "viewer") await dropTokensOf(match[1]!);
+        // A viewer changes nothing, so the tokens they made before go too. Their apps' sign-ins stay, since
+        // those act as the person and so now only read.
+        if (role === "viewer") await dropTokensOf(match[1]!, true);
         return reply({ person: person(changed) });
       } catch (error) {
         if (error instanceof AccountError) return coded(error.message, error.code, error.code === "unknown_account" ? 404 : error.code === "owner_protected" ? 403 : 400, error.params);
@@ -585,9 +619,15 @@ export function accountsWeb(options: AccountsWebOptions): AccountsWeb {
     },
     accountOf: async (request) => (await signedIn(request))?.id ?? null,
     // A viewer makes no tokens; someone removed or made a viewer since allowing an app gets none for it.
+    // An app's sign-in is the exception: it acts as the person, so anyone may sign in to an app.
     async tokenMade(token, by) {
       const user = await accounts.byId(by);
-      if (!user || user.site !== undefined || user.role === "viewer") return false;
+      if (!user) return false;
+      if (token.scope === "account") {
+        await store.setSetting(`${APP_MARK}${token.id}`, await accounts.appMark(user, token.id));
+      } else if (user.site !== undefined || user.role === "viewer") {
+        return false;
+      }
       await store.setSetting(`${MADE_BY}${token.id}`, by);
       return true;
     },

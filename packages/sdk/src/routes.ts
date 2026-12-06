@@ -548,6 +548,14 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
   /** Whether this request acts as the owner. "read" is someone signed in who may only read, such as a viewer. */
   async function canRead(request: Request): Promise<boolean | "unconfigured" | "read"> {
     if (managed.has(request)) return true;
+    // An app signed in where there are no accounts was allowed by the owner, so it acts as the owner.
+    if (!web) {
+      const app = await appToken(request);
+      if (app) {
+        if (app.lastUsedAt === null || runlight.now() - app.lastUsedAt > 60_000) await runlight.store.touchToken(app.id, runlight.now());
+        return true;
+      }
+    }
     if (options.authorize || web) {
       // A script's bearer token still has full access beside the sign-ins.
       const given = bearer(request);
@@ -576,17 +584,33 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
     return Boolean(cookie) && constantTimeEqual(cookie, await cookieValue(token));
   }
 
-  /** An API token from the bearer header: read-only, and maybe limited to one site. */
+  /**
+   * An API token from the bearer header: read-only, and maybe limited to one site. An app's sign-in
+   * (the account scope) is not one: it acts as a person, so it is answered as a sign-in (appToken).
+   */
   async function apiToken(request: Request): Promise<TokenRow | null> {
     const given = bearer(request);
     if (!given.startsWith(TOKEN_PREFIX)) return null;
     await runlight.init();
     const row = await runlight.store.tokenByHash(await sha256(given));
-    if (!row) return null;
+    if (!row || row.scope === "account") return null;
     const now = runlight.now();
     // At most once a minute, so a busy assistant does not write on every call.
     if (row.lastUsedAt === null || now - row.lastUsedAt > 60_000) await runlight.store.touchToken(row.id, now);
     return row;
+  }
+
+  /**
+   * An app's sign-in from the bearer header: a token Sign in with Runlight made, which acts as the account
+   * that allowed it. Where there are accounts, the account side answers who that is; where there are none,
+   * only the owner could allow it, so it acts as the owner.
+   */
+  async function appToken(request: Request): Promise<TokenRow | null> {
+    const given = bearer(request);
+    if (!given.startsWith(TOKEN_PREFIX)) return null;
+    await runlight.init();
+    const row = await runlight.store.tokenByHash(await sha256(given));
+    return row?.scope === "account" ? row : null;
   }
 
   /** Who may read stats: the owner (true), an API token or a read-only sign-in, or nobody. */
@@ -1298,7 +1322,10 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
       const site = String(body.site ?? "");
       if (site && !runlight.sites.some((s) => s.id === site)) return coded("Unknown site", "unknown_site", 404);
       const scope = body.scope === "manage" ? "manage" : body.scope === "embed" ? "embed" : "read";
-      if (scope === "manage" && !site) return coded("A token that changes settings is for one site. Pick the site.", "token_site", 400);
+      // A token that changes every site is as strong as an admin over them, so only the owner or an admin makes one.
+      if (scope === "manage" && !site && (members.has(request) || (await restricted(request)))) {
+        return coded("Only the owner or an admin can make a token that changes every site", "token_all_sites", 403);
+      }
       if (scope === "embed" && !site) return coded("A dashboard key is for one site. Pick the site.", "embed_site", 400);
       const secret = `${TOKEN_PREFIX}${randomId(20)}`;
       const row: TokenRow = { id: randomId(), name, site, scope, hash: await sha256(secret), hint: secret.slice(-4), createdAt: runlight.now(), lastUsedAt: null };
@@ -1330,7 +1357,9 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
       const read = request.method === "GET" && sharedPath(path);
       const assistant = (path === "/api/assistant" && request.method === "GET") || (path === "/api/assistant/chat" && request.method === "POST");
       const manage = scoped.role === "member" && managePath(request.method, path);
-      if (!read && !assistant && !manage) return coded("Your account only has access to its assigned site", "site_access", 403);
+      // An app signed in as the account asks who it is, and signs itself out, which says nothing of other sites.
+      const own = path === "/api/token" && (request.method === "GET" || request.method === "DELETE");
+      if (!read && !assistant && !manage && !own) return coded("Your account only has access to its assigned site", "site_access", 403);
       if (path === "/api/assistant/chat") {
         const body = await request.clone().json().catch(() => null) as Record<string, unknown> | null;
         if (!body || body.site !== scoped.site) return coded("Unknown site", "unknown_site", 404);
@@ -1358,15 +1387,20 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
       return json({ name: "runlight", version: VERSION, api: API_VERSION, ...IMPLEMENTATION });
     }
 
-    // A hub asks what its token may do before offering to change anything.
+    // A hub asks what its token may do before offering to change anything, and an app who it is signed in as.
     if (path === "/api/token" && request.method === "GET") {
       const token = await apiToken(request);
-      if (!token) return denied(false);
-      return json({ scope: token.scope, site: token.site });
+      if (token) return json({ scope: token.scope, site: token.site });
+      if (!(await appToken(request))) return denied(false);
+      // Where there are accounts, the person it acts as; where there are none, the owner.
+      const user = web ? await web.signedIn(request) : null;
+      if (web && !user) return denied(false);
+      return json({ scope: "account", site: user?.site ?? "", role: user?.role ?? "owner", ...(user ? { email: user.email } : {}) });
     }
-    // A token can delete itself, which a hub does when it disconnects a site or gets a new token.
+    // A token can delete itself, which a hub does when it disconnects a site or gets a new token, and an
+    // app does when someone signs out of it.
     if (path === "/api/token" && request.method === "DELETE") {
-      const token = await apiToken(request);
+      const token = (await apiToken(request)) ?? (await appToken(request));
       if (!token) return denied(false);
       await runlight.store.deleteToken(token.id);
       return json({ ok: true });
@@ -1439,14 +1473,22 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
     if (token?.scope === "manage" && managePath(request.method, path)) {
       const asked = url.searchParams.get("site");
       const siteMatch = /^\/api\/sites\/([^/]+)$/.exec(path);
-      if ((asked && asked !== token.site) || (siteMatch && decodePart(siteMatch[1]!) !== token.site)) return coded("Unknown site", "unknown_site", 404);
+      const target = siteMatch ? decodePart(siteMatch[1]!) : asked;
+      if (!token.site) {
+        // A token for every site changes one site at a time, and only the sites that live here.
+        if (target && (!runlight.site(target) || runlight.remote(target))) return coded("Unknown site", "unknown_site", 404);
+      } else if ((asked && asked !== token.site) || (siteMatch && decodePart(siteMatch[1]!) !== token.site)) {
+        return coded("Unknown site", "unknown_site", 404);
+      }
       if (siteMatch && isJson(request)) {
         // Where a site lives stays with its owner: a hub may rename it, never move it.
         const body = (await request.clone().json().catch(() => null)) as Record<string, unknown> | null;
         if (body && body.hostnames !== undefined) return coded("A connected hub cannot change a site's domains", "hub_domains", 403);
       }
-      url = new URL(url);
-      url.searchParams.set("site", token.site);
+      if (token.site) {
+        url = new URL(url);
+        url.searchParams.set("site", token.site);
+      }
       managed.set(request, token);
     }
     // A token this install made that tries a change it may not make is known, just not allowed, as for a viewer.

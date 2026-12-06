@@ -641,6 +641,21 @@ export class Accounts {
     return sameText(await this.sign(`${id}.${expires}`, this.sessionKey(user)), signature) ? user : null;
   }
 
+  /**
+   * A mark for an app's sign-in token, signed as a session is, so whatever ends the account's sessions
+   * (a new password, two-factor switched on or off, signing out everywhere) ends the app's sign-in too.
+   */
+  async appMark(user: User, token: string): Promise<string> {
+    return this.sign(`app.${token}`, this.sessionKey(user));
+  }
+
+  /** The account an app's sign-in token acts as, while its mark still holds, or null. */
+  async fromAppMark(id: string, token: string, mark: string): Promise<User | null> {
+    const user = await this.byId(id);
+    if (!user) return null;
+    return sameText(await this.sign(`app.${token}`, this.sessionKey(user)), mark) ? user : null;
+  }
+
   /** Ends every session an account has, in every browser, as signing out does. */
   async endSessions(id: string): Promise<void> {
     await this.init();
