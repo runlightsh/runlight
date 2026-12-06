@@ -24,8 +24,9 @@ module Runlight
   # the site's agents key, so connecting fills in the plugin's settings.
   #
   # The context the routes pass is a Hash: "runlight", "base", "isOwner" (callable(request) giving a bool), and
-  # optionally "signIn" (String), "isReader" (callable(request) giving a bool), "accountOf" (callable(request)
-  # giving an account id or nil), "tokenMade" (callable(token, by) giving a bool), and "csrf" (callable giving the
+  # optionally "signIn" (String), "isReader" (callable(request) giving a bool), "personal" (whether Runlight's own
+  # accounts are on, so an app's sign-in acts as the person who allowed it rather than as the owner), "accountOf"
+  # (callable(request) giving an account id or nil), "tokenMade" (callable(token, by) giving a bool), and "csrf" (callable giving the
   # token the consent form sends back in its csrf field).
   module OAuth
     CODE_MS = 5 * 60_000
@@ -226,8 +227,9 @@ module Runlight
         local = runlight.sites.select { |s| runlight.remote(s["id"]).nil? }
         counting = local.length == 1 && local[0]["hostnames"].empty? ? local : local.select { |s| s["hostnames"].include?(host) }
 
-        # Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can.
-        allowed = ctx["isOwner"].call(request) || (account && ctx["isReader"] ? ctx["isReader"].call(request) : false)
+        # Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can. Where
+        # there are no accounts it acts as the owner instead, so there only the owner may allow it.
+        allowed = ctx["isOwner"].call(request) || (account && ctx["personal"] && ctx["isReader"] ? ctx["isReader"].call(request) : false)
         unless allowed
           # Someone signed in who may only read would be sent to sign in again and again.
           if ctx["isReader"]&.call(request)
@@ -281,8 +283,8 @@ module Runlight
           if account
             return page.call(
               h.call("oauth.connectTitle", { "app" => esc(name) }),
-              "<p>#{h.call("oauth.accountIntro", { "app" => "<strong>#{esc(name)}</strong>" })}</p>\n" \
-              "<p>#{h.call("oauth.accountDetail")}</p>\n" \
+              "<p>#{h.call(ctx["personal"] ? "oauth.accountIntro" : "oauth.ownerIntro", { "app" => "<strong>#{esc(name)}</strong>" })}</p>\n" \
+              "<p>#{h.call(ctx["personal"] ? "oauth.accountDetail" : "oauth.ownerDetail")}</p>\n" \
               "#{sends_to}\n" \
               "<form method=\"post\" action=\"#{esc(base)}/oauth/authorize\">#{hidden}\n" \
               "<p class=\"note\">#{h.call("oauth.accountNote", { "app" => esc(name) })}</p>\n" \

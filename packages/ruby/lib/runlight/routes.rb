@@ -193,6 +193,9 @@ module Runlight
           !session_scope(r)&.dig("site").nil? || (authorize.nil? ? (web ? web.access(r) == "read" : false) : authorize.call(r) == "read")
         end,
         "isSiteOnly" => ->(r) { !session_scope(r)&.dig("site").nil? },
+        # Whether Runlight's own accounts are on, so an app's sign-in acts as the person who allowed it. Without them
+        # it acts as the owner.
+        "personal" => !web.nil?,
       }
       oauth["signIn"] = @sign_in if !@sign_in.nil? && @sign_in != ""
       oauth["accountOf"] = @account_of unless @account_of.nil?

@@ -72,7 +72,7 @@ class AccountsAppAccessTest < RoutesTestCase
     site = rl.add_site({ "name" => "Blog", "hostnames" => ["blog.example"] })
     signed = sign_in_app(handler, { "authorization" => "Bearer secret" })
     assert_equal "account", signed["scope"]
-    assert_match(%r{Runlight for iPhone</strong> wants to sign in to your Runlight as you}, signed["consent"])
+    assert_match(%r{Runlight for iPhone</strong> wants to sign in to this Runlight as its owner}, signed["consent"])
     assert_match(%r{sends you back to <strong>sh\.runlight\.mac</strong>}, signed["consent"], "the page names the app it goes back to")
 
     as = { "authorization" => "Bearer #{signed["token"]}" }
@@ -180,5 +180,40 @@ class AccountsAppAccessTest < RoutesTestCase
     assert_equal 403, json.call(every, "POST", "/api/tokens", { "name" => "More", "site" => "" }).status, "never makes tokens"
     refute_equal 200, json.call(every, "GET", "/api/people").status, "never sees people"
     assert_equal "Alpha two", rl.site(alpha["id"])["name"]
+  end
+
+  def test_inside_a_host_app_with_no_accounts_only_the_owner_can_sign_an_app_in_since_its_sign_in_acts_as_the_owner
+    # As in a CMS: the host's own check says who may read and who owns it.
+    rl = RoutesMake.runlight({ "managedSites" => true })
+    authorize = lambda do |r|
+      case r.headers.get("cookie")
+      when "owner" then true
+      when "viewer" then "read"
+      else false
+      end
+    end
+    routes = rl.routes({ "signIn" => "/login", "authorize" => authorize })
+    handler = ->(r) { routes.handle(r) }
+    rl.add_site({ "name" => "Blog", "hostnames" => ["blog.example"] })
+    registered = handler.call(req("/runlight/oauth/register", "POST", { "content-type" => "application/json" },
+                                  Json.encode({ "client_name" => "Runlight for iPhone", "redirect_uris" => [APP] })))
+    client_id = body_of(registered)["client_id"]
+    params = SearchParams.new({
+      "response_type" => "code", "client_id" => client_id, "redirect_uri" => APP, "scope" => "account",
+      "code_challenge" => "a" * 43, "code_challenge_method" => "S256",
+    }).to_s
+
+    viewer = handler.call(req("/runlight/oauth/authorize?#{params}", "GET", { "cookie" => "viewer" }))
+    assert_equal 403, viewer.status, "a viewer cannot hand an app the owner's rights"
+    forced = handler.call(req("/runlight/oauth/authorize", "POST", { "cookie" => "viewer", "origin" => ORIGIN, "content-type" => "application/x-www-form-urlencoded" },
+                              "#{params}&decision=allow"))
+    assert_equal 403, forced.status, "nor by posting the consent form itself"
+    assert_nil forced.headers.get("location")
+
+    owner = handler.call(req("/runlight/oauth/authorize?#{params}", "GET", { "cookie" => "owner" }))
+    assert_equal 200, owner.status
+    page = owner.text
+    assert_match(/wants to sign in to this Runlight as its owner/, page, "the owner is told it acts as the owner")
+    refute_match(/Changing your password/, page, "and promised nothing about passwords, which the host keeps")
   end
 end
