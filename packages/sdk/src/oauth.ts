@@ -180,6 +180,11 @@ export interface OAuthContext {
   signIn?: string;
   /** Whether the request comes from someone signed in who may only read, such as a viewer. */
   isReader?: (request: Request) => Promise<boolean>;
+  /**
+   * Whether Runlight's own accounts are on, so an app's sign-in (the account scope) acts as the person who allowed it.
+   * Without them it acts as the owner, so only the owner may allow one.
+   */
+  personal?: boolean;
   /** Whether the request comes from an account kept to one site, which connects no apps and is told so in its own words. */
   isSiteOnly?: (request: Request) => Promise<boolean>;
   /** The account a request comes from, where the app has accounts. */
@@ -283,8 +288,9 @@ async function respond(ctx: OAuthContext, request: Request, path: string, url: U
     const local = runlight.sites.filter((s) => !runlight.remote(s.id));
     const counting = local.length === 1 && local[0]!.hostnames.length === 0 ? local : local.filter((s) => s.hostnames.includes(host));
 
-    // Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can.
-    const allowed = (await ctx.isOwner(asker())) || (account && ctx.isReader ? await ctx.isReader(asker()) : false);
+    // Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can. Where
+    // there are no accounts it acts as the owner instead, so there only the owner may allow it.
+    const allowed = (await ctx.isOwner(asker())) || (account && ctx.personal && ctx.isReader ? await ctx.isReader(asker()) : false);
     if (!allowed) {
       // Someone signed in who may only read would be sent to sign in again and again.
       if (ctx.isReader && (await ctx.isReader(asker()))) {
@@ -322,8 +328,8 @@ ${sendsTo}
       if (account) {
         return page(
           html("oauth.connectTitle", { app: esc(client.name) }),
-          `<p>${html("oauth.accountIntro", { app: `<strong>${esc(client.name)}</strong>` })}</p>
-<p>${html("oauth.accountDetail")}</p>
+          `<p>${html(ctx.personal ? "oauth.accountIntro" : "oauth.ownerIntro", { app: `<strong>${esc(client.name)}</strong>` })}</p>
+<p>${html(ctx.personal ? "oauth.accountDetail" : "oauth.ownerDetail")}</p>
 ${sendsTo}
 <form method="post" action="${esc(base)}/oauth/authorize">${hidden}
 <p class="note">${html("oauth.accountNote", { app: esc(client.name) })}</p>

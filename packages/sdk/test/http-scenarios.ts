@@ -1091,7 +1091,7 @@ const OAUTH: Scenario[] = [
         method: "GET",
         path: `/oauth/authorize?response_type=code&client_id={{app}}&redirect_uri=${encodeURIComponent(APP_CALLBACK)}&code_challenge=${CHALLENGE}&code_challenge_method=S256&scope=account`,
         headers: auth,
-        look: ["wants to sign in to your Runlight as you", "<strong>sh.runlight.mac</strong>"],
+        look: ["wants to sign in to this Runlight as its owner", "<strong>sh.runlight.mac</strong>"],
       },
       { method: "POST", path: "/oauth/authorize", headers: auth, form: { response_type: "code", client_id: "{{app}}", redirect_uri: APP_CALLBACK, code_challenge: CHALLENGE, code_challenge_method: "S256", scope: "account", state: "s7", decision: "allow", site: "blog" }, capture: { code7: "header:location~code=([a-f0-9]+)" } },
       later(1000, { method: "POST", path: "/oauth/token", form: { grant_type: "authorization_code", code: "{{code7}}", client_id: "{{app}}", redirect_uri: APP_CALLBACK, code_verifier: VERIFIER }, capture: { phone: "access_token" } }),

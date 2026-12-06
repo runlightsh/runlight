@@ -39381,7 +39381,7 @@
             "authorization": "Bearer conformance"
           },
           "look": [
-            "wants to sign in to your Runlight as you",
+            "wants to sign in to this Runlight as its owner",
             "<strong>sh.runlight.mac</strong>"
           ],
           "expect": {

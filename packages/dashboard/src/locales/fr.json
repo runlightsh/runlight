@@ -752,6 +752,8 @@
   "oauth.accountIntro": "{app} veut se connecter à votre Runlight en votre nom, pour que vous puissiez y voir et modifier tout ce que votre compte permet.",
   "oauth.accountDetail": "Il pourra lire tous les rapports que votre compte peut lire et modifier tout ce que votre compte peut modifier. Changer votre mot de passe, activer ou désactiver la double authentification, ou vous déconnecter partout le déconnecte aussi.",
   "oauth.accountNote": "Son jeton apparaît dans Réglages, MCP & API, où le supprimer déconnecte {app}.",
+  "oauth.ownerIntro": "{app} veut se connecter à ce Runlight en tant que propriétaire, pour que vous puissiez y voir et modifier tout ce qui s’y trouve.",
+  "oauth.ownerDetail": "Il pourra lire tous les rapports et modifier tout ce qu’un propriétaire peut modifier, quelle que soit la personne qui l’utilise ensuite. Il reste connecté jusqu’à ce que vous le supprimiez.",
   "oauth.cmsIntro": "{app} veut compter {host} dans ce Runlight.",
   "oauth.cmsDetail": "Il recevra la clé des agents du site, pour signaler les agents IA comme ChatGPT et Claude qui lisent ses pages, et une clé du tableau de bord, pour afficher le tableau de bord du site en lecture seule dans ses pages d’administration. Il ne peut rien modifier ici ni lire d’autres sites.",
   "oauth.cmsNote": "Sa clé du tableau de bord apparaît dans Réglages, MCP & API, où la supprimer arrête le tableau de bord dans {app}.",

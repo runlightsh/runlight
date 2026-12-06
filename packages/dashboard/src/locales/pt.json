@@ -752,6 +752,8 @@
   "oauth.accountIntro": "{app} quer iniciar sessão no teu Runlight em teu nome, para que possas ver e alterar a partir de lá tudo o que a tua conta permite.",
   "oauth.accountDetail": "Vai poder ler todos os relatórios que a tua conta pode ler e alterar tudo o que a tua conta pode alterar. Mudar a palavra-passe, ativar ou desativar a autenticação de dois fatores, ou terminar sessão em todo o lado também termina a sessão dela.",
   "oauth.accountNote": "O token aparece em Definições, MCP & API, onde eliminá-lo termina a sessão de {app}.",
+  "oauth.ownerIntro": "{app} quer iniciar sessão neste Runlight como o proprietário, para que possas ver e alterar tudo o que está aqui a partir de lá.",
+  "oauth.ownerDetail": "Vai poder ler todos os relatórios e alterar tudo o que um proprietário pode alterar, seja quem for que o use depois. Fica com a sessão iniciada até o eliminares.",
   "oauth.cmsIntro": "{app} quer contar {host} neste Runlight.",
   "oauth.cmsDetail": "Vai receber a chave de agentes do site, para registar agentes de IA como o ChatGPT e o Claude a ler as páginas dele, e uma chave do painel, para mostrar o painel só de leitura do site nas páginas de administração do site. Não pode alterar nada aqui nem ler outros sites.",
   "oauth.cmsNote": "A chave do painel aparece em Definições, MCP & API, onde eliminá-la desliga o painel em {app}.",

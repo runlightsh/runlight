@@ -752,6 +752,8 @@
   "oauth.accountIntro": "{app} wants to sign in to your Runlight as you, so you can see and change everything your account can from there.",
   "oauth.accountDetail": "It will be able to read every report your account can read, and change whatever your account can change. Changing your password, turning two-factor on or off, or signing out everywhere signs it out too.",
   "oauth.accountNote": "It appears in Settings, MCP & API, where deleting it signs {app} out.",
+  "oauth.ownerIntro": "{app} wants to sign in to this Runlight as its owner, so you can see and change everything here from there.",
+  "oauth.ownerDetail": "It will be able to read every report and change everything an owner can, whoever later uses it. It stays signed in until you delete it.",
   "oauth.cmsIntro": "{app} wants to count {host} in this Runlight.",
   "oauth.cmsDetail": "It will get the site's agents key, to report AI agents such as ChatGPT and Claude reading its pages, and a dashboard key, to show the site's read-only dashboard in its admin pages. It cannot change anything here or read other sites.",
   "oauth.cmsNote": "Its dashboard key appears in Settings, MCP & API, where deleting it stops the dashboard in {app}.",

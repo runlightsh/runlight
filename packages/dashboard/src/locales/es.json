@@ -752,6 +752,8 @@
   "oauth.accountIntro": "{app} quiere iniciar sesión en tu Runlight como tú, para que puedas ver y cambiar desde allí todo lo que tu cuenta permite.",
   "oauth.accountDetail": "Podrá leer todos los informes que tu cuenta puede leer y cambiar todo lo que tu cuenta puede cambiar. Cambiar tu contraseña, activar o desactivar la verificación en dos pasos, o cerrar sesión en todas partes también la desconecta.",
   "oauth.accountNote": "Su token aparece en Ajustes, MCP & API, donde al eliminarlo se cierra la sesión de {app}.",
+  "oauth.ownerIntro": "{app} quiere iniciar sesión en este Runlight como su propietario, para que puedas ver y cambiar todo lo de aquí desde allí.",
+  "oauth.ownerDetail": "Podrá leer todos los informes y cambiar todo lo que puede cambiar un propietario, sea quien sea quien lo use después. Sigue con la sesión iniciada hasta que lo elimines.",
   "oauth.cmsIntro": "{app} quiere contar {host} en este Runlight.",
   "oauth.cmsDetail": "Recibirá la clave de agentes del sitio, para informar de los agentes de IA como ChatGPT y Claude que leen sus páginas, y una clave del panel, para mostrar el panel de solo lectura del sitio en sus páginas de administración. No puede cambiar nada aquí ni leer otros sitios.",
   "oauth.cmsNote": "Su clave del panel aparece en Ajustes, MCP & API, donde al eliminarla se detiene el panel en {app}.",

@@ -752,6 +752,8 @@
   "oauth.accountIntro": "{app} möchte sich in deinem Namen bei deinem Runlight anmelden, damit du dort alles sehen und ändern kannst, was dein Konto darf.",
   "oauth.accountDetail": "Es kann jeden Bericht lesen, den dein Konto lesen kann, und alles ändern, was dein Konto ändern darf. Wenn du dein Passwort änderst, die Zwei-Faktor-Anmeldung ein- oder ausschaltest oder dich überall abmeldest, wird es auch abgemeldet.",
   "oauth.accountNote": "Sein Token erscheint unter Einstellungen, MCP & API, wo das Löschen {app} abmeldet.",
+  "oauth.ownerIntro": "{app} möchte sich bei diesem Runlight als Eigentümer anmelden, damit du dort alles sehen und ändern kannst, was es hier gibt.",
+  "oauth.ownerDetail": "Es kann jeden Bericht lesen und alles ändern, was ein Eigentümer ändern darf, egal wer es später benutzt. Es bleibt angemeldet, bis du es löschst.",
   "oauth.cmsIntro": "{app} möchte {host} in diesem Runlight zählen.",
   "oauth.cmsDetail": "Es bekommt den Agenten-Schlüssel der Website, um KI-Agenten wie ChatGPT und Claude zu melden, die ihre Seiten lesen, und einen Dashboard-Schlüssel, um das schreibgeschützte Dashboard der Website in seinen Admin-Seiten zu zeigen. Es kann hier nichts ändern und keine anderen Websites lesen.",
   "oauth.cmsNote": "Sein Dashboard-Schlüssel erscheint unter Einstellungen, MCP & API, wo das Löschen das Dashboard in {app} stoppt.",

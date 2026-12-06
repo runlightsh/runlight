@@ -2294,6 +2294,9 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
     // An account kept to one site connects no apps either, so it is told so rather than sent to sign in again.
     isReader: async (request: Request) => (await sessionScope(request))?.site !== undefined || (options.authorize ? (await options.authorize(request)) === "read" : web ? (await web.access(request)) === "read" : false),
     isSiteOnly: async (request: Request) => (await sessionScope(request))?.site !== undefined,
+    // Whether Runlight's own accounts are on, so an app's sign-in acts as the person who allowed it. Without them it
+    // acts as the owner.
+    personal: Boolean(web),
     ...(signIn ? { signIn } : {}),
     ...(accountOf ? { accountOf } : {}),
     ...(tokenMade ? { tokenMade } : {}),

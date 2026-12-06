@@ -51,7 +51,7 @@ test("an app signed in where there are no accounts acts as the owner, and signs 
   const site = await rl.addSite({ name: "Blog", hostnames: ["blog.example"] });
   const { token, consent, scope } = await signInApp(handler, { authorization: "Bearer secret" });
   assert.equal(scope, "account");
-  assert.match(consent, /Runlight for iPhone<\/strong> wants to sign in to your Runlight as you/);
+  assert.match(consent, /Runlight for iPhone<\/strong> wants to sign in to this Runlight as its owner/);
   assert.match(consent, /sends you back to <strong>sh\.runlight\.mac<\/strong>/, "the page names the app it goes back to");
 
   const as = (method: string, path: string, body?: unknown) =>
@@ -162,4 +162,26 @@ test("a manage token for every site changes any site's settings, and only the ow
   assert.equal((await json(every, "POST", "/api/tokens", { name: "More", site: "" })).status, 403, "never makes tokens");
   assert.notEqual((await json(every, "GET", "/api/people")).status, 200, "never sees people");
   assert.equal(rl.site(alpha.id)?.name, "Alpha two");
+});
+
+test("inside a host app with no accounts, only the owner can sign an app in, since its sign-in acts as the owner", async () => {
+  // As in a CMS: the host's own check says who may read and who owns it.
+  const rl = runlight({ store: sqlite({ path: ":memory:" }), managedSites: true });
+  const { handler } = rl.routes({ signIn: "/login", authorize: (request) => (request.headers.get("cookie") === "owner" ? true : request.headers.get("cookie") === "viewer" ? "read" : false) });
+  await rl.addSite({ name: "Blog", hostnames: ["blog.example"] });
+  const registered = await handler(req("/runlight/oauth/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: "Runlight for iPhone", redirect_uris: [APP] }) }));
+  const { client_id } = (await registered.json()) as { client_id: string };
+  const params = new URLSearchParams({ response_type: "code", client_id, redirect_uri: APP, scope: "account", code_challenge: "a".repeat(43), code_challenge_method: "S256" });
+
+  const viewer = await handler(req(`/runlight/oauth/authorize?${params}`, { headers: { cookie: "viewer" } }));
+  assert.equal(viewer.status, 403, "a viewer cannot hand an app the owner's rights");
+  const forced = await handler(req("/runlight/oauth/authorize", { method: "POST", headers: { cookie: "viewer", origin, "content-type": "application/x-www-form-urlencoded" }, body: `${params}&decision=allow` }));
+  assert.equal(forced.status, 403, "nor by posting the consent form itself");
+  assert.equal(forced.headers.get("location"), null);
+
+  const owner = await handler(req(`/runlight/oauth/authorize?${params}`, { headers: { cookie: "owner" } }));
+  assert.equal(owner.status, 200);
+  const page = await owner.text();
+  assert.match(page, /wants to sign in to this Runlight as its owner/, "the owner is told it acts as the owner");
+  assert.doesNotMatch(page, /Changing your password/, "and promised nothing about passwords, which the host keeps");
 });
