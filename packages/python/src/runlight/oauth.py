@@ -19,8 +19,9 @@ only opens its read-only dashboard in the CMS, and the answer also carries
 the site's agents key, so connecting fills in the plugin's settings.
 
 The context the routes pass is a dict: runlight, base, isOwner (a function of the request giving a bool), and
-optionally signIn (text), isReader (a function of the request), accountOf (a function of the request giving an
-account id or None), tokenMade (a function of the token row and who made it, giving a bool), and csrf (a function
+optionally signIn (text), isReader (a function of the request), personal (whether Runlight's own accounts are on, so
+an app's sign-in acts as the person who allowed it rather than as the owner), accountOf (a function of the request
+giving an account id or None), tokenMade (a function of the token row and who made it, giving a bool), and csrf (a function
 giving the token the consent form sends back in its csrf field).
 """
 
@@ -322,8 +323,9 @@ def oauth_response(ctx: Mapping[str, Any], request: Request, path: str, url: Url
         local = [s for s in runlight.sites if not runlight.remote(s["id"])]
         counting = local if len(local) == 1 and not local[0]["hostnames"] else [s for s in local if host in s["hostnames"]]
 
-        # Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can.
-        allowed = ctx["isOwner"](request) or (account and bool(ctx.get("isReader")) and ctx["isReader"](request))
+        # Signing an app in as the person suits anyone signed in, a viewer too, since it can only do what they can. Where
+        # there are no accounts it acts as the owner instead, so there only the owner may allow it.
+        allowed = ctx["isOwner"](request) or (account and bool(ctx.get("personal")) and bool(ctx.get("isReader")) and ctx["isReader"](request))
         if not allowed:
             # Someone signed in who may only read would be sent to sign in again and again.
             if ctx.get("isReader") and ctx["isReader"](request):
@@ -366,10 +368,11 @@ def oauth_response(ctx: Mapping[str, Any], request: Request, path: str, url: Url
                     f"{buttons}",
                 )
             if account:
+                personal = bool(ctx.get("personal"))
                 return page(
                     html("oauth.connectTitle", {"app": _esc(name)}),
-                    f"<p>{html('oauth.accountIntro', {'app': f'<strong>{_esc(name)}</strong>'})}</p>\n"
-                    f"<p>{html('oauth.accountDetail')}</p>\n"
+                    f"<p>{html('oauth.accountIntro' if personal else 'oauth.ownerIntro', {'app': f'<strong>{_esc(name)}</strong>'})}</p>\n"
+                    f"<p>{html('oauth.accountDetail' if personal else 'oauth.ownerDetail')}</p>\n"
                     f"{sends_to}\n"
                     f'<form method="post" action="{_esc(base)}/oauth/authorize">{hidden}\n'
                     f'<p class="note">{html("oauth.accountNote", {"app": _esc(name)})}</p>\n'

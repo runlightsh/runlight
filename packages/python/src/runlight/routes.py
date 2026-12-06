@@ -620,6 +620,9 @@ class Routes:
             # An account kept to one site connects no apps either, so it is told so rather than sent to sign in again.
             "isReader": lambda r: self._site_only(r) or (authorize(r) == "read" if authorize is not None else (web.access(r) == "read" if web else False)),
             "isSiteOnly": self._site_only,
+            # Whether Runlight's own accounts are on, so an app's sign-in acts as the person who allowed it. Without them
+            # it acts as the owner.
+            "personal": web is not None,
         }
         if self.sign_in:
             oauth["signIn"] = self.sign_in
