@@ -4,7 +4,7 @@ Tags: analytics, privacy, statistics, ai, cookieless
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 0.7.0
+Stable tag: 0.8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -139,7 +139,7 @@ Sending to a Runlight you run elsewhere, the plugin talks to that Runlight alone
 
 == Changelog ==
 
-= Unreleased =
+= 0.8.0 =
 * Sign in with Runlight. The Runlight apps for iPhone and Mac can sign in to the Runlight on your WordPress site through your WordPress login, with no token to copy. Only an administrator can allow an app. It signs in as Runlight's owner and stays signed in until you delete it under Settings, MCP & API.
 * A manage token can now cover every site, for a script that looks after them all.
 * The page where you allow an app fits a phone, with Allow on top, and fields keep to 16px text on touch screens so a phone no longer zooms in.

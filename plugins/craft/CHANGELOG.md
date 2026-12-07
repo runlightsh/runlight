@@ -1,6 +1,6 @@
 # Release Notes for Runlight
 
-## Unreleased
+## 0.8.0 - 2026-12-06
 
 ### Added
 - Sign in with Runlight. The Runlight apps for iPhone and Mac can sign in to the Runlight in Craft through your control panel login, with no token to copy. Only an admin can allow an app. It signs in as Runlight's owner and stays signed in until you delete it under Settings, MCP & API.
