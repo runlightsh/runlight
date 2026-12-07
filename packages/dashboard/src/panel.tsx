@@ -53,8 +53,12 @@ export function label(dimension: string, value: string): string {
   if (!value) return dimension === "source" || dimension === "referrer" ? t("channel.Direct") : t("common.none");
   if (dimension === "country") return `${flag(value)} ${countryName(value)}`.trim();
   if (dimension === "region") return `${flag(value.slice(0, 2))} ${value}`.trim();
-  if (dimension === "channel") return t(`channel.${value}` as Key);
-  if (dimension === "device") return t(`device.${value}` as Key);
+  // A channel or device with no name of its own here, such as one an import brought in, reads as it came.
+  if (dimension === "channel" || dimension === "device") {
+    const key = `${dimension}.${value}`;
+    const named = t(key as Key);
+    return named === key ? value : named;
+  }
   if (dimension === "page" || dimension === "entry" || dimension === "exit" || dimension === "ai_page" || dimension === "path") return readablePath(value);
   return value;
 }
