@@ -591,6 +591,23 @@ const GOALS: Scenario[] = [
       get("/api/goals/{{goal}}/conversions/{{next}}?period=today"),
     ],
   },
+  {
+    // A long visit keeps its first 10 steps and its last 30, saying how many were left out between them, and a
+    // conversion in an earlier visit that day is marked where it happened.
+    name: "a long path to a conversion",
+    site: { hostnames: ["shop.example.com"], timezone: "UTC" },
+    start: Date.UTC(2026, 9, 6, 9, 0),
+    token: "conformance",
+    steps: [
+      hit({ k: "pageview", u: "https://shop.example.com/", i: "s0" }, "203.0.113.40"),
+      later(10_000, hit({ k: "event", u: "https://shop.example.com/", i: "s0", n: "Purchase", p: { amount: 5 } }, "203.0.113.40")),
+      ...Array.from({ length: 45 }, (_, n) => later(n === 0 ? 3_600_000 : 10_000, hit({ k: "pageview", u: `https://shop.example.com/p${n + 1}`, i: `p${n + 1}` }, "203.0.113.40"))),
+      later(10_000, hit({ k: "event", u: "https://shop.example.com/p45", i: "p45", n: "Purchase", p: { amount: 12.3449 } }, "203.0.113.40")),
+      { ...post("/api/goals", { name: "Purchase", kind: "event", match: "Purchase", valueMode: "prop", valueProp: "amount", currency: "USD" }), capture: { goal: "goal.id" } },
+      { ...get("/api/goals/{{goal}}/conversions?period=today"), capture: { last: "conversions.0.session" } },
+      get("/api/goals/{{goal}}/conversions/{{last}}?period=today"),
+    ],
+  },
 ];
 
 const LINKS: Scenario[] = [

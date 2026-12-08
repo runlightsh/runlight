@@ -29634,6 +29634,1358 @@
       ]
     },
     {
+      "name": "a long path to a conversion",
+      "site": {
+        "hostnames": [
+          "shop.example.com"
+        ],
+        "timezone": "UTC"
+      },
+      "start": 1791277200000,
+      "token": "conformance",
+      "steps": [
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/",
+            "i": "s0"
+          },
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "event",
+            "u": "https://shop.example.com/",
+            "i": "s0",
+            "n": "Purchase",
+            "p": {
+              "amount": 5
+            }
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p1",
+            "i": "p1"
+          },
+          "advance": 3600000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p2",
+            "i": "p2"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p3",
+            "i": "p3"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p4",
+            "i": "p4"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p5",
+            "i": "p5"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p6",
+            "i": "p6"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p7",
+            "i": "p7"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p8",
+            "i": "p8"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p9",
+            "i": "p9"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p10",
+            "i": "p10"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p11",
+            "i": "p11"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p12",
+            "i": "p12"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p13",
+            "i": "p13"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p14",
+            "i": "p14"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p15",
+            "i": "p15"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p16",
+            "i": "p16"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p17",
+            "i": "p17"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p18",
+            "i": "p18"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p19",
+            "i": "p19"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p20",
+            "i": "p20"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p21",
+            "i": "p21"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p22",
+            "i": "p22"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p23",
+            "i": "p23"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p24",
+            "i": "p24"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p25",
+            "i": "p25"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p26",
+            "i": "p26"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p27",
+            "i": "p27"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p28",
+            "i": "p28"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p29",
+            "i": "p29"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p30",
+            "i": "p30"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p31",
+            "i": "p31"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p32",
+            "i": "p32"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p33",
+            "i": "p33"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p34",
+            "i": "p34"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p35",
+            "i": "p35"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p36",
+            "i": "p36"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p37",
+            "i": "p37"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p38",
+            "i": "p38"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p39",
+            "i": "p39"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p40",
+            "i": "p40"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p41",
+            "i": "p41"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p42",
+            "i": "p42"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p43",
+            "i": "p43"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p44",
+            "i": "p44"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/p45",
+            "i": "p45"
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.40"
+          },
+          "body": {
+            "k": "event",
+            "u": "https://shop.example.com/p45",
+            "i": "p45",
+            "n": "Purchase",
+            "p": {
+              "amount": 12.3449
+            }
+          },
+          "advance": 10000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/goals",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "name": "Purchase",
+            "kind": "event",
+            "match": "Purchase",
+            "valueMode": "prop",
+            "valueProp": "amount",
+            "currency": "USD"
+          },
+          "capture": {
+            "goal": "goal.id"
+          },
+          "expect": {
+            "status": 201,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "goal": {
+                "id": "<id>",
+                "site": "default",
+                "name": "Purchase",
+                "kind": "event",
+                "match": "Purchase",
+                "clickBy": "",
+                "valueMode": "prop",
+                "value": 0,
+                "valueProp": "amount",
+                "currency": "USD",
+                "createdAt": 1791281260000
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/goals/{{goal}}/conversions?period=today",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "capture": {
+            "last": "conversions.0.session"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-10-06",
+                "to": "2026-10-06",
+                "interval": "hour",
+                "timezone": "UTC"
+              },
+              "limit": 50,
+              "conversions": [
+                {
+                  "session": "<session>",
+                  "path": "/p45",
+                  "value": 12.34,
+                  "source": "",
+                  "channel": "Direct",
+                  "country": "",
+                  "device": "desktop",
+                  "hour": 1791280800000
+                },
+                {
+                  "session": "<session>",
+                  "path": "/",
+                  "value": 5,
+                  "source": "",
+                  "channel": "Direct",
+                  "country": "",
+                  "device": "desktop",
+                  "hour": 1791277200000
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/goals/{{goal}}/conversions/{{last}}?period=today",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "goal": {
+                "id": "<id>",
+                "site": "default",
+                "name": "Purchase",
+                "kind": "event",
+                "match": "Purchase",
+                "clickBy": "",
+                "valueMode": "prop",
+                "value": 0,
+                "valueProp": "amount",
+                "currency": "USD",
+                "createdAt": 1791281260000
+              },
+              "day": "2026-10-06",
+              "hour": 1791280800000,
+              "limit": 10,
+              "visits": [
+                {
+                  "session": "<session>",
+                  "source": "",
+                  "channel": "Direct",
+                  "referrerHost": "",
+                  "utmCampaign": "",
+                  "country": "",
+                  "device": "desktop",
+                  "browser": "Chrome",
+                  "skipped": 0,
+                  "skippedAt": 0,
+                  "after": 0,
+                  "steps": [
+                    {
+                      "kind": "page",
+                      "value": "/",
+                      "after": 0
+                    },
+                    {
+                      "kind": "event",
+                      "value": "Purchase",
+                      "conversion": true,
+                      "amount": 5,
+                      "after": 10000
+                    }
+                  ]
+                },
+                {
+                  "session": "<session>",
+                  "source": "",
+                  "channel": "Direct",
+                  "referrerHost": "",
+                  "utmCampaign": "",
+                  "country": "",
+                  "device": "desktop",
+                  "browser": "Chrome",
+                  "skipped": 6,
+                  "skippedAt": 10,
+                  "after": 3610000,
+                  "steps": [
+                    {
+                      "kind": "page",
+                      "value": "/p1",
+                      "after": 3610000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p2",
+                      "after": 3620000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p3",
+                      "after": 3630000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p4",
+                      "after": 3640000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p5",
+                      "after": 3650000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p6",
+                      "after": 3660000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p7",
+                      "after": 3670000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p8",
+                      "after": 3680000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p9",
+                      "after": 3690000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p10",
+                      "after": 3700000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p17",
+                      "after": 3770000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p18",
+                      "after": 3780000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p19",
+                      "after": 3790000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p20",
+                      "after": 3800000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p21",
+                      "after": 3810000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p22",
+                      "after": 3820000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p23",
+                      "after": 3830000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p24",
+                      "after": 3840000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p25",
+                      "after": 3850000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p26",
+                      "after": 3860000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p27",
+                      "after": 3870000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p28",
+                      "after": 3880000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p29",
+                      "after": 3890000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p30",
+                      "after": 3900000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p31",
+                      "after": 3910000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p32",
+                      "after": 3920000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p33",
+                      "after": 3930000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p34",
+                      "after": 3940000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p35",
+                      "after": 3950000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p36",
+                      "after": 3960000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p37",
+                      "after": 3970000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p38",
+                      "after": 3980000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p39",
+                      "after": 3990000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p40",
+                      "after": 4000000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p41",
+                      "after": 4010000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p42",
+                      "after": 4020000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p43",
+                      "after": 4030000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p44",
+                      "after": 4040000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/p45",
+                      "after": 4050000
+                    },
+                    {
+                      "kind": "event",
+                      "value": "Purchase",
+                      "conversion": true,
+                      "amount": 12.34,
+                      "after": 4060000
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "a link domain under another site's name",
       "site": {
         "hostnames": [
