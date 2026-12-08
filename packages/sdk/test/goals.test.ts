@@ -36,6 +36,77 @@ function suite(kind: StoreKind) {
     assert.equal(funnels.funnels[0].steps[0].visits, undefined);
   });
 
+  test("a conversion's path joins that person's visits of the day, up to the conversion, never on a share", async () => {
+    const t = setup();
+    const a = { ip: "203.0.113.1" };
+    // First visit, from Google, two pages.
+    await t.send({ k: "pageview", u: "https://example.com/blog/notes", r: "https://www.google.com/", i: "a1" }, a);
+    t.advance(60_000);
+    await t.send({ k: "pageview", u: "https://example.com/pricing", i: "a2" }, a);
+    // Back two hours later, straight in: a refresh, a signup event, the purchase, then a page after it.
+    t.advance(2 * 3_600_000);
+    await t.send({ k: "pageview", u: "https://example.com/", i: "a3" }, a);
+    t.advance(30_000);
+    await t.send({ k: "pageview", u: "https://example.com/pricing", i: "a4" }, a);
+    t.advance(5_000);
+    await t.send({ k: "pageview", u: "https://example.com/pricing", i: "a5" }, a);
+    t.advance(20_000);
+    await t.send({ k: "event", u: "https://example.com/pricing", i: "a5", n: "Signup", p: { email: "someone@example.com" } }, a);
+    t.advance(20_000);
+    await t.send({ k: "event", u: "https://example.com/pricing", i: "a5", n: "Purchase", p: { revenue: 49 } }, a);
+    t.advance(20_000);
+    await t.send({ k: "pageview", u: "https://example.com/thanks", i: "a6" }, a);
+    // Someone else buys once, in a visit of their own.
+    t.advance(60_000);
+    await t.send({ k: "pageview", u: "https://example.com/pricing", r: "https://news.ycombinator.com/", i: "b1" }, { ip: "203.0.113.2" });
+    await t.send({ k: "event", u: "https://example.com/pricing", i: "b1", n: "Purchase", p: { revenue: 19 } }, { ip: "203.0.113.2" });
+
+    const made = await t.write("POST", "/api/goals", { name: "Purchase", kind: "event", match: "Purchase", valueMode: "prop", valueProp: "revenue" });
+    const goal = ((await made.json()) as { goal: { id: string } }).goal.id;
+    const list = await t.get(`/api/goals/${goal}/conversions?period=today&compare=off`);
+    assert.deepEqual(
+      list.conversions.map((c: Record<string, unknown>) => [c.source, c.path, c.value]),
+      [["Hacker News", "/pricing", 19], ["", "/pricing", 49]],
+      "newest first, with where each visit came from and what it was worth",
+    );
+    const own = list.conversions[1];
+    assert.equal(own.hour % 3_600_000, 0, "a conversion's time goes out only to its hour");
+    assert.equal(own.ts, undefined);
+
+    const path = await t.get(`/api/goals/${goal}/conversions/${own.session}?period=today`);
+    assert.equal(path.day, "2026-10-06");
+    assert.equal(path.visits.length, 2, "the earlier visit that day is joined by its visitor id");
+    assert.deepEqual(path.visits.map((v: { source: string; after: number }) => [v.source, v.after]), [["Google", 0], ["", 7_260_000]]);
+    assert.deepEqual(
+      path.visits.map((v: { steps: Array<{ kind: string; value: string; conversion?: boolean }> }) => v.steps.map((s) => `${s.kind}:${s.value}${s.conversion ? "*" : ""}`)),
+      [["page:/blog/notes", "page:/pricing"], ["page:/", "page:/pricing", "event:Signup", "event:Purchase*"]],
+      "a refresh counts once, and the path ends at the conversion",
+    );
+    const last = path.visits[1].steps.at(-1);
+    assert.equal(last.amount, 49);
+    assert.equal(last.after, 7_260_000 + 75_000, "steps say how long after the first visit began");
+    assert.ok(!JSON.stringify(path).includes("someone@example.com"), "event properties never go out");
+
+    // Someone else's visit, a goal of another site's, and a visit that never converted are not found.
+    assert.equal((await t.routes.GET(new Request(`https://example.com/runlight/api/goals/${goal}/conversions/nope?period=today`, { headers: { authorization: "Bearer secret" } }))).status, 404);
+
+    // The next day the same person gets a new id, so their visit stands alone.
+    t.advance(86_400_000);
+    await t.send({ k: "pageview", u: "https://example.com/pricing", i: "a7" }, a);
+    await t.send({ k: "event", u: "https://example.com/pricing", i: "a7", n: "Purchase", p: { revenue: 49 } }, a);
+    const next = await t.get(`/api/goals/${goal}/conversions?period=today&compare=off`);
+    const alone = await t.get(`/api/goals/${goal}/conversions/${next.conversions[0].session}?period=today`);
+    assert.equal(alone.visits.length, 1);
+    assert.equal(alone.day, "2026-10-07");
+
+    // A share link sees the goal's totals, never one person's way through the site.
+    const share = (await (await t.write("POST", "/api/shares", { name: "Public" })).json()) as { share: { id: string } };
+    const shared = (p: string) => t.routes.GET(new Request(`https://example.com/runlight${p}`, { headers: { "x-runlight-share": share.share.id } }));
+    assert.equal((await shared(`/api/goals/${goal}?period=today`)).status, 200);
+    assert.equal((await shared(`/api/goals/${goal}/conversions?period=today`)).status, 403);
+    assert.equal((await shared(`/api/goals/${goal}/conversions/${own.session}?period=today`)).status, 403);
+  });
+
   test("goals count events, page patterns, and revenue, including visits from before the goal", async () => {
     const t = setup();
     // Three visitors, before any goal exists.

@@ -220,6 +220,47 @@ export interface GoalTotals {
   revenue: number;
 }
 
+/** One conversion of a goal, with where its visit came from. */
+export interface GoalConversion {
+  session: string;
+  ts: number;
+  /** The page it happened on. */
+  path: string;
+  value: number;
+  source: string;
+  channel: string;
+  country: string;
+  device: string;
+}
+
+/** A step of a visit on the way to a conversion: a page, or an event the site sent. */
+export interface PathStep {
+  kind: "page" | "event";
+  /** The page's path, or the event's name. */
+  value: string;
+  ts: number;
+  /** True when this step counted for the goal; `amount` is what it was worth. */
+  conversion?: boolean;
+  amount?: number;
+}
+
+/** One visit of the person who converted, with its steps in order. */
+export interface PathVisit {
+  session: string;
+  startedAt: number;
+  source: string;
+  channel: string;
+  referrerHost: string;
+  utmCampaign: string;
+  country: string;
+  device: string;
+  browser: string;
+  steps: PathStep[];
+  /** Steps left out of the middle of a long visit, and how many steps come before the gap. */
+  skipped: number;
+  skippedAt: number;
+}
+
 /** A public, read-only view of one site's stats, opened by its unguessable id. */
 export interface ShareRow {
   id: string;
@@ -439,6 +480,15 @@ async function inPieces<T, R>(items: T[], size: number, run: (piece: T[]) => Pro
 
 /** The most visits journeys reads, newest first. */
 export const JOURNEY_VISITS = 20_000;
+/** The most conversions a goal lists, newest first. */
+export const CONVERSIONS_LISTED = 50;
+/** The most visits a conversion's path shows: the one it happened in and those before it that day. */
+export const PATH_VISITS = 10;
+/** The most pages and events a conversion's path reads, newest first. */
+const PATH_ROWS = 3000;
+/** The most steps a visit shows on a path, of which this many from its start and the rest from its end. */
+const PATH_STEPS = 40;
+const PATH_HEAD = 10;
 /** The most visits a funnel is counted over: the newest in the range, so its rows fit in memory over any range. */
 export const FUNNEL_VISITS = 100_000;
 
@@ -2743,6 +2793,118 @@ export class SqlStore {
     );
     const found = new Map(rows.map((r) => [num(r.i), r]));
     return buckets.map((b, i) => ({ start: b.start, conversions: num(found.get(i)?.conversions), revenue: Math.round(num(found.get(i)?.revenue) * 100) / 100 }));
+  }
+
+  /** A goal's newest conversions in a query's range, newest first, each with where its visit came from. */
+  async goalConversions(query: Query, goal: GoalRow, limit = CONVERSIONS_LISTED): Promise<GoalConversion[]> {
+    const v = visitRows(query.filters, query.site, query.from, query.to, this.db.dialect);
+    const scope = this.goalScope(goal);
+    const value = this.revenueValue(goal);
+    const rows = await this.db.all(
+      `SELECT e.session AS session, e.ts AS ts, e.path AS path, ${value.sql} AS value,
+         s.source AS source, s.channel AS channel, s.country AS country, s.device AS device
+       FROM ${v.from} WHERE ${v.sql} AND ${scope.sql}
+       ORDER BY e.ts DESC, e.session LIMIT ?`,
+      [...value.params, ...v.params, ...scope.params, limit],
+    );
+    return rows.map((r) => ({
+      session: String(r.session ?? ""),
+      ts: num(r.ts),
+      path: String(r.path ?? ""),
+      value: Math.round(num(r.value) * 100) / 100,
+      source: String(r.source ?? ""),
+      channel: String(r.channel ?? ""),
+      country: String(r.country ?? ""),
+      device: String(r.device ?? ""),
+    }));
+  }
+
+  /**
+   * The way to a conversion: the visit it happened in, up to its last conversion of the goal, after the
+   * same person's earlier visits that day. Visits are joined only by the visitor id, which lasts one day, so
+   * anything before that day, or on another browser or device, is not here. Imported visits stand alone,
+   * as their ids came from another tool. Null when the visit is not the site's or never converted.
+   */
+  async conversionPath(site: string, session: string, goal: GoalRow): Promise<PathVisit[] | null> {
+    const columns = `id, visitor, started_at, imported, source, channel, referrer_host, utm_campaign, country, device, browser`;
+    const [own] = await this.db.all(`SELECT ${columns} FROM rl_sessions s WHERE s.site = ? AND s.id = ? AND ${IS_VISIT}`, [site, session]);
+    if (!own) return null;
+    const startedAt = num(own.started_at);
+    const visitor = String(own.visitor ?? "");
+    const visits =
+      visitor && !num(own.imported)
+        ? (
+            await this.db.all(
+              `SELECT ${columns} FROM rl_sessions s WHERE s.site = ? AND s.visitor = ? AND s.started_at >= ? AND s.started_at <= ? AND ${IS_VISIT}
+               ORDER BY s.started_at DESC, s.id LIMIT ?`,
+              [site, visitor, startedAt - EVENT_TAIL_MS, startedAt, PATH_VISITS],
+            )
+          ).reverse()
+        : [own];
+    // The visit itself always ends the path, even beside another that started in the same millisecond.
+    const kept = visits.filter((v) => String(v.id) !== session);
+    kept.push(own);
+    const ids = kept.map((v) => String(v.id));
+    const from = num(kept[0]!.started_at);
+    const scope = this.goalScope(goal);
+    const value = this.revenueValue(goal);
+    const marks = `e.site = ? AND e.ts >= ? AND e.ts < ? AND e.session IN (${ids.map(() => "?").join(", ")})`;
+    const markParams = [site, from, startedAt + EVENT_TAIL_MS, ...ids];
+    const [steps, conversions] = await Promise.all([
+      this.db.all(
+        `SELECT e.session AS session, e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name FROM rl_events e
+         WHERE ${marks} AND e.kind IN ('pageview', 'event') ORDER BY e.ts DESC LIMIT ?`,
+        [...markParams, PATH_ROWS],
+      ),
+      this.db.all(
+        `SELECT e.session AS session, e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name, ${value.sql} AS value FROM rl_events e
+         WHERE ${marks} AND ${scope.sql} ORDER BY e.ts DESC LIMIT ?`,
+        [...value.params, ...markParams, ...scope.params, PATH_ROWS],
+      ),
+    ]);
+    if (!conversions.some((c) => String(c.session) === session)) return null;
+    const key = (r: Record<string, unknown>) => `${String(r.session)}\u0000${num(r.ts)}\u0000${String(r.kind)}\u0000${String(r.kind === "event" ? r.name : r.path)}`;
+    const worth = new Map(conversions.map((c) => [key(c), Math.round(num(c.value) * 100) / 100]));
+    // Read newest first, so a long day keeps the visit that converted; a page and the event it sent in the
+    // same millisecond read page first.
+    steps.sort((a, b) => num(a.ts) - num(b.ts) || (a.kind === b.kind ? 0 : a.kind === "pageview" ? -1 : 1));
+    return kept.map((v) => {
+      const id = String(v.id);
+      let list: PathStep[] = [];
+      for (const row of steps) {
+        if (String(row.session) !== id) continue;
+        const kind = row.kind === "event" ? "event" : "page";
+        const step: PathStep = { kind, value: String((kind === "event" ? row.name : row.path) ?? ""), ts: num(row.ts) };
+        const amount = worth.get(key(row));
+        if (amount !== undefined) Object.assign(step, { conversion: true, amount });
+        const last = list[list.length - 1];
+        // A page seen again straight after itself is a refresh, unless the second view is the one that converted.
+        if (kind === "page" && last?.kind === "page" && last.value === step.value && !step.conversion) continue;
+        list.push(step);
+      }
+      // The converting visit ends at its last conversion: what came after is not on the way to it.
+      if (id === session) list = list.slice(0, list.map((s) => Boolean(s.conversion)).lastIndexOf(true) + 1);
+      let skipped = 0;
+      if (list.length > PATH_STEPS) {
+        // The start of a long visit says how it began, and its end how it got to the goal.
+        skipped = list.length - PATH_STEPS;
+        list = [...list.slice(0, PATH_HEAD), ...list.slice(list.length - (PATH_STEPS - PATH_HEAD))];
+      }
+      return {
+        session: id,
+        startedAt: num(v.started_at),
+        source: String(v.source ?? ""),
+        channel: String(v.channel ?? ""),
+        referrerHost: String(v.referrer_host ?? ""),
+        utmCampaign: String(v.utm_campaign ?? ""),
+        country: String(v.country ?? ""),
+        device: String(v.device ?? ""),
+        browser: String(v.browser ?? ""),
+        steps: list,
+        skipped,
+        skippedAt: skipped ? PATH_HEAD : 0,
+      };
+    });
   }
 
   async linkDomains(): Promise<Array<{ domain: string; site: string }>> {

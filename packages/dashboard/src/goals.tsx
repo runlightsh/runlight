@@ -2,11 +2,12 @@ import { Loading, SettingsLoading } from "./loading.js";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, base, type Funnel, type Goal, type GoalInput, type GoalReport, type GoalTotals, type Site, type View } from "./api.js";
 import { Chart } from "./chart.js";
-import { count, money, percent } from "./format.js";
-import { currentLocale, t, type Key } from "./i18n.js";
+import { count, decimal, money, percent } from "./format.js";
+import { currentLocale, t, tn, type Key } from "./i18n.js";
 import { Empty } from "./empty.js";
 import { Icon } from "./icons.js";
 import { Funnels, FunnelBars } from "./funnels.js";
+import { ConversionList } from "./conversions.js";
 import { DeleteButton, Sheet } from "./links.js";
 import { label } from "./panel.js";
 import { openInTab, openingIn } from "./open.js";
@@ -192,6 +193,56 @@ function GoalList({ title, rows, dimension, currency, valued }: { title: Key; ro
   );
 }
 
+/** A rate as a percent, with a decimal while it is small, since most goals convert well under one in ten. */
+function rate(fraction: number): string {
+  return fraction > 0 && fraction < 0.1 ? `${decimal(fraction * 100)}%` : percent(fraction);
+}
+
+/**
+ * A goal's totals, each with a line that puts it in proportion: conversions a day, people out of the visitors,
+ * the rate as one in so many, and revenue a conversion. Conversions and, when charted, revenue carry the
+ * colour of their line on the chart below, so the panel reads as its legend.
+ */
+function GoalStats({ report, goal, charted }: { report: GoalReport; goal: Goal; charted: boolean }) {
+  const { conversions, visitors, revenue, rate: fraction } = report.totals;
+  const days = Math.round((Date.parse(report.range.to) - Date.parse(report.range.from)) / 86_400_000) + 1;
+  const daily = conversions / Math.max(1, days);
+  const everyone = fraction > 0 ? Math.round(visitors / fraction) : 0;
+  const oneIn = fraction > 0 ? Math.round(1 / fraction) : 0;
+  return (
+    <dl class="goal-stats">
+      <div class="s1 charted">
+        <dt>
+          <i aria-hidden="true" />
+          {t("goals.conversions")}
+        </dt>
+        <dd>{count(conversions)}</dd>
+        {days > 1 && conversions ? <dd class="goal-stat-foot">{t("goals.perDay", { n: daily < 10 ? decimal(daily) : count(Math.round(daily)) })}</dd> : null}
+      </div>
+      <div>
+        <dt>{t("goals.converted")}</dt>
+        <dd>{count(visitors)}</dd>
+        {everyone ? <dd class="goal-stat-foot">{tn("goals.ofVisitors", everyone, { n: count(everyone) })}</dd> : null}
+      </div>
+      <div>
+        <dt>{t("goals.rate")}</dt>
+        <dd>{rate(fraction)}</dd>
+        {oneIn >= 2 ? <dd class="goal-stat-foot">{t("goals.oneIn", { n: count(oneIn) })}</dd> : null}
+      </div>
+      {goal.valueMode !== "none" ? (
+        <div class={charted ? "s4 charted" : undefined}>
+          <dt>
+            {charted ? <i aria-hidden="true" /> : null}
+            {t("goals.revenue")}
+          </dt>
+          <dd>{money(revenue, goal.currency)}</dd>
+          {conversions ? <dd class="goal-stat-foot">{t("goals.perConversion", { amount: money(Math.round((revenue / conversions) * 100) / 100, goal.currency) })}</dd> : null}
+        </div>
+      ) : null}
+    </dl>
+  );
+}
+
 /** One goal over the dashboard's range: totals, a chart, and where conversions came from. */
 function GoalDetail({ view, id, goal, onClose }: { view: View; id: string; goal?: Goal; onClose: () => void }) {
   const [report, setReport] = useState<GoalReport | null>(null);
@@ -201,10 +252,12 @@ function GoalDetail({ view, id, goal, onClose }: { view: View; id: string; goal?
   }, [view, id]);
   const g = report?.goal ?? goal;
   const valued = Boolean(g && g.valueMode !== "none");
+  const byAmount = g?.valueMode === "prop";
   const series = g
     ? [
         { key: "conversions", slot: 1, label: t("goals.conversions"), format: count },
-        ...(valued ? [{ key: "revenue", slot: 4, label: t("goals.revenue"), format: (n: number) => money(n, g.currency) }] : []),
+        // A fixed amount makes revenue a copy of conversions, its line drawn exactly over theirs, so it charts only when amounts vary.
+        ...(byAmount ? [{ key: "revenue", slot: 4, label: t("goals.revenue"), format: (n: number) => money(n, g.currency) }] : []),
       ]
     : [];
   return (
@@ -214,27 +267,8 @@ function GoalDetail({ view, id, goal, onClose }: { view: View; id: string; goal?
         {!report && !error ? <Loading chart /> : null}
         {report && g ? (
           <>
-            <div class="goal-tiles">
-              <div>
-                <span>{t("goals.conversions")}</span>
-                <strong>{count(report.totals.conversions)}</strong>
-              </div>
-              <div>
-                <span>{t("goals.converted")}</span>
-                <strong>{count(report.totals.visitors)}</strong>
-              </div>
-              <div>
-                <span>{t("goals.rate")}</span>
-                <strong>{percent(report.totals.rate)}</strong>
-              </div>
-              {valued ? (
-                <div>
-                  <span>{t("goals.revenue")}</span>
-                  <strong>{money(report.totals.revenue, g.currency)}</strong>
-                </div>
-              ) : null}
-            </div>
-            <h3 class="mini-title">{t(valued ? "goals.overTimeValued" : "goals.overTime")}</h3>
+            <GoalStats report={report} goal={g} charted={byAmount} />
+            <h3 class="mini-title">{t(byAmount ? "goals.overTimeValued" : "goals.overTime")}</h3>
             <div class="link-chart">
               <Chart
                 points={report.series as unknown as Array<{ start: number } & Record<string, number>>}
@@ -249,6 +283,7 @@ function GoalDetail({ view, id, goal, onClose }: { view: View; id: string; goal?
               <GoalList title="goals.bySource" rows={report.sources} dimension="source" currency={g.currency} valued={valued} />
               <GoalList title="goals.byPage" rows={report.pages} dimension="page" currency={g.currency} valued={valued} />
             </div>
+            <ConversionList view={view} goal={g} timezone={report.range.timezone} onCloseAll={onClose} />
           </>
         ) : null}
       </div>

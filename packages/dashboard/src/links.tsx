@@ -9,7 +9,7 @@ import { errorText, t, tn, type Key } from "./i18n.js";
 import { label } from "./panel.js";
 import { Empty } from "./empty.js";
 import { Icon, type IconName } from "./icons.js";
-import { useDialogFocus } from "./focus.js";
+import { isTopDialog, useDialogFocus } from "./focus.js";
 import { openInTab, opening, openingIn } from "./open.js";
 import { whenText } from "./picker.js";
 
@@ -53,23 +53,37 @@ function Copy({ text, small }: { text: string; small?: boolean }) {
   );
 }
 
-/** Modal frame shared by the link dialogs: Escape and the backdrop close it. */
-export function Sheet({ title, sub, wide, action, extra, onClose, children }: { title: string; sub?: string; wide?: boolean; action?: ComponentChildren; extra?: string; onClose: () => void; children: ComponentChildren }) {
+/** Sheets open now, one over another, so the page unlocks only when the last closes. */
+let sheetsOpen = 0;
+
+/**
+ * The modal frame the dashboard's sheets share: Escape and the backdrop close it. One opened from another sheet can take `onBack`, with the words for where it goes: a
+ * back button leads its title, and Escape or a click outside steps back to the sheet beneath rather than closing
+ * both, while the close button still closes everything.
+ */
+export function Sheet({ title, sub, wide, action, extra, onClose, onBack, backLabel, children }: { title: string; sub?: string; wide?: boolean; action?: ComponentChildren; extra?: string; onClose: () => void; onBack?: () => void; backLabel?: string; children: ComponentChildren }) {
   const dialog = useRef<HTMLDivElement>(null);
   useDialogFocus(dialog);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    // A sheet opened from another closes on its own; the one beneath stays, and so does the page's lock.
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && isTopDialog(dialog.current) && (onBack ?? onClose)();
     document.addEventListener("keydown", onKey);
     document.body.classList.add("locked");
+    sheetsOpen++;
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.body.classList.remove("locked");
+      if (--sheetsOpen === 0) document.body.classList.remove("locked");
     };
   }, []);
   return (
-    <div class="scrim center" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div class="scrim center" onPointerDown={(e) => e.target === e.currentTarget && (onBack ?? onClose)()}>
       <div class={`${wide ? "list-sheet wide link-sheet" : "list-sheet link-sheet small"}${extra ? ` ${extra}` : ""}`} role="dialog" aria-modal="true" aria-label={title} ref={dialog}>
-        <header class="drawer-head">
+        <header class={onBack ? "drawer-head with-back" : "drawer-head"}>
+          {onBack ? (
+            <button type="button" class="remove sheet-back" aria-label={backLabel} title={backLabel} onClick={onBack}>
+              <Icon name="back" />
+            </button>
+          ) : null}
           {action ? (
             <div class="sheet-heading-actions">
               <h2>{title} {sub ? <span class="sheet-sub">{sub}</span> : null}</h2>

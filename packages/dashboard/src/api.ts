@@ -303,6 +303,41 @@ export interface GoalReport {
   pages: Array<{ value: string } & Omit<GoalTotals, "rate">>;
 }
 
+/** One conversion, to the hour it happened in, with where its visit came from. */
+export interface Conversion {
+  session: string;
+  hour: number;
+  path: string;
+  value: number;
+  source: string;
+  channel: string;
+  country: string;
+  device: string;
+}
+
+/** The way to a conversion: the visits of that day, oldest first. Times are milliseconds since the first began. */
+export interface ConversionPath {
+  goal: Goal;
+  /** The site's local day the visitor id was made for. */
+  day: string;
+  hour: number;
+  limit: number;
+  visits: Array<{
+    session: string;
+    after: number;
+    source: string;
+    channel: string;
+    referrerHost: string;
+    utmCampaign: string;
+    country: string;
+    device: string;
+    browser: string;
+    skipped: number;
+    skippedAt: number;
+    steps: Array<{ kind: "page" | "event"; value: string; after: number; conversion?: boolean; amount?: number }>;
+  }>;
+}
+
 export interface MailService {
   id: string;
   name: string;
@@ -575,6 +610,8 @@ export const api = {
   goals: (view: View) =>
     get<{ visitors: number; goals: Array<Goal & GoalTotals & { previous?: GoalTotals }> }>("goals", viewParams(view)),
   goal: (view: View, id: string) => get<GoalReport>(`goals/${id}`, viewParams(view)),
+  conversions: (view: View, id: string) => get<{ limit: number; conversions: Conversion[] }>(`goals/${id}/conversions`, viewParams(view)),
+  conversionPath: (view: View, id: string, session: string) => get<ConversionPath>(`goals/${id}/conversions/${encodeURIComponent(session)}`, viewParams(view)),
   createGoal: (site: string, input: GoalInput) => send<{ goal: Goal }>("POST", `goals${siteQuery(site)}`, input),
   updateGoal: (site: string, id: string, input: GoalInput) => send<{ goal: Goal }>("PATCH", `goals/${id}${siteQuery(site)}`, input),
   deleteGoal: (site: string, id: string) => del(`goals/${id}${siteQuery(site)}`),

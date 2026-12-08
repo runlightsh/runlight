@@ -2,6 +2,18 @@
 
 Every notable change to Runlight is listed here, newest first. The library, the standalone server, the package for every other language, and the WordPress, Drupal, and Craft plugins share one version, so each release is one section here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org). The WordPress plugin keeps its changelog in its readme, and the Craft plugin keeps one of its own for the Craft Plugin Store.
 
+## Unreleased
+
+### Added
+
+- Paths to a conversion. A goal's sheet lists its newest conversions, and clicking one shows the way that visit got there: the same person's earlier visits that day, where each came from, and the pages and events of each, down to the conversion. Runlight links visits by an id that lasts a day, so a path never reaches back past midnight in the site's timezone, or to another browser or device, and the sheet says so. Times are given to the hour, event properties are left out, and a share link or a dashboard inside a CMS cannot see paths, as neither sees the live feed. `GET /api/goals/:id/conversions` lists them and `GET /api/goals/:id/conversions/:visit` answers one path.
+
+### Changed
+
+- A goal's totals sit in one panel, each with a line that puts it in proportion: conversions a day, people out of the visitors, the rate as one in so many visitors, and revenue a conversion. A rate under 10% shows a decimal, so 0.9% no longer reads as 1%.
+- A goal worth a fixed amount charts its conversions alone, since its revenue line was the same line drawn over them.
+- Ranked lists in the full sheets keep their text clear of the left edge of each row's bar.
+
 ## 0.8.0 - 2026-12-06
 
 ### Added

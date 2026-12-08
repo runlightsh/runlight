@@ -1,4 +1,4 @@
-import { intlLocale } from "./i18n.js";
+import { intlLocale, t } from "./i18n.js";
 
 const cache = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat | Intl.DisplayNames | null>();
 
@@ -114,4 +114,11 @@ export function money(n: number, currency: string): string {
   const whole = Number.isInteger(n);
   const f = numbers(`money:${currency}:${whole}`, { style: "currency", currency, minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 });
   return f ? f.format(n) : `${n} ${currency}`;
+}
+
+/** The hour something happened in, from its start to the next, like "Dec 8, 2 PM to 3 PM", never with a dash. */
+export function hourRange(start: number, timezone: string): string {
+  const from = dates(`hour-from|${timezone}`, { month: "short", day: "numeric", hour: "numeric", timeZone: timezone }).format(new Date(start));
+  const to = dates(`hour-to|${timezone}`, { hour: "numeric", timeZone: timezone }).format(new Date(start + 3_600_000));
+  return t("time.hourRange", { from, to });
 }

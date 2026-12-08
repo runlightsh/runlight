@@ -845,6 +845,12 @@ export class ClickHouseStore extends SqlStore {
   override goalSeries(...a: Parameters<SqlStore["goalSeries"]>) {
     return this.visits.goalSeries(...a);
   }
+  override goalConversions(...a: Parameters<SqlStore["goalConversions"]>) {
+    return this.visits.goalConversions(...a);
+  }
+  override conversionPath(...a: Parameters<SqlStore["conversionPath"]>) {
+    return this.visits.conversionPath(...a);
+  }
   override eventPropKeys(...a: Parameters<SqlStore["eventPropKeys"]>) {
     return this.visits.eventPropKeys(...a);
   }

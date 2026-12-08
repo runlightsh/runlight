@@ -6,6 +6,11 @@ const FOCUSABLE = "input:not([type=hidden]):not([disabled]), select:not([disable
 /** Open dialogs, innermost last; only the innermost keeps Tab. */
 const open: HTMLElement[] = [];
 
+/** Whether a dialog is the innermost one open, so a key meant for it does not also close the one beneath. */
+export function isTopDialog(root: HTMLElement | null): boolean {
+  return Boolean(root) && open[open.length - 1] === root;
+}
+
 /** The controls Tab can reach inside a dialog, in order, leaving out hidden ones and the unchecked radios of a group. */
 function focusables(root: HTMLElement): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => {

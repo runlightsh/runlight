@@ -2,7 +2,7 @@ import { LOGO_PNG, emailLogo } from "./brand.js";
 import { AssistantError, PROVIDERS, chat, listModels } from "./assistant.js";
 import { ConnectError, finishConnect, startConnect } from "./connect.js";
 import { PAGES_PER_VISIT, journeys } from "./journeys.js";
-import { JOURNEY_VISITS, TablesBusyError, type ReportRow, type ShareRow, type SiteRow, type TokenRow } from "./store.js";
+import { CONVERSIONS_LISTED, JOURNEY_VISITS, PATH_VISITS, TablesBusyError, type ReportRow, type ShareRow, type SiteRow, type TokenRow } from "./store.js";
 import { DASHBOARD_CSS, DASHBOARD_HASH, DASHBOARD_JS, LOCALES, LOCALES_HASH, PLACES_HASH, PLACES_JSON, WORLD_HASH, WORLD_JSON } from "./generated/dashboard.js";
 import { PICKER, PICK_RELAY, TRACKER, TRACKER_BYTES, TRACKER_HASH, TRACKER_VITALS, TRACKER_VITALS_BYTES, TRACKER_VITALS_HASH } from "./generated/tracker.js";
 import { vitalsReport } from "./vitals.js";
@@ -26,7 +26,7 @@ import { importCsvVisits, importUmamiVisits, umamiWebsites } from "./importers/v
 import { addImportRows, ImportRowsError, importSummary, startImport } from "./imports.js";
 import { LinkError } from "./links.js";
 import { lastPeriod } from "./reports.js";
-import { buckets, compareRange, isTimezone, localDate, localWeekdayHour, resolveRange, type CompareMode } from "./time.js";
+import { buckets, compareRange, isTimezone, localDate, localWeekdayHour, resolveRange, startOf, type CompareMode } from "./time.js";
 import { API_VERSION, VERSION } from "./version.js";
 import { RUNLIGHT_ICON } from "./brand.js";
 import { accountsWeb, type AccountsWeb } from "./accounts/web.js";
@@ -419,6 +419,14 @@ function whole(value: string | null, fallback: number, max: number): number {
 }
 
 const sharedPath = (path: string) => SHARED_PATHS.has(path) || /^\/api\/goals\/[a-f0-9]{24}$/.test(path);
+/**
+ * A goal's conversions one at a time, and the way each visit got there. Each is one person's day on the
+ * site, so a share link or a dashboard embedded in a CMS never reads them, as neither reads the live feed;
+ * everyone who may read the site's reports otherwise can.
+ */
+const conversionsPath = (path: string) => /^\/api\/goals\/[a-f0-9]{24}\/conversions(\/[A-Za-z0-9_-]{1,100})?$/.test(path);
+/** What a signed-in reader kept to one site, or an API token, may read. */
+const readPath = (path: string) => sharedPath(path) || conversionsPath(path);
 
 /**
  * What a manage token, held by a Runlight hub, may read and change: one
@@ -1354,7 +1362,7 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
       const asked = url.searchParams.get("site");
       const sitePath = /^\/api\/sites\/([^/]+)$/.exec(path);
       if ((asked !== null && asked !== scoped.site) || (sitePath && decodePart(sitePath[1]!) !== scoped.site)) return coded("Unknown site", "unknown_site", 404);
-      const read = request.method === "GET" && sharedPath(path);
+      const read = request.method === "GET" && readPath(path);
       const assistant = (path === "/api/assistant" && request.method === "GET") || (path === "/api/assistant/chat" && request.method === "POST");
       const manage = scoped.role === "member" && managePath(request.method, path);
       // An app signed in as the account asks who it is, and signs itself out, which says nothing of other sites.
@@ -1569,7 +1577,7 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
       if (request.method !== "GET") runlight.forgetRemoteInfo(asked!);
       return passThrough(connected, path, url, request, runlight.localInstalls);
     }
-    if (connected && !(request.method === "GET" && (sharedPath(path) || path === "/api/links"))) {
+    if (connected && !(request.method === "GET" && (readPath(path) || path === "/api/links"))) {
       return coded("This site is counted by its own Runlight. Connect it again from its settings to change it from here.", "site_remote", 400);
     }
 
@@ -2025,7 +2033,7 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
       const access = await reader(request);
       if (access === false || access === "unconfigured") return denied(access);
       if (access !== true) {
-        if (!sharedPath(path)) return coded("API tokens can only read", "token_read_only", 403);
+        if (!readPath(path)) return coded("API tokens can only read", "token_read_only", 403);
         only = scoped?.site ?? (access.site || null);
       }
     }
@@ -2156,6 +2164,43 @@ export function createRoutes(runlight: Runlight, options: RoutesOptions = {}): R
         runlight.store.goalBreakdown(query, goal, "path"),
       ]);
       return json({ site: site.id, range: rangeOut, goal, totals: { ...totals, rate: visitors ? totals.visitors / visitors : 0 }, series, sources, channels, pages });
+    }
+
+    // A goal's newest conversions, and the way to one of them. Times go out to the hour they fell in, and a
+    // path's steps as time since its first visit began, so a conversion is hard to match to a payment.
+    const conversionsMatch = /^\/api\/goals\/([a-f0-9]{24})\/conversions(?:\/([A-Za-z0-9_-]{1,100}))?$/.exec(path);
+    if (conversionsMatch) {
+      const goal = await runlight.store.goalById(conversionsMatch[1]!);
+      if (!goal || goal.site !== site.id) return coded("Unknown goal", "unknown_goal", 404);
+      const hour = (ts: number) => startOf(localDate(ts, site.timezone), site.timezone, localWeekdayHour(ts, site.timezone)[1]);
+      const session = conversionsMatch[2];
+      if (!session) {
+        const rows = await runlight.store.goalConversions(query, goal);
+        return json({
+          site: site.id,
+          range: rangeOut,
+          limit: CONVERSIONS_LISTED,
+          conversions: rows.map(({ ts, ...row }) => ({ ...row, hour: hour(ts) })),
+        });
+      }
+      const visits = await runlight.store.conversionPath(site.id, session, goal);
+      if (!visits) return coded("No such conversion", "unknown_conversion", 404);
+      const start = visits[0]!.startedAt;
+      const last = visits[visits.length - 1]!;
+      const converted = last.steps.filter((s) => s.conversion).pop();
+      return json({
+        site: site.id,
+        goal,
+        // The local day the visitor id was made for: visits before it, or on another device, cannot be joined.
+        day: localDate(start, site.timezone),
+        hour: hour(converted?.ts ?? last.startedAt),
+        limit: PATH_VISITS,
+        visits: visits.map(({ startedAt, steps, ...visit }) => ({
+          ...visit,
+          after: startedAt - start,
+          steps: steps.map(({ ts, ...step }) => ({ ...step, after: ts - start })),
+        })),
+      });
     }
 
     if (path === "/api/series") {
