@@ -32,6 +32,21 @@ const builtDays = "SELECT day FROM rl_rollup_days WHERE site = ? AND start_at >=
 // JourneyVisits is the most visits journeys reads, newest first.
 const JourneyVisits = 20_000
 
+// ConversionsListed is the most conversions a goal lists, newest first.
+const ConversionsListed = 50
+
+// PathVisits is the most visits a conversion's path shows: the one it happened in and those before it that day.
+const PathVisits = 10
+
+// pathRows is the most pages and events a conversion's path reads, newest first.
+const pathRows = 3000
+
+// pathSteps is the most steps a visit shows on a path, of which pathHead from its start and the rest from its end.
+const (
+	pathSteps = 40
+	pathHead  = 10
+)
+
 // FunnelVisits is the most visits a funnel is counted over: the newest in the range, so its rows fit in memory over any range.
 const FunnelVisits = 100_000
 

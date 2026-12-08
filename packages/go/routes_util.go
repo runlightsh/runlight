@@ -324,6 +324,14 @@ var goalPath = regexp.MustCompile(`^/api/goals/[a-f0-9]{24}$`)
 
 func sharedPath(path string) bool { return sharedPaths[path] || goalPath.MatchString(path) }
 
+// conversionsPath is a goal's conversions one at a time, and the way each visit got there. Each is one
+// person's day on the site, so a share link or a dashboard embedded in a CMS never reads them, as neither
+// reads the live feed; everyone who may read the site's reports otherwise can.
+var conversionsPath = regexp.MustCompile(`^/api/goals/([a-f0-9]{24})/conversions(?:/([A-Za-z0-9_-]{1,100}))?$`)
+
+// readPath is what a signed-in reader kept to one site, or an API token, may read.
+func readPath(path string) bool { return sharedPath(path) || conversionsPath.MatchString(path) }
+
 var (
 	manageImport  = regexp.MustCompile(`^/api/links/import`)
 	manageAreas   = regexp.MustCompile(`^/api/(links|link-domains|reports|goals|funnels|shares)(/|$)`)
