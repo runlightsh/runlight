@@ -1029,6 +1029,7 @@
   "error.icon_none": "This site has no icon.",
   "error.event_needed": "Name the event.",
   "error.property_bad": "That is not a property name Runlight can read.",
+  "error.unknown_conversion": "That conversion is no longer there.",
   "error.unknown_dimension": "\"{dimension}\" is not a breakdown Runlight knows.",
   "error.internal": "Something went wrong on the server. Try again.",
   "error.busy": "Runlight is busy checking other sign-ins. Try again in a moment.",
