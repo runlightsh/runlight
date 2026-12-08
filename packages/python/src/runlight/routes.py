@@ -466,6 +466,18 @@ def _shared_path(path: str) -> bool:
     return path in SHARED_PATHS or bool(re.fullmatch(r"/api/goals/[a-f0-9]{24}", path))
 
 
+def _conversions_path(path: str) -> bool:
+    """A goal's conversions one at a time, and the way each visit got there. Each is one person's day on the
+    site, so a share link or a dashboard embedded in a CMS never reads them, as neither reads the live feed;
+    everyone who may read the site's reports otherwise can."""
+    return bool(re.fullmatch(r"/api/goals/[a-f0-9]{24}/conversions(/[A-Za-z0-9_-]{1,100})?", path))
+
+
+def _read_path(path: str) -> bool:
+    """What a signed-in reader kept to one site, or an API token, may read."""
+    return _shared_path(path) or _conversions_path(path)
+
+
 def manage_path(method: str, path: str) -> bool:
     """What a manage token, held by a Runlight hub, may read and change: one site's goals, funnels, short links,
     link domains, email reports, and share links, along with its name, timezone, and retention, and tickets for the
@@ -1682,7 +1694,7 @@ class Routes:
             site_path = re.fullmatch(r"/api/sites/([^/]+)", path)
             if (asked is not None and asked != site) or (site_path and _decode_part(site_path.group(1)) != site):
                 return coded("Unknown site", "unknown_site", 404)
-            read = method == "GET" and _shared_path(path)
+            read = method == "GET" and _read_path(path)
             assistant = (path == "/api/assistant" and method == "GET") or (path == "/api/assistant/chat" and method == "POST")
             manage = scoped["role"] == "member" and manage_path(method, path)
             # An app signed in as the account asks who it is, and signs itself out, which says nothing of other sites.
@@ -1864,7 +1876,7 @@ class Routes:
             if method != "GET":
                 rl.forget_remote_info(asked)
             return _pass_through(rl, connected, path, url, request)
-        if connected and not (method == "GET" and (_shared_path(path) or path == "/api/links")):
+        if connected and not (method == "GET" and (_read_path(path) or path == "/api/links")):
             return coded("This site is counted by its own Runlight. Connect it again from its settings to change it from here.", "site_remote", 400)
 
         # Visit history from Umami: list the account's websites, then import one a step at a time.
@@ -2462,7 +2474,7 @@ class Routes:
             if access is False or access == "unconfigured":
                 return self._denied(access)
             if access is not True:
-                if not _shared_path(path):
+                if not _read_path(path):
                     return coded("API tokens can only read", "token_read_only", 403)
                 only = scoped.get("site") if scoped and scoped.get("site") is not None else access["site"] or None
 
@@ -2562,7 +2574,7 @@ class Routes:
                 live.pop("cities", None)
             return json(unfeed(live))
 
-        from .time import buckets, local_weekday_hour
+        from .time import buckets, local_date, local_weekday_hour, start_of
 
         # Statistics that fit the data, for an app that never runs the scheduled check (at most hourly).
         rl.freshen_statistics()
@@ -2623,6 +2635,56 @@ class Routes:
                     "sources": sources,
                     "channels": channels,
                     "pages": pages,
+                }
+            )
+
+        # A goal's newest conversions, and the way to one of them. Times go out to the hour they fell in, and a
+        # path's steps as time since its first visit began, so a conversion is hard to match to a payment.
+        conversions_match = re.fullmatch(r"/api/goals/([a-f0-9]{24})/conversions(?:/([A-Za-z0-9_-]{1,100}))?", path)
+        if conversions_match:
+            from .store import CONVERSIONS_LISTED, PATH_VISITS
+
+            goal = store.goal_by_id(conversions_match.group(1))
+            if not goal or goal["site"] != site["id"]:
+                return coded("Unknown goal", "unknown_goal", 404)
+            tz = site["timezone"]
+
+            def hour(ts: int) -> int:
+                return start_of(local_date(ts, tz), tz, local_weekday_hour(ts, tz)[1])
+
+            session = conversions_match.group(2)
+            if not session:
+                rows = store.goal_conversions(query, goal)
+                return json(
+                    {
+                        "site": site["id"],
+                        "range": range_out,
+                        "limit": CONVERSIONS_LISTED,
+                        "conversions": [{**{k: v for k, v in row.items() if k != "ts"}, "hour": hour(row["ts"])} for row in rows],
+                    }
+                )
+            visits = store.conversion_path(site["id"], session, goal)
+            if not visits:
+                return coded("No such conversion", "unknown_conversion", 404)
+            start = visits[0]["startedAt"]
+            last = visits[-1]
+            converted = [s for s in last["steps"] if s.get("conversion")]
+            return json(
+                {
+                    "site": site["id"],
+                    "goal": goal,
+                    # The local day the visitor id was made for: visits before it, or on another device, cannot be joined.
+                    "day": local_date(start, tz),
+                    "hour": hour(converted[-1]["ts"] if converted else last["startedAt"]),
+                    "limit": PATH_VISITS,
+                    "visits": [
+                        {
+                            **{k: v for k, v in visit.items() if k not in ("startedAt", "steps")},
+                            "after": visit["startedAt"] - start,
+                            "steps": [{**{k: v for k, v in step.items() if k != "ts"}, "after": step["ts"] - start} for step in visit["steps"]],
+                        }
+                        for visit in visits
+                    ],
                 }
             )
 

@@ -38,6 +38,7 @@ from .sql import (
     BOUNCE_MS,
     BUCKETS_PER_QUERY,
     BUILT_DAYS,
+    CONVERSIONS_LISTED,
     DURATION,
     EVENT_TAIL_MS,
     FUNNEL_VISITS,
@@ -46,6 +47,7 @@ from .sql import (
     LIVE_VIEWS,
     MAX_PARAMS,
     MYSQL_COLLATION,
+    PATH_VISITS,
     PIECE_MS,
     SCHEMA_VERSION,
     VALUES_PER_QUERY,
@@ -73,6 +75,11 @@ T = TypeVar("T")
 
 # A goal's amount stays under this, a fixed one as it is saved and one sent with an event as it is summed.
 MAX_AMOUNT = 1_000_000_000
+# The most pages and events a conversion's path reads, newest first.
+_PATH_ROWS = 3000
+# The most steps a visit shows on a path, of which _PATH_HEAD from its start and the rest from its end.
+_PATH_STEPS = 40
+_PATH_HEAD = 10
 
 __all__ = ["BOUNCE_MS", "EVENT_TAIL_MS", "JOURNEY_VISITS", "MYSQL_COLLATION", "SCHEMA_VERSION", "SqlStore"]
 
@@ -1679,6 +1686,134 @@ class SqlStore:
             {"start": b["start"], "conversions": num(found.get(i, {}).get("conversions")), "revenue": _round2(num(found.get(i, {}).get("revenue")))}
             for i, b in enumerate(buckets)
         ]
+
+    def goal_conversions(self, query: dict[str, Any], goal: dict[str, Any], limit: int = CONVERSIONS_LISTED) -> list[dict[str, Any]]:
+        """A goal's newest conversions in a query's range, newest first, each with where its visit came from."""
+        v = visit_rows(query["filters"], query["site"], query["from"], query["to"], self.db.dialect())
+        scope = self._goal_scope(goal)
+        value = self._revenue_value(goal)
+        rows = self.db.all(
+            f"""SELECT e.session AS session, e.ts AS ts, e.path AS path, {value['sql']} AS value,
+         s.source AS source, s.channel AS channel, s.country AS country, s.device AS device
+       FROM {v['from']} WHERE {v['sql']} AND {scope['sql']}
+       ORDER BY e.ts DESC, e.session LIMIT ?""",
+            [*value["params"], *v["params"], *scope["params"], limit],
+        )
+        return [
+            {
+                "session": _string(_or(r.get("session"), "")),
+                "ts": num(r.get("ts")),
+                "path": _string(_or(r.get("path"), "")),
+                "value": _round2(num(r.get("value"))),
+                "source": _string(_or(r.get("source"), "")),
+                "channel": _string(_or(r.get("channel"), "")),
+                "country": _string(_or(r.get("country"), "")),
+                "device": _string(_or(r.get("device"), "")),
+            }
+            for r in rows
+        ]
+
+    def conversion_path(self, site: str, session: str, goal: dict[str, Any]) -> list[dict[str, Any]] | None:
+        """The way to a conversion: the visit it happened in, up to its last conversion of the goal, after the
+        same person's earlier visits that day. Visits are joined only by the visitor id, which lasts one day, so
+        anything before that day, or on another browser or device, is not here. Imported visits stand alone,
+        as their ids came from another tool. None when the visit is not the site's or never converted."""
+        columns = "id, visitor, started_at, imported, source, channel, referrer_host, utm_campaign, country, device, browser"
+        found = self.db.all(f"SELECT {columns} FROM rl_sessions s WHERE s.site = ? AND s.id = ? AND {IS_VISIT}", [site, session])
+        if not found:
+            return None
+        own = found[0]
+        started_at = num(own.get("started_at"))
+        visitor = _string(_or(own.get("visitor"), ""))
+        visits = (
+            list(
+                reversed(
+                    self.db.all(
+                        f"""SELECT {columns} FROM rl_sessions s WHERE s.site = ? AND s.visitor = ? AND s.started_at >= ? AND s.started_at <= ? AND {IS_VISIT}
+               ORDER BY s.started_at DESC, s.id LIMIT ?""",
+                        [site, visitor, started_at - EVENT_TAIL_MS, started_at, PATH_VISITS],
+                    )
+                )
+            )
+            if visitor and not num(own.get("imported"))
+            else [own]
+        )
+        # The visit itself always ends the path, even beside another that started in the same millisecond.
+        kept = [v for v in visits if _string(v["id"]) != session]
+        kept.append(own)
+        ids = [_string(v["id"]) for v in kept]
+        from_ = num(kept[0].get("started_at"))
+        scope = self._goal_scope(goal)
+        value = self._revenue_value(goal)
+        marks = f"e.site = ? AND e.ts >= ? AND e.ts < ? AND e.session IN ({', '.join('?' for _ in ids)})"
+        mark_params = [site, from_, started_at + EVENT_TAIL_MS, *ids]
+        steps = self.db.all(
+            f"""SELECT e.session AS session, e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name FROM rl_events e
+         WHERE {marks} AND e.kind IN ('pageview', 'event') ORDER BY e.ts DESC LIMIT ?""",
+            [*mark_params, _PATH_ROWS],
+        )
+        conversions = self.db.all(
+            f"""SELECT e.session AS session, e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name, {value['sql']} AS value FROM rl_events e
+         WHERE {marks} AND {scope['sql']} ORDER BY e.ts DESC LIMIT ?""",
+            [*value["params"], *mark_params, *scope["params"], _PATH_ROWS],
+        )
+        if not any(_string(c["session"]) == session for c in conversions):
+            return None
+
+        def key(r: dict[str, Any]) -> tuple[str, int | float, str, str]:
+            return (_string(r["session"]), num(r["ts"]), _string(r["kind"]), _string(r["name"] if r["kind"] == "event" else r["path"]))
+
+        worth = {key(c): _round2(num(c.get("value"))) for c in conversions}
+        # Read newest first, so a long day keeps the visit that converted; a page and the event it sent in the
+        # same millisecond read page first.
+        steps.sort(key=lambda r: (num(r["ts"]), 0 if r["kind"] == "pageview" else 1))
+        out: list[dict[str, Any]] = []
+        for v in kept:
+            id_ = _string(v["id"])
+            listed: list[dict[str, Any]] = []
+            for row in steps:
+                if _string(row["session"]) != id_:
+                    continue
+                kind = "event" if row["kind"] == "event" else "page"
+                step: dict[str, Any] = {"kind": kind, "value": _string(_or(row["name"] if kind == "event" else row["path"], "")), "ts": num(row["ts"])}
+                amount = worth.get(key(row))
+                if amount is not None:
+                    step["conversion"] = True
+                    step["amount"] = amount
+                last = listed[-1] if listed else None
+                # A page seen again straight after itself is a refresh, unless the second view is the one that converted.
+                if kind == "page" and last is not None and last["kind"] == "page" and last["value"] == step["value"] and not step.get("conversion"):
+                    continue
+                listed.append(step)
+            # The converting visit ends at its last conversion: what came after is not on the way to it.
+            if id_ == session:
+                end = 0
+                for i, s in enumerate(listed):
+                    if s.get("conversion"):
+                        end = i + 1
+                listed = listed[:end]
+            skipped = 0
+            if len(listed) > _PATH_STEPS:
+                # The start of a long visit says how it began, and its end how it got to the goal.
+                skipped = len(listed) - _PATH_STEPS
+                listed = [*listed[:_PATH_HEAD], *listed[len(listed) - (_PATH_STEPS - _PATH_HEAD) :]]
+            out.append(
+                {
+                    "session": id_,
+                    "startedAt": num(v.get("started_at")),
+                    "source": _string(_or(v.get("source"), "")),
+                    "channel": _string(_or(v.get("channel"), "")),
+                    "referrerHost": _string(_or(v.get("referrer_host"), "")),
+                    "utmCampaign": _string(_or(v.get("utm_campaign"), "")),
+                    "country": _string(_or(v.get("country"), "")),
+                    "device": _string(_or(v.get("device"), "")),
+                    "browser": _string(_or(v.get("browser"), "")),
+                    "steps": listed,
+                    "skipped": skipped,
+                    "skippedAt": _PATH_HEAD if skipped else 0,
+                }
+            )
+        return out
 
     def link_domains(self) -> list[dict[str, Any]]:
         return [{"domain": r["domain"], "site": r["site"]} for r in self.db.all("SELECT domain, site FROM rl_link_domains ORDER BY domain")]
