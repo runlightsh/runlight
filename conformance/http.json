@@ -28328,6 +28328,1312 @@
       ]
     },
     {
+      "name": "conversions and the path to each",
+      "site": {
+        "hostnames": [
+          "shop.example.com"
+        ],
+        "timezone": "America/New_York"
+      },
+      "start": 1791298800000,
+      "token": "conformance",
+      "steps": [
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.30"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/blog/notes",
+            "r": "https://www.google.com/",
+            "i": "a1"
+          },
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.30"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/pricing",
+            "i": "a2"
+          },
+          "advance": 60000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.30"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/",
+            "i": "a3"
+          },
+          "advance": 7200000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.30"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/pricing",
+            "i": "a4"
+          },
+          "advance": 30000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.30"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/pricing",
+            "i": "a5"
+          },
+          "advance": 5000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.30"
+          },
+          "body": {
+            "k": "event",
+            "u": "https://shop.example.com/pricing",
+            "i": "a5",
+            "n": "Signup",
+            "p": {
+              "email": "someone@example.com"
+            }
+          },
+          "advance": 20000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.30"
+          },
+          "body": {
+            "k": "event",
+            "u": "https://shop.example.com/pricing",
+            "i": "a5",
+            "n": "Purchase",
+            "p": {
+              "amount": 49
+            }
+          },
+          "advance": 20000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.30"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/thanks",
+            "i": "a6"
+          },
+          "advance": 20000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "198.51.100.30"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/pricing",
+            "r": "https://news.ycombinator.com/",
+            "i": "b1"
+          },
+          "advance": 60000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "198.51.100.30"
+          },
+          "body": {
+            "k": "event",
+            "u": "https://shop.example.com/pricing",
+            "i": "b1",
+            "n": "Purchase",
+            "p": {
+              "amount": "19.50"
+            }
+          },
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/goals",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "name": "Purchase",
+            "kind": "event",
+            "match": "Purchase",
+            "valueMode": "prop",
+            "valueProp": "amount",
+            "currency": "USD"
+          },
+          "capture": {
+            "goal": "goal.id"
+          },
+          "expect": {
+            "status": 201,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "goal": {
+                "id": "<id>",
+                "site": "default",
+                "name": "Purchase",
+                "kind": "event",
+                "match": "Purchase",
+                "clickBy": "",
+                "valueMode": "prop",
+                "value": 0,
+                "valueProp": "amount",
+                "currency": "USD",
+                "createdAt": 1791306215000
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/goals",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "name": "Thanks page",
+            "kind": "page",
+            "match": "/thanks*",
+            "valueMode": "fixed",
+            "value": 5
+          },
+          "capture": {
+            "thanks": "goal.id"
+          },
+          "advance": 1000,
+          "expect": {
+            "status": 201,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "goal": {
+                "id": "<id>",
+                "site": "default",
+                "name": "Thanks page",
+                "kind": "page",
+                "match": "/thanks*",
+                "clickBy": "",
+                "valueMode": "fixed",
+                "value": 5,
+                "valueProp": "",
+                "currency": "USD",
+                "createdAt": 1791306216000
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/goals/{{goal}}/conversions?period=today",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "capture": {
+            "theirs": "conversions.0.session",
+            "visit": "conversions.1.session"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-10-06",
+                "to": "2026-10-06",
+                "interval": "hour",
+                "timezone": "America/New_York"
+              },
+              "limit": 50,
+              "conversions": [
+                {
+                  "session": "<session>",
+                  "path": "/pricing",
+                  "value": 19.5,
+                  "source": "Hacker News",
+                  "channel": "Social",
+                  "country": "",
+                  "device": "desktop",
+                  "hour": 1791306000000
+                },
+                {
+                  "session": "<session>",
+                  "path": "/pricing",
+                  "value": 49,
+                  "source": "",
+                  "channel": "Direct",
+                  "country": "",
+                  "device": "desktop",
+                  "hour": 1791306000000
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/goals/{{goal}}/conversions/{{visit}}?period=today",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "goal": {
+                "id": "<id>",
+                "site": "default",
+                "name": "Purchase",
+                "kind": "event",
+                "match": "Purchase",
+                "clickBy": "",
+                "valueMode": "prop",
+                "value": 0,
+                "valueProp": "amount",
+                "currency": "USD",
+                "createdAt": 1791306215000
+              },
+              "day": "2026-10-06",
+              "hour": 1791306000000,
+              "limit": 10,
+              "visits": [
+                {
+                  "session": "<session>",
+                  "source": "Google",
+                  "channel": "Organic Search",
+                  "referrerHost": "google.com",
+                  "utmCampaign": "",
+                  "country": "",
+                  "device": "desktop",
+                  "browser": "Chrome",
+                  "skipped": 0,
+                  "skippedAt": 0,
+                  "after": 0,
+                  "steps": [
+                    {
+                      "kind": "page",
+                      "value": "/blog/notes",
+                      "after": 0
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/pricing",
+                      "after": 60000
+                    }
+                  ]
+                },
+                {
+                  "session": "<session>",
+                  "source": "",
+                  "channel": "Direct",
+                  "referrerHost": "",
+                  "utmCampaign": "",
+                  "country": "",
+                  "device": "desktop",
+                  "browser": "Chrome",
+                  "skipped": 0,
+                  "skippedAt": 0,
+                  "after": 7260000,
+                  "steps": [
+                    {
+                      "kind": "page",
+                      "value": "/",
+                      "after": 7260000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/pricing",
+                      "after": 7290000
+                    },
+                    {
+                      "kind": "event",
+                      "value": "Signup",
+                      "after": 7315000
+                    },
+                    {
+                      "kind": "event",
+                      "value": "Purchase",
+                      "conversion": true,
+                      "amount": 49,
+                      "after": 7335000
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/goals/{{goal}}/conversions/{{theirs}}?period=today",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "goal": {
+                "id": "<id>",
+                "site": "default",
+                "name": "Purchase",
+                "kind": "event",
+                "match": "Purchase",
+                "clickBy": "",
+                "valueMode": "prop",
+                "value": 0,
+                "valueProp": "amount",
+                "currency": "USD",
+                "createdAt": 1791306215000
+              },
+              "day": "2026-10-06",
+              "hour": 1791306000000,
+              "limit": 10,
+              "visits": [
+                {
+                  "session": "<session>",
+                  "source": "Hacker News",
+                  "channel": "Social",
+                  "referrerHost": "news.ycombinator.com",
+                  "utmCampaign": "",
+                  "country": "",
+                  "device": "desktop",
+                  "browser": "Chrome",
+                  "skipped": 0,
+                  "skippedAt": 0,
+                  "after": 0,
+                  "steps": [
+                    {
+                      "kind": "page",
+                      "value": "/pricing",
+                      "after": 0
+                    },
+                    {
+                      "kind": "event",
+                      "value": "Purchase",
+                      "conversion": true,
+                      "amount": 19.5,
+                      "after": 0
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/goals/{{thanks}}/conversions?period=today",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "capture": {
+            "thanked": "conversions.0.session"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-10-06",
+                "to": "2026-10-06",
+                "interval": "hour",
+                "timezone": "America/New_York"
+              },
+              "limit": 50,
+              "conversions": [
+                {
+                  "session": "<session>",
+                  "path": "/thanks",
+                  "value": 5,
+                  "source": "",
+                  "channel": "Direct",
+                  "country": "",
+                  "device": "desktop",
+                  "hour": 1791306000000
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/goals/{{thanks}}/conversions/{{thanked}}?period=today",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "goal": {
+                "id": "<id>",
+                "site": "default",
+                "name": "Thanks page",
+                "kind": "page",
+                "match": "/thanks*",
+                "clickBy": "",
+                "valueMode": "fixed",
+                "value": 5,
+                "valueProp": "",
+                "currency": "USD",
+                "createdAt": 1791306216000
+              },
+              "day": "2026-10-06",
+              "hour": 1791306000000,
+              "limit": 10,
+              "visits": [
+                {
+                  "session": "<session>",
+                  "source": "Google",
+                  "channel": "Organic Search",
+                  "referrerHost": "google.com",
+                  "utmCampaign": "",
+                  "country": "",
+                  "device": "desktop",
+                  "browser": "Chrome",
+                  "skipped": 0,
+                  "skippedAt": 0,
+                  "after": 0,
+                  "steps": [
+                    {
+                      "kind": "page",
+                      "value": "/blog/notes",
+                      "after": 0
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/pricing",
+                      "after": 60000
+                    }
+                  ]
+                },
+                {
+                  "session": "<session>",
+                  "source": "",
+                  "channel": "Direct",
+                  "referrerHost": "",
+                  "utmCampaign": "",
+                  "country": "",
+                  "device": "desktop",
+                  "browser": "Chrome",
+                  "skipped": 0,
+                  "skippedAt": 0,
+                  "after": 7260000,
+                  "steps": [
+                    {
+                      "kind": "page",
+                      "value": "/",
+                      "after": 7260000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/pricing",
+                      "after": 7290000
+                    },
+                    {
+                      "kind": "event",
+                      "value": "Signup",
+                      "after": 7315000
+                    },
+                    {
+                      "kind": "event",
+                      "value": "Purchase",
+                      "after": 7335000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/thanks",
+                      "conversion": true,
+                      "amount": 5,
+                      "after": 7355000
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/goals/{{goal}}/conversions?period=today&filter=source:is:Hacker%20News",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-10-06",
+                "to": "2026-10-06",
+                "interval": "hour",
+                "timezone": "America/New_York"
+              },
+              "limit": 50,
+              "conversions": [
+                {
+                  "session": "<session>",
+                  "path": "/pricing",
+                  "value": 19.5,
+                  "source": "Hacker News",
+                  "channel": "Social",
+                  "country": "",
+                  "device": "desktop",
+                  "hour": 1791306000000
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/goals/{{thanks}}/conversions/{{theirs}}?period=today",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "No such conversion",
+              "code": "unknown_conversion"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/goals/{{goal}}/conversions/nope?period=today",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "No such conversion",
+              "code": "unknown_conversion"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/goals/aaaaaaaaaaaaaaaaaaaaaaaa/conversions?period=today",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 404,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "Unknown goal",
+              "code": "unknown_goal"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/tokens",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "name": "Script"
+          },
+          "capture": {
+            "secret": "secret"
+          },
+          "expect": {
+            "status": 201,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "token": {
+                "id": "<id>",
+                "name": "Script",
+                "site": "",
+                "scope": "read",
+                "hint": "<hint>",
+                "createdAt": 1791306216000,
+                "lastUsedAt": null
+              },
+              "secret": "<secret>"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/goals/{{goal}}/conversions/{{visit}}?period=today",
+          "headers": {
+            "authorization": "Bearer {{secret}}"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "goal": {
+                "id": "<id>",
+                "site": "default",
+                "name": "Purchase",
+                "kind": "event",
+                "match": "Purchase",
+                "clickBy": "",
+                "valueMode": "prop",
+                "value": 0,
+                "valueProp": "amount",
+                "currency": "USD",
+                "createdAt": 1791306215000
+              },
+              "day": "2026-10-06",
+              "hour": 1791306000000,
+              "limit": 10,
+              "visits": [
+                {
+                  "session": "<session>",
+                  "source": "Google",
+                  "channel": "Organic Search",
+                  "referrerHost": "google.com",
+                  "utmCampaign": "",
+                  "country": "",
+                  "device": "desktop",
+                  "browser": "Chrome",
+                  "skipped": 0,
+                  "skippedAt": 0,
+                  "after": 0,
+                  "steps": [
+                    {
+                      "kind": "page",
+                      "value": "/blog/notes",
+                      "after": 0
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/pricing",
+                      "after": 60000
+                    }
+                  ]
+                },
+                {
+                  "session": "<session>",
+                  "source": "",
+                  "channel": "Direct",
+                  "referrerHost": "",
+                  "utmCampaign": "",
+                  "country": "",
+                  "device": "desktop",
+                  "browser": "Chrome",
+                  "skipped": 0,
+                  "skippedAt": 0,
+                  "after": 7260000,
+                  "steps": [
+                    {
+                      "kind": "page",
+                      "value": "/",
+                      "after": 7260000
+                    },
+                    {
+                      "kind": "page",
+                      "value": "/pricing",
+                      "after": 7290000
+                    },
+                    {
+                      "kind": "event",
+                      "value": "Signup",
+                      "after": 7315000
+                    },
+                    {
+                      "kind": "event",
+                      "value": "Purchase",
+                      "conversion": true,
+                      "amount": 49,
+                      "after": 7335000
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/shares",
+          "headers": {
+            "authorization": "Bearer conformance",
+            "content-type": "application/json"
+          },
+          "body": {
+            "name": "Public"
+          },
+          "capture": {
+            "share": "share.id"
+          },
+          "expect": {
+            "status": 201,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "share": {
+                "id": "<hex>",
+                "site": "default",
+                "name": "Public",
+                "createdAt": 1791306216000,
+                "path": "/runlight/share/<hex>"
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/goals/{{goal}}?period=today&compare=off",
+          "headers": {
+            "x-runlight-share": "{{share}}"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-10-06",
+                "to": "2026-10-06",
+                "interval": "hour",
+                "timezone": "America/New_York"
+              },
+              "goal": {
+                "id": "<id>",
+                "site": "default",
+                "name": "Purchase",
+                "kind": "event",
+                "match": "Purchase",
+                "clickBy": "",
+                "valueMode": "prop",
+                "value": 0,
+                "valueProp": "amount",
+                "currency": "USD",
+                "createdAt": 1791306215000
+              },
+              "totals": {
+                "conversions": 2,
+                "visitors": 2,
+                "revenue": 68.5,
+                "rate": 1
+              },
+              "series": [
+                {
+                  "start": 1791259200000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791262800000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791266400000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791270000000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791273600000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791277200000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791280800000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791284400000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791288000000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791291600000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791295200000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791298800000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791302400000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791306000000,
+                  "conversions": 2,
+                  "revenue": 68.5
+                },
+                {
+                  "start": 1791309600000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791313200000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791316800000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791320400000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791324000000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791327600000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791331200000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791334800000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791338400000,
+                  "conversions": 0,
+                  "revenue": 0
+                },
+                {
+                  "start": 1791342000000,
+                  "conversions": 0,
+                  "revenue": 0
+                }
+              ],
+              "sources": [
+                {
+                  "value": "",
+                  "conversions": 1,
+                  "visitors": 1,
+                  "revenue": 49
+                },
+                {
+                  "value": "Hacker News",
+                  "conversions": 1,
+                  "visitors": 1,
+                  "revenue": 19.5
+                }
+              ],
+              "channels": [
+                {
+                  "value": "Direct",
+                  "conversions": 1,
+                  "visitors": 1,
+                  "revenue": 49
+                },
+                {
+                  "value": "Social",
+                  "conversions": 1,
+                  "visitors": 1,
+                  "revenue": 19.5
+                }
+              ],
+              "pages": [
+                {
+                  "value": "/pricing",
+                  "conversions": 2,
+                  "visitors": 2,
+                  "revenue": 68.5
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/goals/{{goal}}/conversions?period=today",
+          "headers": {
+            "x-runlight-share": "{{share}}"
+          },
+          "expect": {
+            "status": 403,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "Not available on a shared dashboard",
+              "code": "share_not_available"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/goals/{{goal}}/conversions/{{visit}}?period=today",
+          "headers": {
+            "x-runlight-share": "{{share}}"
+          },
+          "expect": {
+            "status": 403,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "error": "Not available on a shared dashboard",
+              "code": "share_not_available"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.30"
+          },
+          "body": {
+            "k": "pageview",
+            "u": "https://shop.example.com/pricing",
+            "i": "c1"
+          },
+          "advance": 86400000,
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+            "x-forwarded-for": "203.0.113.30"
+          },
+          "body": {
+            "k": "event",
+            "u": "https://shop.example.com/pricing",
+            "i": "c1",
+            "n": "Purchase",
+            "p": {
+              "amount": 49
+            }
+          },
+          "expect": {
+            "status": 202,
+            "headers": {
+              "access-control-allow-origin": "*"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/goals/{{goal}}/conversions?period=today",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "capture": {
+            "next": "conversions.0.session"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "range": {
+                "from": "2026-10-07",
+                "to": "2026-10-07",
+                "interval": "hour",
+                "timezone": "America/New_York"
+              },
+              "limit": 50,
+              "conversions": [
+                {
+                  "session": "<session>",
+                  "path": "/pricing",
+                  "value": 49,
+                  "source": "",
+                  "channel": "Direct",
+                  "country": "",
+                  "device": "desktop",
+                  "hour": 1791392400000
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/goals/{{goal}}/conversions/{{next}}?period=today",
+          "headers": {
+            "authorization": "Bearer conformance"
+          },
+          "expect": {
+            "status": 200,
+            "headers": {
+              "content-type": "application/json",
+              "cache-control": "no-store",
+              "x-content-type-options": "nosniff"
+            },
+            "body": {
+              "site": "default",
+              "goal": {
+                "id": "<id>",
+                "site": "default",
+                "name": "Purchase",
+                "kind": "event",
+                "match": "Purchase",
+                "clickBy": "",
+                "valueMode": "prop",
+                "value": 0,
+                "valueProp": "amount",
+                "currency": "USD",
+                "createdAt": 1791306215000
+              },
+              "day": "2026-10-07",
+              "hour": 1791392400000,
+              "limit": 10,
+              "visits": [
+                {
+                  "session": "<session>",
+                  "source": "",
+                  "channel": "Direct",
+                  "referrerHost": "",
+                  "utmCampaign": "",
+                  "country": "",
+                  "device": "desktop",
+                  "browser": "Chrome",
+                  "skipped": 0,
+                  "skippedAt": 0,
+                  "after": 0,
+                  "steps": [
+                    {
+                      "kind": "page",
+                      "value": "/pricing",
+                      "after": 0
+                    },
+                    {
+                      "kind": "event",
+                      "value": "Purchase",
+                      "conversion": true,
+                      "amount": 49,
+                      "after": 0
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "a link domain under another site's name",
       "site": {
         "hostnames": [
