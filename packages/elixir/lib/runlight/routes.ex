@@ -122,6 +122,15 @@ defmodule Runlight.Routes do
   defp shared_path?(path),
     do: MapSet.member?(@shared_paths, path) or Regex.match?(~r/\A\/api\/goals\/[a-f0-9]{24}\z/, path)
 
+  # A goal's conversions one at a time, and the way each visit got there. Each is one person's day on the site, so a
+  # share link or a dashboard embedded in a CMS never reads them, as neither reads the live feed; everyone who may
+  # read the site's reports otherwise can.
+  defp conversions_path?(path),
+    do: Regex.match?(~r/\A\/api\/goals\/[a-f0-9]{24}\/conversions(\/[A-Za-z0-9_-]{1,100})?\z/, path)
+
+  # What a signed-in reader kept to one site, or an API token, may read.
+  defp read_path?(path), do: shared_path?(path) or conversions_path?(path)
+
   @doc """
   What a manage token, held by a Runlight hub, may read and change: one
   site's goals, funnels, short links, link domains, email reports, and share
@@ -2204,7 +2213,7 @@ defmodule Runlight.Routes do
       site = user["site"]
       asked = param(url, "site")
       site_path = Regex.run(~r{\A/api/sites/([^/]+)\z}, path)
-      read = request.method == "GET" and shared_path?(path)
+      read = request.method == "GET" and read_path?(path)
 
       assistant =
         (path == "/api/assistant" and request.method == "GET") or
@@ -2754,7 +2763,7 @@ defmodule Runlight.Routes do
           pass_through(routes, connected, path, url, request)
         end
 
-      connected && not (method == "GET" and (shared_path?(path) or path == "/api/links")) ->
+      connected && not (method == "GET" and (read_path?(path) or path == "/api/links")) ->
         coded(
           "This site is counted by its own Runlight. Connect it again from its settings to change it from here.",
           "site_remote",
@@ -3520,7 +3529,7 @@ defmodule Runlight.Routes do
               {:ok, nil, nil}
 
             access ->
-              if shared_path?(path),
+              if read_path?(path),
                 do: {:ok, nil, JS.or_else(access["site"], nil)},
                 else: {:error, coded("API tokens can only read", "token_read_only", 403)}
           end
@@ -3739,6 +3748,62 @@ defmodule Runlight.Routes do
     end
   end
 
+  # A goal's newest conversions, and the way to one of them. Times go out to the hour they fell in, and a path's
+  # steps as time since its first visit began, so a conversion is hard to match to a payment.
+  defp conversions(store, site, query, range_out, [_, id | session]) do
+    goal = Store.goal_by_id(store, id)
+    tz = site["timezone"]
+    hour = fn ts -> Time.start_of(Time.local_date(ts, tz), tz, elem(Time.local_weekday_hour(ts, tz), 1)) end
+
+    cond do
+      goal == nil or goal["site"] != site["id"] ->
+        coded("Unknown goal", "unknown_goal", 404)
+
+      session in [[], [""]] ->
+        conversions =
+          store
+          |> Store.goal_conversions(query, goal)
+          |> Enum.map(fn row -> row |> Object.delete("ts") |> Object.put("hour", hour.(row["ts"])) end)
+
+        json(JS.obj(site: site["id"], range: range_out, limit: Store.conversions_listed(), conversions: conversions))
+
+      true ->
+        conversion_path(store, site, goal, hd(session), hour)
+    end
+  end
+
+  defp conversion_path(store, site, goal, session, hour) do
+    case Store.conversion_path(store, site["id"], session, goal) do
+      nil ->
+        coded("No such conversion", "unknown_conversion", 404)
+
+      visits ->
+        start = hd(visits)["startedAt"]
+        last = List.last(visits)
+        converted = last["steps"] |> Enum.filter(&(&1["conversion"] == true)) |> List.last()
+        after_start = fn step -> step |> Object.delete("ts") |> Object.put("after", step["ts"] - start) end
+
+        json(
+          JS.obj(
+            site: site["id"],
+            goal: goal,
+            # The local day the visitor id was made for: visits before it, or on another device, cannot be joined.
+            day: Time.local_date(start, site["timezone"]),
+            hour: hour.(if(converted, do: converted["ts"], else: last["startedAt"])),
+            limit: Store.path_visits(),
+            visits:
+              Enum.map(visits, fn visit ->
+                visit
+                |> Object.delete("startedAt")
+                |> Object.delete("steps")
+                |> Object.put("after", visit["startedAt"] - start)
+                |> Object.put("steps", Enum.map(visit["steps"], after_start))
+              end)
+          )
+        )
+    end
+  end
+
   # Runs the reads at once, one process each, and answers their results in order. A read that raises raises here,
   # as it would have run in place.
   defp side_by_side(funs) do
@@ -3766,6 +3831,7 @@ defmodule Runlight.Routes do
     compare_out = if compared, do: JS.obj(from: compared.from_date, to: compared.to_date), else: :undefined
     before = fn -> %{query | from: compared.from, to: compared.to} end
     goal_match = Regex.run(~r/\A\/api\/goals\/([a-f0-9]{24})\z/, path)
+    conversions_match = Regex.run(~r/\A\/api\/goals\/([a-f0-9]{24})\/conversions(?:\/([A-Za-z0-9_-]{1,100}))?\z/, path)
     q = params_of(url)
 
     cond do
@@ -3842,6 +3908,9 @@ defmodule Runlight.Routes do
             )
           )
         end
+
+      conversions_match ->
+        conversions(store, site, query, range_out, conversions_match)
 
       path == "/api/vitals" ->
         report =

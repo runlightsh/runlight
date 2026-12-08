@@ -36,6 +36,21 @@ defmodule Runlight.Store do
   # The most visits a funnel is counted over: the newest in the range, so its rows fit in memory over any range.
   @funnel_visits 100_000
 
+  # The most conversions a goal lists, newest first.
+  @conversions_listed 50
+  # The most visits a conversion's path shows: the one it happened in and those before it that day.
+  @path_visits 10
+  # The most pages and events a conversion's path reads, newest first.
+  @path_rows 3000
+  # The most steps a visit shows on a path, of which this many from its start and the rest from its end.
+  @path_steps 40
+  @path_head 10
+
+  @doc false
+  def conversions_listed, do: @conversions_listed
+  @doc false
+  def path_visits, do: @path_visits
+
   defstruct [:db, prefix: @prefix, funnel_visits: @funnel_visits]
 
   @typedoc """
@@ -2561,6 +2576,192 @@ defmodule Runlight.Store do
   end
 
   defp bucket_params(buckets), do: buckets |> Enum.with_index() |> Enum.flat_map(fn {b, i} -> [i, b.start, b.end] end)
+
+  @doc "A goal's newest conversions in a query's range, newest first, each with where its visit came from."
+  @spec goal_conversions(t(), map(), Object.t(), pos_integer()) :: [Object.t()]
+  def goal_conversions(store, query, goal, limit \\ @conversions_listed) do
+    {v_from, v_sql, v_params} = Sql.visit_rows(query.filters, query.site, query.from, query.to, dialect(store))
+    {scope_sql, scope_params} = goal_scope(store, goal)
+    {value, value_params} = revenue_value(store, goal)
+
+    rows =
+      all(
+        store,
+        """
+        SELECT e.session AS session, e.ts AS ts, e.path AS path, #{value} AS value,
+                 s.source AS source, s.channel AS channel, s.country AS country, s.device AS device
+               FROM #{v_from} WHERE #{v_sql} AND #{scope_sql}
+               ORDER BY e.ts DESC, e.session LIMIT ?\
+        """,
+        value_params ++ v_params ++ scope_params ++ [limit]
+      )
+
+    Enum.map(rows, fn r ->
+      JS.obj(
+        session: str(r["session"], ""),
+        ts: num(r["ts"]),
+        path: str(r["path"], ""),
+        value: money(r["value"]),
+        source: str(r["source"], ""),
+        channel: str(r["channel"], ""),
+        country: str(r["country"], ""),
+        device: str(r["device"], "")
+      )
+    end)
+  end
+
+  @doc """
+  The way to a conversion: the visit it happened in, up to its last conversion of the goal, after the same
+  person's earlier visits that day. Visits are joined only by the visitor id, which lasts one day, so anything
+  before that day, or on another browser or device, is not here. Imported visits stand alone, as their ids came
+  from another tool. Nil when the visit is not the site's or never converted.
+  """
+  @spec conversion_path(t(), String.t(), String.t(), Object.t()) :: [Object.t()] | nil
+  def conversion_path(store, site, session, goal) do
+    columns =
+      "id, visitor, started_at, imported, source, channel, referrer_host, utm_campaign, country, device, browser"
+
+    case first(store, "SELECT #{columns} FROM rl_sessions s WHERE s.site = ? AND s.id = ? AND #{visit_sql()}", [
+           site,
+           session
+         ]) do
+      nil -> nil
+      own -> conversion_path(store, site, session, goal, own, columns)
+    end
+  end
+
+  defp conversion_path(store, site, session, goal, own, columns) do
+    started_at = num(own["started_at"])
+    visitor = str(own["visitor"], "")
+
+    visits =
+      if visitor != "" and num(own["imported"]) == 0 do
+        store
+        |> all(
+          """
+          SELECT #{columns} FROM rl_sessions s WHERE s.site = ? AND s.visitor = ? AND s.started_at >= ? AND s.started_at <= ? AND #{visit_sql()}
+                 ORDER BY s.started_at DESC, s.id LIMIT ?\
+          """,
+          [site, visitor, started_at - event_tail_ms(), started_at, @path_visits]
+        )
+        |> Enum.reverse()
+      else
+        [own]
+      end
+
+    # The visit itself always ends the path, even beside another that started in the same millisecond.
+    kept = Enum.reject(visits, &(str(&1["id"], "") == session)) ++ [own]
+    ids = Enum.map(kept, &str(&1["id"], ""))
+    from = num(hd(kept)["started_at"])
+    {scope_sql, scope_params} = goal_scope(store, goal)
+    {value, value_params} = revenue_value(store, goal)
+    marks = "e.site = ? AND e.ts >= ? AND e.ts < ? AND e.session IN (#{Enum.map_join(ids, ", ", fn _ -> "?" end)})"
+    mark_params = [site, from, started_at + event_tail_ms()] ++ ids
+
+    steps =
+      all(
+        store,
+        """
+        SELECT e.session AS session, e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name FROM rl_events e
+               WHERE #{marks} AND e.kind IN ('pageview', 'event') ORDER BY e.ts DESC LIMIT ?\
+        """,
+        mark_params ++ [@path_rows]
+      )
+
+    conversions =
+      all(
+        store,
+        """
+        SELECT e.session AS session, e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name, #{value} AS value FROM rl_events e
+               WHERE #{marks} AND #{scope_sql} ORDER BY e.ts DESC LIMIT ?\
+        """,
+        value_params ++ mark_params ++ scope_params ++ [@path_rows]
+      )
+
+    if Enum.any?(conversions, &(str(&1["session"], "") == session)) do
+      worth = Map.new(conversions, &{step_key(&1), money(&1["value"])})
+      # Read newest first, so a long day keeps the visit that converted; a page and the event it sent in the
+      # same millisecond read page first. Enum.sort_by keeps rows that tie in the order they came.
+      steps = Enum.sort_by(steps, &{num(&1["ts"]), if(str(&1["kind"], "") == "pageview", do: 0, else: 1)})
+      Enum.map(kept, &path_visit(&1, session, steps, worth))
+    end
+  end
+
+  # What a conversion and the step it was are both known by: the visit, the time, the kind, and the page or event.
+  defp step_key(r) do
+    kind = str(r["kind"], "")
+    {str(r["session"], ""), num(r["ts"]), kind, str(if(kind == "event", do: r["name"], else: r["path"]), "")}
+  end
+
+  defp path_visit(visit, session, steps, worth) do
+    id = str(visit["id"], "")
+
+    list =
+      steps
+      |> Enum.filter(&(str(&1["session"], "") == id))
+      |> Enum.reduce([], fn row, list ->
+        kind = if str(row["kind"], "") == "event", do: "event", else: "page"
+
+        step =
+          JS.obj(
+            kind: kind,
+            value: str(if(kind == "event", do: row["name"], else: row["path"]), ""),
+            ts: num(row["ts"])
+          )
+
+        step =
+          case Map.fetch(worth, step_key(row)) do
+            {:ok, amount} -> step |> Object.put("conversion", true) |> Object.put("amount", amount)
+            :error -> step
+          end
+
+        # A page seen again straight after itself is a refresh, unless the second view is the one that converted.
+        case list do
+          [last | _] when kind == "page" ->
+            if last["kind"] == "page" and last["value"] == step["value"] and step["conversion"] != true,
+              do: list,
+              else: [step | list]
+
+          _ ->
+            [step | list]
+        end
+      end)
+      |> Enum.reverse()
+
+    # The converting visit ends at its last conversion: what came after is not on the way to it.
+    list =
+      if id == session do
+        case list |> Enum.with_index() |> Enum.filter(fn {s, _} -> s["conversion"] == true end) |> List.last() do
+          nil -> []
+          {_, at} -> Enum.take(list, at + 1)
+        end
+      else
+        list
+      end
+
+    {list, skipped} =
+      if length(list) > @path_steps do
+        # The start of a long visit says how it began, and its end how it got to the goal.
+        {Enum.take(list, @path_head) ++ Enum.take(list, -(@path_steps - @path_head)), length(list) - @path_steps}
+      else
+        {list, 0}
+      end
+
+    JS.obj(
+      session: id,
+      startedAt: num(visit["started_at"]),
+      source: str(visit["source"], ""),
+      channel: str(visit["channel"], ""),
+      referrerHost: str(visit["referrer_host"], ""),
+      utmCampaign: str(visit["utm_campaign"], ""),
+      country: str(visit["country"], ""),
+      device: str(visit["device"], ""),
+      browser: str(visit["browser"], ""),
+      steps: list,
+      skipped: skipped,
+      skippedAt: if(skipped > 0, do: @path_head, else: 0)
+    )
+  end
 
   @spec link_domains(t()) :: [Object.t()]
   def link_domains(store), do: all(store, "SELECT domain, site FROM rl_link_domains ORDER BY domain")
