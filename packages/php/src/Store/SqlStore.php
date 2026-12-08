@@ -39,6 +39,15 @@ final class SqlStore
     public const FUNNEL_VISITS = Sql::FUNNEL_VISITS;
     public const EVENT_TAIL_MS = Sql::EVENT_TAIL_MS;
     public const MYSQL_COLLATION = Sql::MYSQL_COLLATION;
+    /** The most conversions a goal lists, newest first. */
+    public const CONVERSIONS_LISTED = 50;
+    /** The most visits a conversion's path shows: the one it happened in and those before it that day. */
+    public const PATH_VISITS = 10;
+    /** The most pages and events a conversion's path reads, newest first. */
+    private const PATH_ROWS = 3000;
+    /** The most steps a visit shows on a path, of which PATH_HEAD from its start and the rest from its end. */
+    private const PATH_STEPS = 40;
+    private const PATH_HEAD = 10;
     /** A goal's amount stays under this, a fixed one as it is saved and one sent with an event as it is summed. */
     private const MAX_AMOUNT = 1_000_000_000;
 
@@ -2165,6 +2174,145 @@ final class SqlStore
             array_push($params, $i, $b['start'], $b['end']);
         }
         return $params;
+    }
+
+    /**
+     * A goal's newest conversions in a query's range, newest first, each with where its visit came from.
+     *
+     * @return list<array{session: string, ts: int|float, path: string, value: int|float, source: string, channel: string, country: string, device: string}>
+     */
+    public function goalConversions(array $query, array $goal, int $limit = self::CONVERSIONS_LISTED): array
+    {
+        $v = Sql::visitRows($query['filters'], $query['site'], $query['from'], $query['to'], $this->db->dialect());
+        $scope = $this->goalScope($goal);
+        $value = $this->revenueValue($goal);
+        $rows = $this->db->all(
+            "SELECT e.session AS session, e.ts AS ts, e.path AS path, {$value['sql']} AS value,
+         s.source AS source, s.channel AS channel, s.country AS country, s.device AS device
+       FROM {$v['from']} WHERE {$v['sql']} AND {$scope['sql']}
+       ORDER BY e.ts DESC, e.session LIMIT ?",
+            [...$value['params'], ...$v['params'], ...$scope['params'], $limit],
+        );
+        return array_map(static fn (array $r): array => [
+            'session' => (string) ($r['session'] ?? ''),
+            'ts' => Sql::num($r['ts']),
+            'path' => (string) ($r['path'] ?? ''),
+            'value' => self::cents(Sql::num($r['value'])),
+            'source' => (string) ($r['source'] ?? ''),
+            'channel' => (string) ($r['channel'] ?? ''),
+            'country' => (string) ($r['country'] ?? ''),
+            'device' => (string) ($r['device'] ?? ''),
+        ], $rows);
+    }
+
+    /**
+     * The way to a conversion: the visit it happened in, up to its last conversion of the goal, after the
+     * same person's earlier visits that day. Visits are joined only by the visitor id, which lasts one day, so
+     * anything before that day, or on another browser or device, is not here. Imported visits stand alone,
+     * as their ids came from another tool. Null when the visit is not the site's or never converted.
+     *
+     * @return list<array{session: string, startedAt: int|float, source: string, channel: string, referrerHost: string, utmCampaign: string, country: string, device: string, browser: string, steps: list<array<string, mixed>>, skipped: int, skippedAt: int}>|null
+     */
+    public function conversionPath(string $site, string $session, array $goal): ?array
+    {
+        $columns = 'id, visitor, started_at, imported, source, channel, referrer_host, utm_campaign, country, device, browser';
+        $own = $this->db->all("SELECT $columns FROM rl_sessions s WHERE s.site = ? AND s.id = ? AND " . Sql::IS_VISIT, [$site, $session])[0] ?? null;
+        if ($own === null) {
+            return null;
+        }
+        $startedAt = Sql::num($own['started_at']);
+        $visitor = (string) ($own['visitor'] ?? '');
+        $visits = $visitor !== '' && !Sql::num($own['imported'] ?? null)
+            ? array_reverse($this->db->all(
+                "SELECT $columns FROM rl_sessions s WHERE s.site = ? AND s.visitor = ? AND s.started_at >= ? AND s.started_at <= ? AND " . Sql::IS_VISIT . '
+               ORDER BY s.started_at DESC, s.id LIMIT ?',
+                [$site, $visitor, $startedAt - Sql::EVENT_TAIL_MS, $startedAt, self::PATH_VISITS],
+            ))
+            : [$own];
+        // The visit itself always ends the path, even beside another that started in the same millisecond.
+        $kept = array_values(array_filter($visits, static fn (array $v): bool => (string) $v['id'] !== $session));
+        $kept[] = $own;
+        $ids = array_map(static fn (array $v): string => (string) $v['id'], $kept);
+        $from = Sql::num($kept[0]['started_at']);
+        $scope = $this->goalScope($goal);
+        $value = $this->revenueValue($goal);
+        $marks = 'e.site = ? AND e.ts >= ? AND e.ts < ? AND e.session IN (' . implode(', ', array_fill(0, count($ids), '?')) . ')';
+        $markParams = [$site, $from, $startedAt + Sql::EVENT_TAIL_MS, ...$ids];
+        $steps = $this->db->all(
+            "SELECT e.session AS session, e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name FROM rl_events e
+         WHERE $marks AND e.kind IN ('pageview', 'event') ORDER BY e.ts DESC LIMIT ?",
+            [...$markParams, self::PATH_ROWS],
+        );
+        $conversions = $this->db->all(
+            "SELECT e.session AS session, e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name, {$value['sql']} AS value FROM rl_events e
+         WHERE $marks AND {$scope['sql']} ORDER BY e.ts DESC LIMIT ?",
+            [...$value['params'], ...$markParams, ...$scope['params'], self::PATH_ROWS],
+        );
+        if (!array_filter($conversions, static fn (array $c): bool => (string) $c['session'] === $session)) {
+            return null;
+        }
+        $key = static fn (array $r): string => (string) $r['session'] . "\0" . Sql::num($r['ts']) . "\0" . (string) $r['kind'] . "\0" . (string) ($r['kind'] === 'event' ? $r['name'] : $r['path']);
+        $worth = [];
+        foreach ($conversions as $c) {
+            $worth[$key($c)] = self::cents(Sql::num($c['value']));
+        }
+        // Read newest first, so a long day keeps the visit that converted; a page and the event it sent in the
+        // same millisecond read page first.
+        usort($steps, static fn (array $a, array $b): int => (Sql::num($a['ts']) <=> Sql::num($b['ts'])) ?: ($a['kind'] === $b['kind'] ? 0 : ($a['kind'] === 'pageview' ? -1 : 1)));
+        $out = [];
+        foreach ($kept as $v) {
+            $id = (string) $v['id'];
+            $list = [];
+            foreach ($steps as $row) {
+                if ((string) $row['session'] !== $id) {
+                    continue;
+                }
+                $kind = $row['kind'] === 'event' ? 'event' : 'page';
+                $step = ['kind' => $kind, 'value' => (string) (($kind === 'event' ? $row['name'] : $row['path']) ?? ''), 'ts' => Sql::num($row['ts'])];
+                $amount = $worth[$key($row)] ?? null;
+                if ($amount !== null) {
+                    $step['conversion'] = true;
+                    $step['amount'] = $amount;
+                }
+                $last = $list ? $list[count($list) - 1] : null;
+                // A page seen again straight after itself is a refresh, unless the second view is the one that converted.
+                if ($kind === 'page' && $last !== null && $last['kind'] === 'page' && $last['value'] === $step['value'] && !isset($step['conversion'])) {
+                    continue;
+                }
+                $list[] = $step;
+            }
+            // The converting visit ends at its last conversion: what came after is not on the way to it.
+            if ($id === $session) {
+                $end = 0;
+                foreach ($list as $i => $s) {
+                    if (isset($s['conversion'])) {
+                        $end = $i + 1;
+                    }
+                }
+                $list = array_slice($list, 0, $end);
+            }
+            $skipped = 0;
+            if (count($list) > self::PATH_STEPS) {
+                // The start of a long visit says how it began, and its end how it got to the goal.
+                $skipped = count($list) - self::PATH_STEPS;
+                $list = [...array_slice($list, 0, self::PATH_HEAD), ...array_slice($list, count($list) - (self::PATH_STEPS - self::PATH_HEAD))];
+            }
+            $out[] = [
+                'session' => $id,
+                'startedAt' => Sql::num($v['started_at']),
+                'source' => (string) ($v['source'] ?? ''),
+                'channel' => (string) ($v['channel'] ?? ''),
+                'referrerHost' => (string) ($v['referrer_host'] ?? ''),
+                'utmCampaign' => (string) ($v['utm_campaign'] ?? ''),
+                'country' => (string) ($v['country'] ?? ''),
+                'device' => (string) ($v['device'] ?? ''),
+                'browser' => (string) ($v['browser'] ?? ''),
+                'steps' => $list,
+                'skipped' => $skipped,
+                'skippedAt' => $skipped ? self::PATH_HEAD : 0,
+            ];
+        }
+        return $out;
     }
 
     /** @return list<array{domain: string, site: string}> */

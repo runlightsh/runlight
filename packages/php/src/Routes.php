@@ -618,6 +618,22 @@ final class Routes
     }
 
     /**
+     * A goal's conversions one at a time, and the way each visit got there. Each is one person's day on the
+     * site, so a share link or a dashboard embedded in a CMS never reads them, as neither reads the live feed;
+     * everyone who may read the site's reports otherwise can.
+     */
+    private static function conversionsPath(string $path): bool
+    {
+        return (bool) preg_match('#^/api/goals/[a-f0-9]{24}/conversions(/[A-Za-z0-9_-]{1,100})?\z#', $path);
+    }
+
+    /** What a signed-in reader kept to one site, or an API token, may read. */
+    private static function readPath(string $path): bool
+    {
+        return self::sharedPath($path) || self::conversionsPath($path);
+    }
+
+    /**
      * What a manage token, held by a Runlight hub, may read and change: one
      * site's goals, funnels, short links, link domains, email reports, and share
      * links, along with its name, timezone, and retention, and tickets for the
@@ -1974,7 +1990,7 @@ final class Routes
             $asked = $url->searchParams()->get('site');
             $sitePath = preg_match('~^/api/sites/([^/]+)$~D', $path, $match) ? $match : null;
             if (($asked !== null && $asked !== $site) || ($sitePath && self::decodePart($sitePath[1]) !== $site)) return self::coded('Unknown site', 'unknown_site', 404);
-            $read = $method === 'GET' && self::sharedPath($path);
+            $read = $method === 'GET' && self::readPath($path);
             $assistant = ($path === '/api/assistant' && $method === 'GET') || ($path === '/api/assistant/chat' && $method === 'POST');
             $manage = $scoped['role'] === 'member' && self::managePath($method, $path);
             // An app signed in as the account asks who it is, and signs itself out, which says nothing of other sites.
@@ -2192,7 +2208,7 @@ final class Routes
             }
             return $this->passThrough($connected, $path, $url, $request);
         }
-        if ($connected !== null && !($method === 'GET' && (self::sharedPath($path) || $path === '/api/links'))) {
+        if ($connected !== null && !($method === 'GET' && (self::readPath($path) || $path === '/api/links'))) {
             return self::coded('This site is counted by its own Runlight. Connect it again from its settings to change it from here.', 'site_remote', 400);
         }
 
@@ -2916,7 +2932,7 @@ final class Routes
                 return self::denied($access);
             }
             if ($access !== true) {
-                if (!self::sharedPath($path)) {
+                if (!self::readPath($path)) {
                     return self::coded('API tokens can only read', 'token_read_only', 403);
                 }
                 $only = $scoped['site'] ?? ($access['site'] !== '' ? $access['site'] : null);
@@ -3068,6 +3084,63 @@ final class Routes
             $pages = $store->goalBreakdown($query, $goal, 'path');
             $totals['rate'] = $visitors ? $totals['visitors'] / $visitors : 0;
             return self::json(['site' => $site['id'], 'range' => $rangeOut, 'goal' => $goal, 'totals' => $totals, 'series' => $series, 'sources' => $sources, 'channels' => $channels, 'pages' => $pages]);
+        }
+
+        // A goal's newest conversions, and the way to one of them. Times go out to the hour they fell in, and a
+        // path's steps as time since its first visit began, so a conversion is hard to match to a payment.
+        if (preg_match('#^/api/goals/([a-f0-9]{24})/conversions(?:/([A-Za-z0-9_-]{1,100}))?\z#', $path, $conversionsMatch)) {
+            $goal = $store->goalById($conversionsMatch[1]);
+            if ($goal === null || $goal['site'] !== $site['id']) {
+                return self::coded('Unknown goal', 'unknown_goal', 404);
+            }
+            $timezone = $site['timezone'];
+            $hour = static fn (int|float $ts): int => Time::startOf(Time::localDate((int) $ts, $timezone), $timezone, Time::localWeekdayHour((int) $ts, $timezone)[1]);
+            $session = $conversionsMatch[2] ?? '';
+            if ($session === '') {
+                $rows = [];
+                foreach ($store->goalConversions($query, $goal) as $row) {
+                    $ts = $row['ts'];
+                    unset($row['ts']);
+                    $row['hour'] = $hour($ts);
+                    $rows[] = $row;
+                }
+                return self::json(['site' => $site['id'], 'range' => $rangeOut, 'limit' => SqlStore::CONVERSIONS_LISTED, 'conversions' => $rows]);
+            }
+            $visits = $store->conversionPath($site['id'], $session, $goal);
+            if ($visits === null) {
+                return self::coded('No such conversion', 'unknown_conversion', 404);
+            }
+            $start = $visits[0]['startedAt'];
+            $last = $visits[count($visits) - 1];
+            $converted = null;
+            foreach ($last['steps'] as $step) {
+                if (isset($step['conversion'])) {
+                    $converted = $step;
+                }
+            }
+            $out = [];
+            foreach ($visits as $visit) {
+                $startedAt = $visit['startedAt'];
+                $steps = $visit['steps'];
+                unset($visit['startedAt'], $visit['steps']);
+                $visit['after'] = $startedAt - $start;
+                $visit['steps'] = array_map(static function (array $step) use ($start): array {
+                    $ts = $step['ts'];
+                    unset($step['ts']);
+                    $step['after'] = $ts - $start;
+                    return $step;
+                }, $steps);
+                $out[] = $visit;
+            }
+            return self::json([
+                'site' => $site['id'],
+                'goal' => $goal,
+                // The local day the visitor id was made for: visits before it, or on another device, cannot be joined.
+                'day' => Time::localDate((int) $start, $timezone),
+                'hour' => $hour($converted['ts'] ?? $last['startedAt']),
+                'limit' => SqlStore::PATH_VISITS,
+                'visits' => $out,
+            ]);
         }
 
         if ($path === '/api/series') {
