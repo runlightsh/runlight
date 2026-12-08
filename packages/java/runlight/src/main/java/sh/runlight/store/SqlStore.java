@@ -42,6 +42,25 @@ public final class SqlStore implements AutoCloseable {
   public static final long BOUNCE_MS = Sql.BOUNCE_MS;
   public static final int JOURNEY_VISITS = Sql.JOURNEY_VISITS;
 
+  /** The most conversions a goal lists, newest first. */
+  public static final int CONVERSIONS_LISTED = 50;
+
+  /**
+   * The most visits a conversion's path shows: the one it happened in and those before it that day.
+   */
+  public static final int PATH_VISITS = 10;
+
+  /** The most pages and events a conversion's path reads, newest first. */
+  private static final int PATH_ROWS = 3000;
+
+  /**
+   * The most steps a visit shows on a path, of which PATH_HEAD from its start and the rest from its
+   * end.
+   */
+  private static final int PATH_STEPS = 40;
+
+  private static final int PATH_HEAD = 10;
+
   /**
    * The most visits a funnel is counted over: the newest in the range, so its rows fit in memory
    * over any range.
@@ -3067,6 +3086,231 @@ public final class SqlStore implements AutoCloseable {
       params.add(Js.num(buckets.get(i).get("end")));
     }
     return params;
+  }
+
+  public List<Map<String, Object>> goalConversions(
+      Map<String, Object> query, Map<String, Object> goal) {
+    return goalConversions(query, goal, CONVERSIONS_LISTED);
+  }
+
+  /**
+   * A goal's newest conversions in a query's range, newest first, each with where its visit came
+   * from.
+   */
+  public List<Map<String, Object>> goalConversions(
+      Map<String, Object> query, Map<String, Object> goal, int limit) {
+    Sql.VisitRows v =
+        Sql.visitRows(filters(query), site(query), from(query), to(query), db.dialect());
+    Sql.Piece scope = goalScope(goal);
+    Sql.Piece value = revenueValue(goal);
+    List<Map<String, Object>> rows =
+        db.all(
+            "SELECT e.session AS session, e.ts AS ts, e.path AS path, "
+                + value.sql()
+                + " AS value,\n"
+                + "         s.source AS source, s.channel AS channel, s.country AS country, s.device AS device\n"
+                + "       FROM "
+                + v.from()
+                + " WHERE "
+                + v.sql()
+                + " AND "
+                + scope.sql()
+                + "\n       ORDER BY e.ts DESC, e.session LIMIT ?",
+            concat(value.params(), v.params(), scope.params(), List.of(limit)));
+    return map(
+        rows,
+        r ->
+            Json.object(
+                "session", text(r.get("session")),
+                "ts", num(r.get("ts")),
+                "path", text(r.get("path")),
+                "value", cents(dnum(r.get("value"))),
+                "source", text(r.get("source")),
+                "channel", text(r.get("channel")),
+                "country", text(r.get("country")),
+                "device", text(r.get("device"))));
+  }
+
+  /** A row's place among a path's steps: its visit, time, kind, and page or event name. */
+  private static String stepKey(Map<String, Object> r) {
+    return text(r.get("session"))
+        + "\u0000"
+        + Js.string(num(r.get("ts")))
+        + "\u0000"
+        + text(r.get("kind"))
+        + "\u0000"
+        + text("event".equals(r.get("kind")) ? r.get("name") : r.get("path"));
+  }
+
+  /**
+   * The way to a conversion: the visit it happened in, up to its last conversion of the goal, after
+   * the same person's earlier visits that day. Visits are joined only by the visitor id, which
+   * lasts one day, so anything before that day, or on another browser or device, is not here.
+   * Imported visits stand alone, as their ids came from another tool. Null when the visit is not
+   * the site's or never converted.
+   *
+   * <p>Each visit has session, startedAt, source, channel, referrerHost, utmCampaign, country,
+   * device, browser, steps, skipped, and skippedAt; each step has kind ("page" or "event"), value,
+   * ts, and, when it counted for the goal, conversion and amount.
+   */
+  public List<Map<String, Object>> conversionPath(
+      String site, String session, Map<String, Object> goal) {
+    String columns =
+        "id, visitor, started_at, imported, source, channel, referrer_host, utm_campaign, country, device, browser";
+    Map<String, Object> own =
+        first(
+            db.all(
+                "SELECT "
+                    + columns
+                    + " FROM rl_sessions s WHERE s.site = ? AND s.id = ? AND "
+                    + Sql.IS_VISIT,
+                list(site, session)));
+    if (own == null) {
+      return null;
+    }
+    long startedAt = (long) dnum(own.get("started_at"));
+    String visitor = text(own.get("visitor"));
+    List<Map<String, Object>> visits;
+    if (!visitor.isEmpty() && dnum(own.get("imported")) == 0) {
+      visits =
+          new ArrayList<>(
+              db.all(
+                  "SELECT "
+                      + columns
+                      + " FROM rl_sessions s WHERE s.site = ? AND s.visitor = ? AND s.started_at >= ? AND s.started_at <= ? AND "
+                      + Sql.IS_VISIT
+                      + "\n               ORDER BY s.started_at DESC, s.id LIMIT ?",
+                  list(site, visitor, startedAt - EVENT_TAIL_MS, startedAt, PATH_VISITS)));
+      Collections.reverse(visits);
+    } else {
+      visits = List.of(own);
+    }
+    // The visit itself always ends the path, even beside another that started in the same
+    // millisecond.
+    List<Map<String, Object>> kept = new ArrayList<>();
+    for (Map<String, Object> v : visits) {
+      if (!text(v.get("id")).equals(session)) {
+        kept.add(v);
+      }
+    }
+    kept.add(own);
+    List<Object> ids = new ArrayList<>();
+    for (Map<String, Object> v : kept) {
+      ids.add(text(v.get("id")));
+    }
+    long from = (long) dnum(kept.get(0).get("started_at"));
+    Sql.Piece scope = goalScope(goal);
+    Sql.Piece value = revenueValue(goal);
+    String marks =
+        "e.site = ? AND e.ts >= ? AND e.ts < ? AND e.session IN ("
+            + String.join(", ", Collections.nCopies(ids.size(), "?"))
+            + ")";
+    List<Object> markParams = concat(list(site, from, startedAt + EVENT_TAIL_MS), ids);
+    List<Map<String, Object>> steps =
+        new ArrayList<>(
+            db.all(
+                "SELECT e.session AS session, e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name FROM rl_events e\n"
+                    + "         WHERE "
+                    + marks
+                    + " AND e.kind IN ('pageview', 'event') ORDER BY e.ts DESC LIMIT ?",
+                concat(markParams, List.of(PATH_ROWS))));
+    List<Map<String, Object>> conversions =
+        db.all(
+            "SELECT e.session AS session, e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name, "
+                + value.sql()
+                + " AS value FROM rl_events e\n         WHERE "
+                + marks
+                + " AND "
+                + scope.sql()
+                + " ORDER BY e.ts DESC LIMIT ?",
+            concat(value.params(), markParams, scope.params(), List.of(PATH_ROWS)));
+    if (conversions.stream().noneMatch(c -> text(c.get("session")).equals(session))) {
+      return null;
+    }
+    Map<String, Object> worth = new HashMap<>();
+    for (Map<String, Object> c : conversions) {
+      worth.put(stepKey(c), cents(dnum(c.get("value"))));
+    }
+    // Read newest first, so a long day keeps the visit that converted; a page and the event it
+    // sent in the same millisecond read page first.
+    steps.sort(
+        (a, b) -> {
+          int byTime = Double.compare(dnum(a.get("ts")), dnum(b.get("ts")));
+          if (byTime != 0) {
+            return byTime;
+          }
+          String ka = text(a.get("kind"));
+          String kb = text(b.get("kind"));
+          return ka.equals(kb) ? 0 : ka.equals("pageview") ? -1 : 1;
+        });
+    List<Map<String, Object>> out = new ArrayList<>();
+    for (Map<String, Object> v : kept) {
+      String id = text(v.get("id"));
+      List<Map<String, Object>> list = new ArrayList<>();
+      for (Map<String, Object> row : steps) {
+        if (!text(row.get("session")).equals(id)) {
+          continue;
+        }
+        String kind = "event".equals(row.get("kind")) ? "event" : "page";
+        Map<String, Object> step =
+            Json.object(
+                "kind",
+                kind,
+                "value",
+                text(kind.equals("event") ? row.get("name") : row.get("path")),
+                "ts",
+                num(row.get("ts")));
+        Object amount = worth.get(stepKey(row));
+        if (amount != null) {
+          step.put("conversion", true);
+          step.put("amount", amount);
+        }
+        Map<String, Object> last = list.isEmpty() ? null : list.get(list.size() - 1);
+        // A page seen again straight after itself is a refresh, unless the second view is the one
+        // that converted.
+        if (kind.equals("page")
+            && last != null
+            && "page".equals(last.get("kind"))
+            && last.get("value").equals(step.get("value"))
+            && amount == null) {
+          continue;
+        }
+        list.add(step);
+      }
+      // The converting visit ends at its last conversion: what came after is not on the way to it.
+      if (id.equals(session)) {
+        int end = 0;
+        for (int i = 0; i < list.size(); i++) {
+          if (list.get(i).containsKey("conversion")) {
+            end = i + 1;
+          }
+        }
+        list = new ArrayList<>(list.subList(0, end));
+      }
+      int skipped = 0;
+      if (list.size() > PATH_STEPS) {
+        // The start of a long visit says how it began, and its end how it got to the goal.
+        skipped = list.size() - PATH_STEPS;
+        List<Map<String, Object>> shown = new ArrayList<>(list.subList(0, PATH_HEAD));
+        shown.addAll(list.subList(list.size() - (PATH_STEPS - PATH_HEAD), list.size()));
+        list = shown;
+      }
+      out.add(
+          Json.object(
+              "session", id,
+              "startedAt", num(v.get("started_at")),
+              "source", text(v.get("source")),
+              "channel", text(v.get("channel")),
+              "referrerHost", text(v.get("referrer_host")),
+              "utmCampaign", text(v.get("utm_campaign")),
+              "country", text(v.get("country")),
+              "device", text(v.get("device")),
+              "browser", text(v.get("browser")),
+              "steps", list,
+              "skipped", (long) skipped,
+              "skippedAt", skipped > 0 ? (long) PATH_HEAD : 0L));
+    }
+    return out;
   }
 
   public List<Map<String, Object>> linkDomains() {
