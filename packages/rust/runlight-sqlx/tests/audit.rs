@@ -557,3 +557,73 @@ async fn oauth_json_answers_say_not_to_sniff_them() {
     assert_eq!(token.status, 400);
     assert_eq!(token.headers.get("x-content-type-options").as_deref(), Some("nosniff"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_visits_path_keeps_its_start_and_its_way_to_the_goal_and_says_how_many_steps_it_left_out() {
+    for (kind, url) in common::kinds() {
+        let fresh = common::fresh(kind, &url).await;
+        let t = T::new(fresh.store.clone(), vec![site("default", &["example.com"], "UTC")]).await;
+        // Sixty pages, each read twice in a row (a refresh, which counts once), then the purchase.
+        for i in 0..60 {
+            for view in ["a", "b"] {
+                t.send(
+                    &format!(r#"{{"k":"pageview","u":"https://example.com/p{i}","i":"v{i}{view}"}}"#),
+                    "203.0.113.7",
+                )
+                .await;
+                t.advance(5_000);
+            }
+        }
+        t.send(
+            r#"{"k":"event","u":"https://example.com/p59","i":"v59b","n":"Purchase","p":{"amount":"12.3449"}}"#,
+            "203.0.113.7",
+        )
+        .await;
+        let made = t
+            .routes
+            .handle(
+                Request::new("POST", "https://example.com/runlight/api/goals")
+                    .header("authorization", "Bearer secret")
+                    .header("content-type", "application/json")
+                    .body(r#"{"name":"Purchase","kind":"event","match":"Purchase","valueMode":"prop","valueProp":"amount"}"#),
+            )
+            .await;
+        assert_eq!(made.status, 201, "{kind}");
+        let goal = made.json_body().unwrap().at("goal").at("id").as_str().unwrap().to_string();
+        let listed = t.get(&format!("/api/goals/{goal}/conversions?period=today")).await;
+        let conversion = &listed.at("conversions").as_array().unwrap()[0];
+        assert_eq!(conversion.at("value").as_f64(), Some(12.34), "{kind}");
+        let session = conversion.at("session").as_str().unwrap().to_string();
+        let path = t.get(&format!("/api/goals/{goal}/conversions/{session}?period=today")).await;
+        let visit = &path.at("visits").as_array().unwrap()[0];
+        let steps = visit.at("steps").as_array().unwrap();
+        let values: Vec<&str> = steps.iter().map(|s| s.at("value").as_str().unwrap()).collect();
+        // 61 steps: the first 10, then the last 30 up to the purchase, with the 21 between left out.
+        let want: Vec<String> =
+            (0..10).chain(31..60).map(|i| format!("/p{i}")).chain(["Purchase".to_string()]).collect();
+        assert_eq!(values, want, "{kind}");
+        assert_eq!(
+            (
+                visit.at("skipped").as_f64(),
+                visit.at("skippedAt").as_f64(),
+                steps[steps.len() - 1].at("amount").as_f64()
+            ),
+            (Some(21.0), Some(10.0), Some(12.34)),
+            "{kind}"
+        );
+        // An embedded dashboard reads what a share link does, never one person's way through the site.
+        let embedded = t
+            .routes
+            .handle(
+                Request::get(format!(
+                    "https://example.com/runlight/api/goals/{goal}/conversions/{session}?period=today"
+                ))
+                .header("authorization", "Bearer secret")
+                .header("x-runlight-embed", "anything"),
+            )
+            .await;
+        assert_eq!(embedded.status, 403, "{kind}");
+        assert_eq!(embedded.json_body().unwrap().at("code").as_str(), Some("share_not_available"), "{kind}");
+        fresh.done().await;
+    }
+}

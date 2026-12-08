@@ -2580,6 +2580,173 @@ impl SqlStore {
             .collect())
     }
 
+    /// A goal's newest conversions in a query's range, newest first, each with where its visit came from.
+    pub async fn goal_conversions(&self, query: &Query, goal: &GoalRow, limit: i64) -> R<Vec<GoalConversion>> {
+        let v = visit_rows(&query.filters, &query.site, query.from, query.to, self.dialect());
+        let scope = self.scope_of(goal);
+        let value = self.revenue_value(goal);
+        let rows = self
+            .all(
+                &format!(
+                    "SELECT e.session AS session, e.ts AS ts, e.path AS path, {} AS value,
+         s.source AS source, s.channel AS channel, s.country AS country, s.device AS device
+       FROM {} WHERE {} AND {}
+       ORDER BY e.ts DESC, e.session LIMIT ?",
+                    value.sql, v.from, v.sql, scope.sql
+                ),
+                concat(vec![value.params, v.params, scope.params, params![limit]]),
+            )
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|r| GoalConversion {
+                session: r.text_or("session", ""),
+                ts: r.int("ts"),
+                path: r.text_or("path", ""),
+                value: cents(r.num("value")),
+                source: r.text_or("source", ""),
+                channel: r.text_or("channel", ""),
+                country: r.text_or("country", ""),
+                device: r.text_or("device", ""),
+            })
+            .collect())
+    }
+
+    /// The way to a conversion: the visit it happened in, up to its last conversion of the goal, after the
+    /// same person's earlier visits that day. Visits are joined only by the visitor id, which lasts one day, so
+    /// anything before that day, or on another browser or device, is not here. Imported visits stand alone, as
+    /// their ids came from another tool. `None` when the visit is not the site's or never converted.
+    pub async fn conversion_path(&self, site: &str, session: &str, goal: &GoalRow) -> R<Option<Vec<PathVisit>>> {
+        const COLUMNS: &str =
+            "id, visitor, started_at, imported, source, channel, referrer_host, utm_campaign, country, device, browser";
+        let Some(own) = self
+            .first(
+                &format!("SELECT {COLUMNS} FROM rl_sessions s WHERE s.site = ? AND s.id = ? AND {IS_VISIT}"),
+                params![site, session],
+            )
+            .await?
+        else {
+            return Ok(None);
+        };
+        let started_at = own.int("started_at");
+        let visitor = own.text_or("visitor", "");
+        let visits = if !visitor.is_empty() && own.num("imported") == 0.0 {
+            let mut rows = self
+                .all(
+                    &format!(
+                        "SELECT {COLUMNS} FROM rl_sessions s WHERE s.site = ? AND s.visitor = ? AND s.started_at >= ? AND s.started_at <= ? AND {IS_VISIT}
+         ORDER BY s.started_at DESC, s.id LIMIT ?"
+                    ),
+                    params![site, &visitor, started_at - EVENT_TAIL_MS, started_at, PATH_VISITS],
+                )
+                .await?;
+            rows.reverse();
+            rows
+        } else {
+            vec![own.clone()]
+        };
+        // The visit itself always ends the path, even beside another that started in the same millisecond.
+        let mut kept: Vec<Row> = visits.into_iter().filter(|v| v.text("id") != session).collect();
+        kept.push(own);
+        let ids: Vec<Param> = kept.iter().map(|v| Param::Text(v.text("id"))).collect();
+        let scope = self.scope_of(goal);
+        let value = self.revenue_value(goal);
+        let marks =
+            format!("e.site = ? AND e.ts >= ? AND e.ts < ? AND e.session IN ({})", vec!["?"; ids.len()].join(", "));
+        let mark_params = concat(vec![params![site, kept[0].int("started_at"), started_at + EVENT_TAIL_MS], ids]);
+        let mut steps = self
+            .all(
+                &format!(
+                    "SELECT e.session AS session, e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name FROM rl_events e
+         WHERE {marks} AND e.kind IN ('pageview', 'event') ORDER BY e.ts DESC LIMIT ?"
+                ),
+                concat(vec![mark_params.clone(), params![PATH_ROWS]]),
+            )
+            .await?;
+        let conversions = self
+            .all(
+                &format!(
+                    "SELECT e.session AS session, e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name, {} AS value FROM rl_events e
+         WHERE {marks} AND {} ORDER BY e.ts DESC LIMIT ?",
+                    value.sql, scope.sql
+                ),
+                concat(vec![value.params, mark_params, scope.params, params![PATH_ROWS]]),
+            )
+            .await?;
+        if !conversions.iter().any(|c| c.text("session") == session) {
+            return Ok(None);
+        }
+        let key = |r: &Row| {
+            let named = if r.text("kind") == "event" { r.text("name") } else { r.text("path") };
+            format!("{}\u{0}{}\u{0}{}\u{0}{named}", r.text("session"), r.int("ts"), r.text("kind"))
+        };
+        let worth: HashMap<String, f64> = conversions.iter().map(|c| (key(c), cents(c.num("value")))).collect();
+        // Read newest first, so a long day keeps the visit that converted; a page and the event it sent in the
+        // same millisecond read page first.
+        steps.sort_by(|a, b| {
+            a.int("ts").cmp(&b.int("ts")).then_with(|| {
+                let (a, b) = (a.text("kind"), b.text("kind"));
+                if a == b {
+                    std::cmp::Ordering::Equal
+                } else if a == "pageview" {
+                    std::cmp::Ordering::Less
+                } else {
+                    std::cmp::Ordering::Greater
+                }
+            })
+        });
+        Ok(Some(
+            kept.iter()
+                .map(|v| {
+                    let id = v.text("id");
+                    let mut list: Vec<PathStep> = Vec::new();
+                    for row in steps.iter().filter(|r| r.text("session") == id) {
+                        let event = row.text("kind") == "event";
+                        let step = PathStep {
+                            kind: if event { "event" } else { "page" }.into(),
+                            value: row.text_or(if event { "name" } else { "path" }, ""),
+                            ts: row.int("ts"),
+                            amount: worth.get(&key(row)).copied(),
+                        };
+                        // A page seen again straight after itself is a refresh, unless the second view is the one
+                        // that converted.
+                        if step.kind == "page"
+                            && step.amount.is_none()
+                            && list.last().is_some_and(|last| last.kind == "page" && last.value == step.value)
+                        {
+                            continue;
+                        }
+                        list.push(step);
+                    }
+                    // The converting visit ends at its last conversion: what came after is not on the way to it.
+                    if id == session {
+                        list.truncate(list.iter().rposition(|s| s.amount.is_some()).map_or(0, |i| i + 1));
+                    }
+                    let mut skipped = 0;
+                    if list.len() > PATH_STEPS {
+                        // The start of a long visit says how it began, and its end how it got to the goal.
+                        skipped = list.len() - PATH_STEPS;
+                        list.drain(PATH_HEAD..PATH_HEAD + skipped);
+                    }
+                    PathVisit {
+                        session: id,
+                        started_at: v.int("started_at"),
+                        source: v.text_or("source", ""),
+                        channel: v.text_or("channel", ""),
+                        referrer_host: v.text_or("referrer_host", ""),
+                        utm_campaign: v.text_or("utm_campaign", ""),
+                        country: v.text_or("country", ""),
+                        device: v.text_or("device", ""),
+                        browser: v.text_or("browser", ""),
+                        steps: list,
+                        skipped: skipped as i64,
+                        skipped_at: if skipped > 0 { PATH_HEAD as i64 } else { 0 },
+                    }
+                })
+                .collect(),
+        ))
+    }
+
     /// Every link domain and its site.
     pub async fn link_domains(&self) -> R<Vec<(String, String)>> {
         Ok(self

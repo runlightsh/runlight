@@ -119,6 +119,69 @@ pub struct GoalTotals {
     pub revenue: f64,
 }
 
+/// One conversion of a goal, with where its visit came from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GoalConversion {
+    /// The visit it happened in.
+    pub session: String,
+    /// When it happened.
+    pub ts: i64,
+    /// The page it happened on.
+    pub path: String,
+    /// What it was worth, to the cent.
+    pub value: f64,
+    /// Where its visit came from.
+    pub source: String,
+    /// Its visit's channel.
+    pub channel: String,
+    /// Its visit's country.
+    pub country: String,
+    /// Its visit's device.
+    pub device: String,
+}
+
+/// A step of a visit on the way to a conversion: a page, or an event the site sent.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PathStep {
+    /// `page` or `event`.
+    pub kind: String,
+    /// The page's path, or the event's name.
+    pub value: String,
+    /// When it happened.
+    pub ts: i64,
+    /// What it was worth when this step counted for the goal; `None` when it did not.
+    pub amount: Option<f64>,
+}
+
+/// One visit of the person who converted, with its steps in order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PathVisit {
+    /// Its id.
+    pub session: String,
+    /// When it began.
+    pub started_at: i64,
+    /// Where it came from.
+    pub source: String,
+    /// Its channel.
+    pub channel: String,
+    /// The site that sent it.
+    pub referrer_host: String,
+    /// Its campaign.
+    pub utm_campaign: String,
+    /// Its country.
+    pub country: String,
+    /// Its device.
+    pub device: String,
+    /// Its browser.
+    pub browser: String,
+    /// Its pages and events, in order.
+    pub steps: Vec<PathStep>,
+    /// Steps left out of the middle of a long visit.
+    pub skipped: i64,
+    /// How many steps come before the gap.
+    pub skipped_at: i64,
+}
+
 /// A public, read-only view of one site's stats, opened by its unguessable id.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShareRow {
