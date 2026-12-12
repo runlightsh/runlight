@@ -42,7 +42,7 @@
     "@runlight/sdk": "0.8.0",
     "better-sqlite3": "^13.0.3",
     "mmdb-lib": "^3.0.5",
-    "mysql2": "^3.26.0",
+    "mysql2": "^3.26.1",
     "pg": "^8.23.1"
   },
   "devDependencies": {
