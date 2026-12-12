@@ -66,7 +66,7 @@
     <mysql-connector-j.version>26.10.0</mysql-connector-j.version>
     <mariadb-java-client.version>4.0.0</mariadb-java-client.version>
     <jakarta-servlet.version>6.1.0</jakarta-servlet.version>
-    <jetty.version>12.1.15</jetty.version>
+    <jetty.version>12.1.16</jetty.version>
   </properties>
 
   <dependencyManagement>
