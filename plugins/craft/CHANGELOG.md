@@ -1,5 +1,14 @@
 # Release Notes for Runlight
 
+## Unreleased
+
+### Added
+- Paths to a conversion. A goal's sheet lists its newest conversions, and clicking one shows the way that visit got there: the same person's earlier visits that day, where each came from, and the pages and events of each, down to the conversion.
+
+### Changed
+- A goal's totals sit in one panel, each with a line that puts it in proportion, and a rate under 10% shows a decimal, so 0.9% no longer reads as 1%.
+- A chart that runs to today no longer looks like a sudden drop. Its line is solid to the last whole day or hour, and the step into the one under way is dotted, with "so far" beside its date in the tooltip.
+
 ## 0.8.0 - 2026-12-06
 
 ### Added
