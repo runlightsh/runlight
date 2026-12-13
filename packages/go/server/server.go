@@ -67,6 +67,8 @@ type Server struct {
 	routes     *runlight.Routes
 	links      func(ctx context.Context, request *runlight.Request) *runlight.Response
 	logf       func(format string, args ...any)
+	// With no proxy in front, nothing else would compress the tracker and the dashboard.
+	compress *compressor
 
 	mu        sync.Mutex
 	ownHosts  []string
@@ -116,7 +118,7 @@ func New(options Options) (*Server, error) {
 		// As the core does: what goes wrong where nothing can answer for it still reaches standard error.
 		logf = log.New(os.Stderr, "", 0).Printf
 	}
-	s := &Server{options: options, SetupCode: runlight.SetupCode(), logf: logf}
+	s := &Server{options: options, SetupCode: runlight.SetupCode(), logf: logf, compress: newCompressor()}
 	var origin string
 	if options.URL != "" {
 		u, err := whatwg.Parse(options.URL)
@@ -319,8 +321,12 @@ func contains(list []string, v string) bool {
 	return false
 }
 
-// Handle answers one request.
+// Handle answers one request, gzipped where it is public and the request takes it.
 func (s *Server) Handle(ctx context.Context, request *runlight.Request) *runlight.Response {
+	return s.compress.compress(request, s.answer(ctx, request))
+}
+
+func (s *Server) answer(ctx context.Context, request *runlight.Request) *runlight.Response {
 	path := request.Parsed().Pathname
 	// A domain pointed at this server for short links answers at its root, with links one segment deep. The
 	// server's own pages and its public address never answer as links, and "/" stays the dashboard for someone

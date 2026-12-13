@@ -125,6 +125,7 @@ module Runlight
   module Server
     autoload :Agents, "runlight/server/agents"
     autoload :Cli, "runlight/server/cli"
+    autoload :Compress, "runlight/server/compress"
     autoload :Config, "runlight/server/config"
     autoload :DbIp, "runlight/server/db_ip"
     autoload :SendError, "runlight/server/send_error"

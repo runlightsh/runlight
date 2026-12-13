@@ -91,6 +91,7 @@ public sealed partial class Standalone : IAsyncDisposable
     private readonly Url? _publicUrl;
     private readonly string? _publicHost;
     private readonly Func<long> _now;
+    private readonly Compressor _compressor = new();
     private IReadOnlyList<string>? _ownHosts;
     private CancellationTokenSource? _schedule;
     private Task? _scheduled;
@@ -272,10 +273,19 @@ public sealed partial class Standalone : IAsyncDisposable
         await _store.SetSettingAsync("server-hosts", Json.Stringify(kept.Select(n => (object?)n).ToList()), cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The answer to one request. <paramref name="ip"/> is the connection's address, when known.</summary>
+    /// <summary>
+    /// The answer to one request. <paramref name="ip"/> is the connection's address, when known. With no proxy in
+    /// front, nothing else would compress the tracker and the dashboard, so what is public is gzipped here.
+    /// </summary>
     public async Task<Response> HandleAsync(Request request, string? ip = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var answer = await AnswerAsync(request, ip, cancellationToken).ConfigureAwait(false);
+        return await _compressor.CompressAsync(request, answer, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<Response> AnswerAsync(Request request, string? ip, CancellationToken cancellationToken)
+    {
         string path = new Url(request.Url).Pathname;
         if (ip != null)
         {

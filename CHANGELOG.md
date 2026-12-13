@@ -15,6 +15,10 @@ Every notable change to Runlight is listed here, newest first. The library, the 
 - Ranked lists in the full sheets keep their text clear of the left edge of each row's bar.
 - A chart that runs to today no longer looks like a sudden drop. Its line is solid to the last whole day, hour, week, or month, and the step into the one under way is dotted, with "so far" beside its date in the tooltip. A chart of today stops at the current hour instead of running along zero until midnight.
 
+### Fixed
+
+- The standalone server sent the tracker and the dashboard uncompressed, so without a proxy in front to compress them a browser fetched the 2 KB script as 3.5 KB, and the dashboard's script at full size. It now gzips them for a browser that accepts it. Only what anyone may fetch is compressed: the tracker, the dashboard's scripts, styles, and data, and the icons, never a page or an answer with anything private in it. Each says it varies by `Accept-Encoding`, so a cache in between keeps the two apart.
+
 ## 0.8.0 - 2026-12-06
 
 ### Added

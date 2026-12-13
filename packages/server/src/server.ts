@@ -6,6 +6,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { SHORTEST } from "./secret.js";
 import { ICON_PATHS, iconResponse, withAppIcons } from "./icons.js";
+import { compressor } from "./compress.js";
 import { DOMAIN_NAME, LINK_DOMAIN_CHECK, Throttle, accountsWeb, coded, hostName, runlight, setupCode as newSetupCode, type Accounts, type Runlight, type RequestContext, type SqlStore, type GeoLookup } from "@runlight/sdk";
 
 export interface ServerOptions {
@@ -162,7 +163,10 @@ export function createServer(options: ServerOptions): RunlightServer {
   // server's page answers first, so no new link takes one. /cronwatch is the server's only with monitoring on.
   rl.links.reserved = new Set([...SERVER_PATHS, ...(options.monitoring ? ["/cronwatch"] : [])].map((path) => path.slice(1)));
 
-  const handler: Handler = async (request, context = {}) => {
+  // With no proxy in front, nothing else would compress the tracker and the dashboard.
+  const compress = compressor();
+  const handler: Handler = async (request, context = {}) => compress(request, await answer(request, context));
+  const answer: Handler = async (request, context = {}) => {
     const url = new URL(request.url);
     const path = url.pathname;
     contexts.set(request, context);

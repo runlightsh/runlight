@@ -53,7 +53,7 @@ sort($files);
 $library = dirname($root, 2) . '/packages/php';
 $leftOut = [
     'src/Db/PdoDb.php', 'src/Db/Connect.php', 'src/Store/Stores.php',
-    'src/Server/Cli.php', 'src/Server/Config.php', 'src/Server/Standalone.php', 'src/Server/Agents.php', 'src/Server/SendError.php', 'src/Server/FrontController.php',
+    'src/Server/Cli.php', 'src/Server/Config.php', 'src/Server/Standalone.php', 'src/Server/Compress.php', 'src/Server/Agents.php', 'src/Server/SendError.php', 'src/Server/FrontController.php',
     'src/Bridge/HttpFoundation.php', 'src/Bridge/ShortLinks.php',
     'src/Http/CurlFetcher.php', 'src/Scratch.php', 'src/MmdbFile.php', 'src/Server/DbIpDisk.php',
     'src/Mail/Smtp.php', 'src/Mail/SmtpSession.php',

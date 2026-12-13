@@ -226,6 +226,9 @@ public final class Standalone {
   private final Map<Request, Map<String, Object>> contexts =
       Collections.synchronizedMap(new WeakHashMap<>());
 
+  /** With no proxy in front, nothing else would compress the tracker and the dashboard. */
+  private final Compress compress = new Compress();
+
   /**
    * A token short enough to guess gets ten wrong tries per address in fifteen minutes, after which
    * that address's tries are all refused until the time is up. A long one cannot be guessed, so
@@ -455,8 +458,13 @@ public final class Standalone {
 
   /**
    * The answer to one request, with the context the adapter knows: ip, the connection's address.
+   * What anyone may fetch is gzipped for a browser that takes it.
    */
   public Response handle(Request request, Map<String, Object> context) {
+    return compress.apply(request, answer(request, context));
+  }
+
+  private Response answer(Request request, Map<String, Object> context) {
     String path = new Url(request.url()).pathname;
     contexts.put(request, context == null ? Map.of() : context);
     try {

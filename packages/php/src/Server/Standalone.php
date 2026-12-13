@@ -252,11 +252,18 @@ final class Standalone
     }
 
     /**
-     * The answer to one request.
+     * The answer to one request, gzipped where it may be, since with no proxy in front nothing else would compress
+     * the tracker and the dashboard.
      *
      * @param array{ip?: string} $context
      */
     public function handle(Request $request, array $context = []): Response
+    {
+        return Compress::response($request, $this->answer($request, $context));
+    }
+
+    /** @param array{ip?: string} $context */
+    private function answer(Request $request, array $context): Response
     {
         $path = (new Url($request->url))->pathname;
         $this->contexts[$request] = $context;
