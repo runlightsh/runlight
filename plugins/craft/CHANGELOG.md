@@ -1,6 +1,6 @@
 # Release Notes for Runlight
 
-## Unreleased
+## 0.9.0 - 2026-12-13
 
 ### Added
 - Paths to a conversion. A goal's sheet lists its newest conversions, and clicking one shows the way that visit got there: the same person's earlier visits that day, where each came from, and the pages and events of each, down to the conversion.

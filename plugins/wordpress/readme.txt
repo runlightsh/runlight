@@ -4,7 +4,7 @@ Tags: analytics, privacy, statistics, ai, cookieless
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 0.8.0
+Stable tag: 0.9.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -139,7 +139,7 @@ Sending to a Runlight you run elsewhere, the plugin talks to that Runlight alone
 
 == Changelog ==
 
-= Unreleased =
+= 0.9.0 =
 * Paths to a conversion. A goal's sheet lists its newest conversions, and clicking one shows the way that visit got there: the same person's earlier visits that day, where each came from, and the pages and events of each, down to the conversion.
 * A goal's totals sit in one panel, each with a line that puts it in proportion, and a rate under 10% shows a decimal, so 0.9% no longer reads as 1%.
 * A chart that runs to today no longer looks like a sudden drop. Its line is solid to the last whole day or hour, and the step into the one under way is dotted, with "so far" beside its date in the tooltip.

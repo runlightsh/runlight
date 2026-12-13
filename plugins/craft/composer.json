@@ -16,7 +16,7 @@
     "require": {
         "php": ">=8.2",
         "craftcms/cms": "^5.3",
-        "runlight/runlight": "^0.8.0"
+        "runlight/runlight": "^0.9.0"
     },
     "autoload": {
         "psr-4": {
