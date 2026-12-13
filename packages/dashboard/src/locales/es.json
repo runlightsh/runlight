@@ -93,6 +93,7 @@
   "chart.pick": "Haz clic en las tarjetas para añadirlas al gráfico.",
   "chart.dashed": "Discontinua: {range}.",
   "chart.then": "antes: {when}",
+  "chart.soFar": "hasta ahora",
   "panel.pages": "Páginas",
   "panel.sources": "Fuentes",
   "panel.locations": "Ubicaciones",

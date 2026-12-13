@@ -4,7 +4,7 @@ import { Fragment, render } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ApiError, accounts, api, base, cms, download, embedLive, embedOrigin, forgetReports, install, onEmbedExpired, share, shared, viewParams, type Person, type Realtime, signIn, signOut, type Filter, type Point, type Range, type Site, type Stats, type View } from "./api.js";
 import { Chart, asSeries } from "./chart.js";
-import { change, day, exact } from "./format.js";
+import { change, day, exact, todayIn } from "./format.js";
 import { FilterChips, FilterDrawer, MAX_FILTERS } from "./filters.js";
 import { Icon } from "./icons.js";
 import { LANGUAGES, currentLocale, hasKey, initialLocale, rich, setLocale, t, tn, type Key } from "./i18n.js";
@@ -84,14 +84,6 @@ function writeUrl(view: View, charted: MetricKey[]) {
   if (charted.join(",") !== "visitors") q.set("chart", charted.join(","));
   const search = q.toString();
   history.replaceState(null, "", search ? `?${search}` : location.pathname);
-}
-
-function todayIn(timezone: string, at = new Date()): string {
-  try {
-    return new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
-  } catch {
-    return at.toISOString().slice(0, 10);
-  }
 }
 
 const isPeriod = (p: string) => (PERIODS as readonly string[]).includes(p);
@@ -700,6 +692,7 @@ function App() {
             metrics={shownMetrics.map(asSeries)}
             interval={stats.range.interval}
             timezone={stats.range.timezone}
+            live={stats.range.to >= todayIn(stats.range.timezone)}
           />
         ) : failed ? (
           <div class="chart" />

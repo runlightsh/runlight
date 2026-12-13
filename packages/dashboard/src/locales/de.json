@@ -93,6 +93,7 @@
   "chart.pick": "Klicke auf Karten, um sie zum Diagramm hinzuzufügen.",
   "chart.dashed": "Gestrichelt: {range}.",
   "chart.then": "damals: {when}",
+  "chart.soFar": "bisher",
   "panel.pages": "Seiten",
   "panel.sources": "Quellen",
   "panel.locations": "Orte",

@@ -22,6 +22,8 @@ interface Props {
   timezone: string;
   /** Several lines on one axis, for series in the same unit (clicks and visitors). */
   shared?: boolean;
+  /** The range runs to now, so the bucket holding now is still filling up and later ones have not begun. */
+  live?: boolean;
   height?: number;
 }
 
@@ -45,7 +47,7 @@ function niceMax(value: number): number {
  * that visitors and a bounce rate share a unit; the tooltip gives the
  * real values.
  */
-export function Chart({ points, previous, metrics, interval, timezone, shared, height = 300 }: Props) {
+export function Chart({ points, previous, metrics, interval, timezone, shared, live, height = 300 }: Props) {
   const HEIGHT = height;
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
@@ -74,11 +76,17 @@ export function Chart({ points, previous, metrics, interval, timezone, shared, h
   const y = (m: Series, v: number) => pad.top + innerH - ((v ?? 0) / (tops.get(m.key) ?? 1)) * innerH;
   const baseline = pad.top + innerH;
   const labelEvery = Math.max(1, Math.ceil(points.length / Math.max(2, Math.floor(innerW / 92))));
+  // In a live range the line stops at the bucket holding now, and the step into it is dotted, so a day
+  // that has only just begun does not read as a fall.
+  const now = Date.now();
+  let last = points.length - 1;
+  while (live && last > 0 && points[last]!.start > now) last--;
+  const done = live ? last - 1 : last;
 
   const onMove = (event: PointerEvent) => {
     const rect = (event.currentTarget as SVGElement).getBoundingClientRect();
     const i = Math.round((event.clientX - rect.left - pad.left) / (step || 1));
-    setHover(points.length ? Math.min(points.length - 1, Math.max(0, i)) : null);
+    setHover(points.length ? Math.min(last, Math.max(0, i)) : null);
   };
 
   const hovered = hover !== null ? points[hover] : undefined;
@@ -110,8 +118,11 @@ export function Chart({ points, previous, metrics, interval, timezone, shared, h
           return <path class={`then s${m.slot}`} d={then} />;
         })}
         {metrics.map((m) => {
-          const line = smooth(points.map((_, i) => x(i)), points.map((p) => y(m, p[m.key]!)));
-          const area = points.length ? `${line}L${x(points.length - 1).toFixed(1)},${baseline}L${x(0).toFixed(1)},${baseline}Z` : "";
+          const shown = points.slice(0, done + 1);
+          const line = smooth(shown.map((_, i) => x(i)), shown.map((p) => y(m, p[m.key]!)));
+          const area = shown.length ? `${line}L${x(shown.length - 1).toFixed(1)},${baseline}L${x(0).toFixed(1)},${baseline}Z` : "";
+          const current = points[last];
+          const tail = live && current && done >= 0 ? `M${x(done).toFixed(2)},${y(m, points[done]![m.key]!).toFixed(2)}L${x(last).toFixed(2)},${y(m, current[m.key]!).toFixed(2)}` : "";
           return (
             <g class={`series s${m.slot}`}>
               {/* The fill fades towards the baseline, in the series' own colour; the id is this chart's own, as
@@ -128,6 +139,7 @@ export function Chart({ points, previous, metrics, interval, timezone, shared, h
                 </>
               ) : null}
               <path class="line" d={line} />
+              {tail ? <path class="line so-far" d={tail} /> : null}
             </g>
           );
         })}
@@ -142,7 +154,10 @@ export function Chart({ points, previous, metrics, interval, timezone, shared, h
       </svg>
       {hovered && hover !== null ? (
         <div class={x(hover) > width / 2 ? "tip left" : "tip"} style={{ left: `${x(hover)}px` }}>
-          <span class="tip-when">{bucketLabel(hovered.start, interval === "hour" ? "hour" : interval === "month" ? "month" : "day", timezone)}</span>
+          <span class="tip-when">
+            {bucketLabel(hovered.start, interval === "hour" ? "hour" : interval === "month" ? "month" : "day", timezone)}
+            {live && hover === last ? <span class="tip-so-far">{t("chart.soFar")}</span> : null}
+          </span>
           {metrics.map((m) => {
             const then = hover !== null ? before[hover] : undefined;
             return (

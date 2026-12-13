@@ -93,6 +93,7 @@
   "chart.pick": "Click cards to add them to the chart.",
   "chart.dashed": "Dashed: {range}.",
   "chart.then": "then: {when}",
+  "chart.soFar": "so far",
   "panel.pages": "Pages",
   "panel.sources": "Sources",
   "panel.locations": "Locations",
