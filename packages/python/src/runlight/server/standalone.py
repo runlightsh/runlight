@@ -13,6 +13,7 @@ from typing import Any
 
 from .. import _js
 from ..http import Request, Response, Url
+from .compress import compressor
 
 # The server's own pages, which answer as the server on every name it is reached at, a link domain too.
 SERVER_PATHS = {"/login", "/logout", "/setup", "/invite", "/healthz", "/auth.css", "/auth.js", "/api", "/mcp", "/s.js", "/pick.js", "/pick-return", "/pick-return.js", "/logo.png", "/e", "/embed"}
@@ -109,6 +110,8 @@ class RunlightServer:
         # A link at one of the server's own paths would open at /go/<slug> and never on a link domain, where the
         # server's page answers first, so no new link takes one.
         rl.links.reserved = frozenset(path[1:] for path in SERVER_PATHS)
+        # With no proxy in front, nothing else would compress the tracker and the dashboard.
+        self._compress = compressor()
 
     def _home(self) -> str | None:
         if self._public_url is not None:
@@ -180,6 +183,9 @@ class RunlightServer:
 
     def handle(self, request: Request, context: Mapping[str, Any] | None = None) -> Response:
         """The answer to one request."""
+        return self._compress(request, self._answer(request, context))
+
+    def _answer(self, request: Request, context: Mapping[str, Any] | None = None) -> Response:
         from ..core import LINK_DOMAIN_CHECK
         from ..routes import coded
 

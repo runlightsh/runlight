@@ -164,37 +164,13 @@ module Runlight
         # A link at one of the server's own paths would open at /go/<slug> and never on a link domain, where the
         # server's page answers first, so no new link takes one.
         rl.links.reserved = SERVER_PATHS.map { |path| path[1..] }.freeze
+        # With no proxy in front, nothing else would compress the tracker and the dashboard.
+        @compress = Compress.new
       end
 
-      # The answer to one request. context: { "ip" => the client's address }.
+      # The answer to one request, gzipped where Compress allows it. context: { "ip" => the client's address }.
       def handle(request, context = {})
-        path = Http::Url.new(request.url).pathname
-        @contexts[request] = context
-        begin
-          # A domain pointed at this server for short links answers at its root, with links one segment deep. The
-          # server's own pages and its public address never answer as links, and "/" stays the dashboard for someone
-          # signed in, so a link domain added on the dashboard's own name can always be removed again. /go/:slug is
-          # the server's own link path, which a link domain answers as a path with no link (a 404), as every adapter
-          # does.
-          own = request.method == "GET" && path.match?(%r{\A/go/[^/]+/?\z})
-          linkable = path == Core::LINK_DOMAIN_CHECK || own ||
-                     (path.match?(%r{\A/[^/]*\z}) && !SERVER_PATHS.include?(path) &&
-                      !(path == "/" && !@web.signed_in(request).nil?))
-          if linkable && !(!@public_host.nil? && host_of(request) == @public_host)
-            linked = @runlight.link_domain_response(request, context)
-            return linked unless linked.nil?
-          end
-          if path == "/healthz"
-            return Http::Response.new("ok", status: 200, headers: { "content-type" => "text/plain", "cache-control" => "no-store" })
-          end
-          return @runlight.link_handler.call(request, context) if own
-
-          # Everything else, the sign-in pages and People included, is the routes'.
-          @routes.handle(request, context)
-        rescue StandardError => e
-          warn "Runlight: #{e.message}"
-          Routes.coded("Internal error", "internal", 500)
-        end
+        @compress.call(request, answer(request, context))
       end
 
       # The Rack entry point: answers the request, then does the work left after answering (a retention change's
@@ -240,6 +216,37 @@ module Runlight
       end
 
       private
+
+      # The answer to one request, as the server's pages and the routes give it.
+      def answer(request, context)
+        path = Http::Url.new(request.url).pathname
+        @contexts[request] = context
+        begin
+          # A domain pointed at this server for short links answers at its root, with links one segment deep. The
+          # server's own pages and its public address never answer as links, and "/" stays the dashboard for someone
+          # signed in, so a link domain added on the dashboard's own name can always be removed again. /go/:slug is
+          # the server's own link path, which a link domain answers as a path with no link (a 404), as every adapter
+          # does.
+          own = request.method == "GET" && path.match?(%r{\A/go/[^/]+/?\z})
+          linkable = path == Core::LINK_DOMAIN_CHECK || own ||
+                     (path.match?(%r{\A/[^/]*\z}) && !SERVER_PATHS.include?(path) &&
+                      !(path == "/" && !@web.signed_in(request).nil?))
+          if linkable && !(!@public_host.nil? && host_of(request) == @public_host)
+            linked = @runlight.link_domain_response(request, context)
+            return linked unless linked.nil?
+          end
+          if path == "/healthz"
+            return Http::Response.new("ok", status: 200, headers: { "content-type" => "text/plain", "cache-control" => "no-store" })
+          end
+          return @runlight.link_handler.call(request, context) if own
+
+          # Everything else, the sign-in pages and People included, is the routes'.
+          @routes.handle(request, context)
+        rescue StandardError => e
+          warn "Runlight: #{e.message}"
+          Routes.coded("Internal error", "internal", 500)
+        end
+      end
 
       # One run of the schedule, as `runlight cron` runs it, with whatever goes wrong said and left for next time.
       def tick(config)
