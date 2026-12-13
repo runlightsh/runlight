@@ -86,6 +86,15 @@ export function bucketLabel(start: number, interval: string, timezone: string): 
   return dates(`bucket|${interval}|${timezone}`, options).format(new Date(start));
 }
 
+/** Today's date in a timezone, YYYY-MM-DD. */
+export function todayIn(timezone: string, at = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+  } catch {
+    return at.toISOString().slice(0, 10);
+  }
+}
+
 /** A YYYY-MM-DD date, written out. */
 export function day(date: string, withYear = true): string {
   const options: Intl.DateTimeFormatOptions = withYear

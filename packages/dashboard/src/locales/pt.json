@@ -93,6 +93,7 @@
   "chart.pick": "Clica nos cartões para os juntares ao gráfico.",
   "chart.dashed": "A tracejado: {range}.",
   "chart.then": "antes: {when}",
+  "chart.soFar": "até agora",
   "panel.pages": "Páginas",
   "panel.sources": "Fontes",
   "panel.locations": "Localizações",

@@ -1042,6 +1042,17 @@ main {
   stroke-linecap: round;
 }
 
+/* The step into a bucket that is still filling up. */
+.series .so-far {
+  stroke-dasharray: 0.5 5;
+  opacity: 0.7;
+}
+
+.tip-so-far {
+  margin-left: 6px;
+  color: var(--faint);
+}
+
 .cursor {
   stroke: var(--faint);
   stroke-dasharray: 3 3;

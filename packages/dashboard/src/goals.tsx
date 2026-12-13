@@ -2,7 +2,7 @@ import { Loading, SettingsLoading } from "./loading.js";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, base, type Funnel, type Goal, type GoalInput, type GoalReport, type GoalTotals, type Site, type View } from "./api.js";
 import { Chart } from "./chart.js";
-import { count, decimal, money, percent } from "./format.js";
+import { count, decimal, money, percent, todayIn } from "./format.js";
 import { currentLocale, t, tn, type Key } from "./i18n.js";
 import { Empty } from "./empty.js";
 import { Icon } from "./icons.js";
@@ -275,6 +275,7 @@ function GoalDetail({ view, id, goal, onClose }: { view: View; id: string; goal?
                 metrics={series}
                 interval={report.range.interval}
                 timezone={report.range.timezone}
+                live={report.range.to >= todayIn(report.range.timezone)}
                 height={240}
               />
             </div>

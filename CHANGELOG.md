@@ -13,6 +13,7 @@ Every notable change to Runlight is listed here, newest first. The library, the 
 - A goal's totals sit in one panel, each with a line that puts it in proportion: conversions a day, people out of the visitors, the rate as one in so many visitors, and revenue a conversion. A rate under 10% shows a decimal, so 0.9% no longer reads as 1%.
 - A goal worth a fixed amount charts its conversions alone, since its revenue line was the same line drawn over them.
 - Ranked lists in the full sheets keep their text clear of the left edge of each row's bar.
+- A chart that runs to today no longer looks like a sudden drop. Its line is solid to the last whole day, hour, week, or month, and the step into the one under way is dotted, with "so far" beside its date in the tooltip. A chart of today stops at the current hour instead of running along zero until midnight.
 
 ## 0.8.0 - 2026-12-06
 

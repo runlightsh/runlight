@@ -93,6 +93,7 @@
   "chart.pick": "Cliquez sur les cartes pour les ajouter au graphique.",
   "chart.dashed": "En pointillés : {range}.",
   "chart.then": "avant : {when}",
+  "chart.soFar": "jusqu'ici",
   "panel.pages": "Pages",
   "panel.sources": "Sources",
   "panel.locations": "Lieux",

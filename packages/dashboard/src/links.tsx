@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, type Link, type LinkStats, type Row, type View } from "./api.js";
 import { Chart } from "./chart.js";
-import { bucketLabel, count, countryName, day, flag } from "./format.js";
+import { bucketLabel, count, countryName, day, flag, todayIn } from "./format.js";
 import { errorText, t, tn, type Key } from "./i18n.js";
 import { label } from "./panel.js";
 import { Empty } from "./empty.js";
@@ -342,7 +342,7 @@ export function LinkDetail({ view, id, prefix, domains, onClose }: { view: View;
             <LinkTiles stats={stats} />
             <h3 class="mini-title">{t("links.clicksOverTime")}</h3>
             <div class="link-chart">
-              <Chart points={stats.series} metrics={series} interval={stats.range.interval} timezone={stats.range.timezone} shared height={240} />
+              <Chart points={stats.series} metrics={series} interval={stats.range.interval} timezone={stats.range.timezone} live={stats.range.to >= todayIn(stats.range.timezone)} shared height={240} />
             </div>
             <div class="mini-grid">
               <MiniList title="links.sources" rows={stats.sources} dimension="source" />
