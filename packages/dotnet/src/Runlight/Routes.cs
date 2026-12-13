@@ -111,6 +111,7 @@ public sealed class Routes
     private static readonly Regex NotFileChar = R("[^A-Za-z0-9._-]");
     private static readonly Regex GoalPath = R("^/api/goals/[a-f0-9]{24}\\z");
     private static readonly Regex GoalIdPath = R("^/api/goals/([a-f0-9]{24})\\z");
+    private static readonly Regex GoalConversionsPath = R("^/api/goals/([a-f0-9]{24})/conversions(?:/([A-Za-z0-9_-]{1,100}))?\\z");
     private static readonly Regex AnyGoalPath = R("^/api/goals/[^/]+\\z");
     private static readonly Regex ManageAreas = R("^/api/(links|link-domains|reports|goals|funnels|shares)(/|\\z)");
     private static readonly Regex SitePath = R("^/api/sites/([^/]+)\\z");
@@ -734,6 +735,19 @@ public sealed class Routes
     }
 
     private static bool SharedPath(string path) => SharedPaths.Contains(path) || GoalPath.IsMatch(path);
+
+    /// <summary>
+    /// A goal's conversions one at a time, and the way each visit got there. Each is one person's day on the
+    /// site, so a share link or a dashboard embedded in a CMS never reads them, as neither reads the live feed;
+    /// everyone who may read the site's reports otherwise can.
+    /// </summary>
+    private static bool ConversionsPath(string path) => GoalConversionsPath.IsMatch(path);
+
+    /// <summary>What a signed-in reader kept to one site, or an API token, may read.</summary>
+    private static bool ReadPath(string path) => SharedPath(path) || ConversionsPath(path);
+
+    /// <summary>The start of the local hour an instant fell in.</summary>
+    private static long HourOf(long ts, string timezone) => Time.StartOf(Time.LocalDate(ts, timezone), timezone, Time.LocalWeekdayHour(ts, timezone).Hour);
 
     /// <summary>
     /// What a manage token, held by a Runlight hub, may read and change: one
@@ -2288,7 +2302,7 @@ public sealed class Routes
                 string? requestedSite = url.SearchParams.Get("site");
                 var sitePath = Regex.Match(path, "^/api/sites/([^/]+)$");
                 if ((requestedSite != null && requestedSite != allowedSite) || (sitePath.Success && DecodePart(sitePath.Groups[1].Value) != allowedSite)) return Coded("Unknown site", "unknown_site", 404);
-                bool read = method == "GET" && SharedPath(path);
+                bool read = method == "GET" && ReadPath(path);
                 bool assistant = (path == "/api/assistant" && method == "GET") || (path == "/api/assistant/chat" && method == "POST");
                 bool manage = scopedAccount.Str("role") == "member" && ManagePath(method, path);
                 // An app signed in as the account asks who it is, and signs itself out, which says nothing of other sites.
@@ -2550,7 +2564,7 @@ public sealed class Routes
             }
             return await PassThroughAsync(connected, path, url, request, cancellationToken).ConfigureAwait(false);
         }
-        if (connected != null && !(method == "GET" && (SharedPath(path) || path == "/api/links")))
+        if (connected != null && !(method == "GET" && (ReadPath(path) || path == "/api/links")))
         {
             return Coded("This site is counted by its own Runlight. Connect it again from its settings to change it from here.", "site_remote", 400);
         }
@@ -3467,7 +3481,7 @@ public sealed class Routes
             }
             if (access is JsObject reader)
             {
-                if (!SharedPath(path))
+                if (!ReadPath(path))
                 {
                     return Coded("API tokens can only read", "token_read_only", 403);
                 }
@@ -3665,6 +3679,72 @@ public sealed class Routes
             var pages = await store.GoalBreakdownAsync(query, goal, "path", 10, cancellationToken).ConfigureAwait(false);
             totals["rate"] = visitors != 0 ? Js.Num(totals.Get("visitors")) / visitors : 0L;
             return JsonResponse(new JsObject { ["site"] = siteId, ["range"] = rangeOut, ["goal"] = goal, ["totals"] = totals, ["series"] = ToList(series), ["sources"] = ToList(sources), ["channels"] = ToList(channels), ["pages"] = ToList(pages) });
+        }
+
+        // A goal's newest conversions, and the way to one of them. Times go out to the hour they fell in, and a
+        // path's steps as time since its first visit began, so a conversion is hard to match to a payment.
+        var conversionsMatch = GoalConversionsPath.Match(path);
+        if (conversionsMatch.Success)
+        {
+            var goal = await store.GoalByIdAsync(conversionsMatch.Groups[1].Value, cancellationToken).ConfigureAwait(false);
+            if (goal == null || goal.Str("site") != siteId)
+            {
+                return Coded("Unknown goal", "unknown_goal", 404);
+            }
+            if (!conversionsMatch.Groups[2].Success)
+            {
+                var rows = await store.GoalConversionsAsync(query, goal, SqlStore.ConversionsListed, cancellationToken).ConfigureAwait(false);
+                var conversions = new List<object?>();
+                foreach (var row in rows)
+                {
+                    var item = row.Clone();
+                    item.Remove("ts");
+                    item["hour"] = HourOf((long)Js.Num(row.Get("ts")), timezone);
+                    conversions.Add(item);
+                }
+                return JsonResponse(new JsObject { ["site"] = siteId, ["range"] = rangeOut, ["limit"] = (long)SqlStore.ConversionsListed, ["conversions"] = conversions });
+            }
+            var visits = await store.ConversionPathAsync(siteId, conversionsMatch.Groups[2].Value, goal, cancellationToken).ConfigureAwait(false);
+            if (visits == null)
+            {
+                return Coded("No such conversion", "unknown_conversion", 404);
+            }
+            long start = visits[0].Long("startedAt");
+            var last = visits[^1];
+            long convertedAt = last.Long("startedAt");
+            var shown = new List<object?>();
+            foreach (var visit in visits)
+            {
+                var item = visit.Clone();
+                item.Remove("startedAt");
+                item.Remove("steps");
+                var steps = new List<object?>();
+                foreach (var s in visit.Arr("steps") ?? [])
+                {
+                    var step = ((JsObject)s!).Clone();
+                    long ts = step.Long("ts");
+                    step.Remove("ts");
+                    if (visit == last && step.Bool("conversion"))
+                    {
+                        convertedAt = ts;
+                    }
+                    step["after"] = ts - start;
+                    steps.Add(step);
+                }
+                item["after"] = visit.Long("startedAt") - start;
+                item["steps"] = steps;
+                shown.Add(item);
+            }
+            return JsonResponse(new JsObject
+            {
+                ["site"] = siteId,
+                ["goal"] = goal,
+                // The local day the visitor id was made for: visits before it, or on another device, cannot be joined.
+                ["day"] = Time.LocalDate(start, timezone),
+                ["hour"] = HourOf(convertedAt, timezone),
+                ["limit"] = (long)SqlStore.PathVisits,
+                ["visits"] = shown,
+            });
         }
 
         if (path == "/api/series")

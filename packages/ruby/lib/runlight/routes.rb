@@ -436,6 +436,18 @@ module Runlight
         SHARED_PATHS.include?(path) || path.match?(%r{\A/api/goals/[a-f0-9]{24}\z})
       end
 
+      # A goal's conversions one at a time, and the way each visit got there. Each is one person's day on the
+      # site, so a share link or a dashboard embedded in a CMS never reads them, as neither reads the live feed;
+      # everyone who may read the site's reports otherwise can.
+      def conversions_path?(path)
+        path.match?(%r{\A/api/goals/[a-f0-9]{24}/conversions(/[A-Za-z0-9_-]{1,100})?\z})
+      end
+
+      # What a signed-in reader kept to one site, or an API token, may read.
+      def read_path?(path)
+        shared_path?(path) || conversions_path?(path)
+      end
+
       # What a manage token, held by a Runlight hub, may read and change: one
       # site's goals, funnels, short links, link domains, email reports, and share
       # links, along with its name, timezone, and retention, and tickets for the
@@ -1711,7 +1723,7 @@ module Runlight
         asked = url.search_params.get("site")
         site_path = path.match(%r{\A/api/sites/([^/]+)\z})
         return coded("Unknown site", "unknown_site", 404) if (!asked.nil? && asked != site) || (site_path && decode_part(site_path[1]) != site)
-        read = method == "GET" && shared_path?(path)
+        read = method == "GET" && read_path?(path)
         assistant = (path == "/api/assistant" && method == "GET") || (path == "/api/assistant/chat" && method == "POST")
         manage = scoped["role"] == "member" && manage_path(method, path)
         # An app signed in as the account asks who it is, and signs itself out, which says nothing of other sites.
@@ -1901,7 +1913,7 @@ module Runlight
         rl.forget_remote_info(asked) if method != "GET"
         return pass_through(connected, path, url, request)
       end
-      if !connected.nil? && !(method == "GET" && (shared_path?(path) || path == "/api/links"))
+      if !connected.nil? && !(method == "GET" && (read_path?(path) || path == "/api/links"))
         return coded("This site is counted by its own Runlight. Connect it again from its settings to change it from here.", "site_remote", 400)
       end
 
@@ -2516,7 +2528,7 @@ module Runlight
         return denied(access) if access == false || access == "unconfigured"
 
         if access != true
-          return coded("API tokens can only read", "token_read_only", 403) unless shared_path?(path)
+          return coded("API tokens can only read", "token_read_only", 403) unless read_path?(path)
 
           only = scoped && scoped["site"] || (access["site"] != "" ? access["site"] : nil)
         end
@@ -2671,6 +2683,40 @@ module Runlight
         totals["rate"] = Js.truthy?(visitors) ? totals["visitors"].fdiv(visitors) : 0
         return json({ "site" => site["id"], "range" => range_out, "goal" => goal, "totals" => totals, "series" => series,
                       "sources" => sources, "channels" => channels, "pages" => pages })
+      end
+
+      # A goal's newest conversions, and the way to one of them. Times go out to the hour they fell in, and a
+      # path's steps as time since its first visit began, so a conversion is hard to match to a payment.
+      if (conversions_match = path.match(%r{\A/api/goals/([a-f0-9]{24})/conversions(?:/([A-Za-z0-9_-]{1,100}))?\z}))
+        goal = store.goal_by_id(conversions_match[1])
+        return coded("Unknown goal", "unknown_goal", 404) if goal.nil? || goal["site"] != site["id"]
+
+        tz = site["timezone"]
+        hour = ->(ts) { Dates.start_of(Dates.local_date(ts, tz), tz, Dates.local_weekday_hour(ts, tz)[1]) }
+        session = conversions_match[2]
+        if session.nil?
+          rows = store.goal_conversions(query, goal)
+          conversions = rows.map { |row| row.except("ts").merge("hour" => hour.call(row["ts"])) }
+          return json({ "site" => site["id"], "range" => range_out, "limit" => Store::SqlStore::CONVERSIONS_LISTED, "conversions" => conversions })
+        end
+        visits = store.conversion_path(site["id"], session, goal)
+        return coded("No such conversion", "unknown_conversion", 404) if visits.nil?
+
+        start = visits[0]["startedAt"]
+        last = visits[-1]
+        converted = last["steps"].select { |s| s["conversion"] }.last
+        steps_after = ->(steps) { steps.map { |step| step.except("ts").merge("after" => step["ts"] - start) } }
+        return json({
+                      "site" => site["id"],
+                      "goal" => goal,
+                      # The local day the visitor id was made for: visits before it, or on another device, cannot be joined.
+                      "day" => Dates.local_date(start, tz),
+                      "hour" => hour.call(converted.nil? ? last["startedAt"] : converted["ts"]),
+                      "limit" => Store::SqlStore::PATH_VISITS,
+                      "visits" => visits.map do |visit|
+                        visit.except("startedAt", "steps").merge("after" => visit["startedAt"] - start, "steps" => steps_after.call(visit["steps"]))
+                      end,
+                    })
       end
 
       if path == "/api/series"

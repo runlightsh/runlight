@@ -714,6 +714,162 @@ public sealed partial class SqlStore
         return parameters;
     }
 
+    /// <summary>
+    /// A goal's newest conversions in a query's range, newest first, each with where its visit came from:
+    /// [{ session, ts, path, value, source, channel, country, device }].
+    /// </summary>
+    public async Task<List<JsObject>> GoalConversionsAsync(JsObject query, JsObject goal, int limit = ConversionsListed, CancellationToken cancellationToken = default)
+    {
+        var v = Sql.VisitRows(Sql.Filters(query), query.Str("site")!, query.Long("from"), query.Long("to"), Dialect);
+        var scope = GoalScope(goal);
+        var value = RevenueValue(goal);
+        var rows = await Db.AllAsync(
+            "SELECT e.session AS session, e.ts AS ts, e.path AS path, " + value.Sql + " AS value,\n         s.source AS source, s.channel AS channel, s.country AS country, s.device AS device\n       FROM " + v.From + " WHERE " + v.Sql + " AND " + scope.Sql + "\n       ORDER BY e.ts DESC, e.session LIMIT ?",
+            [.. value.Params, .. v.Params, .. scope.Params, limit],
+            cancellationToken).ConfigureAwait(false);
+        return rows.Select(r => new JsObject
+        {
+            ["session"] = Sql.S(r.Get("session")),
+            ["ts"] = Sql.Num(r.Get("ts")),
+            ["path"] = Sql.S(r.Get("path")),
+            ["value"] = Cents(Sql.Num(r.Get("value"))),
+            ["source"] = Sql.S(r.Get("source")),
+            ["channel"] = Sql.S(r.Get("channel")),
+            ["country"] = Sql.S(r.Get("country")),
+            ["device"] = Sql.S(r.Get("device")),
+        }).ToList();
+    }
+
+    /// <summary>A row's place among a path's steps: its visit, time, kind, and page or event name.</summary>
+    private static string StepKey(JsObject r) =>
+        Sql.S(r.Get("session")) + "\u0000" + Js.String(Sql.Num(r.Get("ts"))) + "\u0000" + Sql.S(r.Get("kind")) + "\u0000" + Sql.S(r.Str("kind") == "event" ? r.Get("name") : r.Get("path"));
+
+    /// <summary>
+    /// The way to a conversion: the visit it happened in, up to its last conversion of the goal, after the
+    /// same person's earlier visits that day. Visits are joined only by the visitor id, which lasts one day, so
+    /// anything before that day, or on another browser or device, is not here. Imported visits stand alone,
+    /// as their ids came from another tool. Null when the visit is not the site's or never converted.
+    /// </summary>
+    /// <returns>
+    /// [{ session, startedAt, source, channel, referrerHost, utmCampaign, country, device, browser, steps,
+    /// skipped, skippedAt }], each step { kind ("page" or "event"), value, ts } with conversion and amount
+    /// when it counted for the goal.
+    /// </returns>
+    public async Task<List<JsObject>?> ConversionPathAsync(string site, string session, JsObject goal, CancellationToken cancellationToken = default)
+    {
+        const string Columns = "id, visitor, started_at, imported, source, channel, referrer_host, utm_campaign, country, device, browser";
+        var own = await Db.FirstAsync("SELECT " + Columns + " FROM rl_sessions s WHERE s.site = ? AND s.id = ? AND " + Sql.IsVisit, [site, session], cancellationToken).ConfigureAwait(false);
+        if (own == null)
+        {
+            return null;
+        }
+        long startedAt = (long)Sql.Num(own.Get("started_at"));
+        string visitor = Sql.S(own.Get("visitor"));
+        List<JsObject> visits;
+        if (visitor.Length > 0 && Sql.Num(own.Get("imported")) == 0)
+        {
+            visits = await Db.AllAsync(
+                "SELECT " + Columns + " FROM rl_sessions s WHERE s.site = ? AND s.visitor = ? AND s.started_at >= ? AND s.started_at <= ? AND " + Sql.IsVisit + "\n               ORDER BY s.started_at DESC, s.id LIMIT ?",
+                [site, visitor, startedAt - EventTailMs, startedAt, PathVisits],
+                cancellationToken).ConfigureAwait(false);
+            visits.Reverse();
+        }
+        else
+        {
+            visits = [own];
+        }
+        // The visit itself always ends the path, even beside another that started in the same millisecond.
+        var kept = visits.Where(x => Sql.S(x.Get("id")) != session).ToList();
+        kept.Add(own);
+        var ids = kept.Select(x => (object?)Sql.S(x.Get("id"))).ToList();
+        long from = (long)Sql.Num(kept[0].Get("started_at"));
+        var scope = GoalScope(goal);
+        var value = RevenueValue(goal);
+        string marks = "e.site = ? AND e.ts >= ? AND e.ts < ? AND e.session IN (" + string.Join(", ", ids.Select(_ => "?")) + ")";
+        List<object?> markParams = [site, from, startedAt + EventTailMs, .. ids];
+        var steps = await Db.AllAsync(
+            "SELECT e.session AS session, e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name FROM rl_events e\n         WHERE " + marks + " AND e.kind IN ('pageview', 'event') ORDER BY e.ts DESC LIMIT ?",
+            [.. markParams, PathRows],
+            cancellationToken).ConfigureAwait(false);
+        var conversions = await Db.AllAsync(
+            "SELECT e.session AS session, e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name, " + value.Sql + " AS value FROM rl_events e\n         WHERE " + marks + " AND " + scope.Sql + " ORDER BY e.ts DESC LIMIT ?",
+            [.. value.Params, .. markParams, .. scope.Params, PathRows],
+            cancellationToken).ConfigureAwait(false);
+        if (!conversions.Any(c => Sql.S(c.Get("session")) == session))
+        {
+            return null;
+        }
+        var worth = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var c in conversions)
+        {
+            worth[StepKey(c)] = Cents(Sql.Num(c.Get("value")));
+        }
+        // Read newest first, so a long day keeps the visit that converted; a page and the event it sent in the
+        // same millisecond read page first. OrderBy is stable, as JavaScript's sort is.
+        var ordered = steps.OrderBy(r => Sql.Num(r.Get("ts"))).ThenBy(r => r.Str("kind") == "pageview" ? 0 : 1).ToList();
+        var output = new List<JsObject>();
+        foreach (var visit in kept)
+        {
+            string id = Sql.S(visit.Get("id"));
+            var list = new List<JsObject>();
+            foreach (var row in ordered)
+            {
+                if (Sql.S(row.Get("session")) != id)
+                {
+                    continue;
+                }
+                string kind = row.Str("kind") == "event" ? "event" : "page";
+                var step = new JsObject
+                {
+                    ["kind"] = kind,
+                    ["value"] = Sql.S(kind == "event" ? row.Get("name") : row.Get("path")),
+                    ["ts"] = (long)Sql.Num(row.Get("ts")),
+                };
+                bool converted = worth.TryGetValue(StepKey(row), out double amount);
+                if (converted)
+                {
+                    step["conversion"] = true;
+                    step["amount"] = amount;
+                }
+                var last = list.Count > 0 ? list[^1] : null;
+                // A page seen again straight after itself is a refresh, unless the second view is the one that converted.
+                if (kind == "page" && last?.Str("kind") == "page" && last.Str("value") == step.Str("value") && !converted)
+                {
+                    continue;
+                }
+                list.Add(step);
+            }
+            // The converting visit ends at its last conversion: what came after is not on the way to it.
+            if (id == session)
+            {
+                list = list.Take(list.FindLastIndex(s => s.Has("conversion")) + 1).ToList();
+            }
+            int skipped = 0;
+            if (list.Count > PathSteps)
+            {
+                // The start of a long visit says how it began, and its end how it got to the goal.
+                skipped = list.Count - PathSteps;
+                list = [.. list.Take(PathHead), .. list.Skip(list.Count - (PathSteps - PathHead))];
+            }
+            output.Add(new JsObject
+            {
+                ["session"] = id,
+                ["startedAt"] = (long)Sql.Num(visit.Get("started_at")),
+                ["source"] = Sql.S(visit.Get("source")),
+                ["channel"] = Sql.S(visit.Get("channel")),
+                ["referrerHost"] = Sql.S(visit.Get("referrer_host")),
+                ["utmCampaign"] = Sql.S(visit.Get("utm_campaign")),
+                ["country"] = Sql.S(visit.Get("country")),
+                ["device"] = Sql.S(visit.Get("device")),
+                ["browser"] = Sql.S(visit.Get("browser")),
+                ["steps"] = list.Cast<object?>().ToList(),
+                ["skipped"] = (long)skipped,
+                ["skippedAt"] = skipped > 0 ? (long)PathHead : 0L,
+            });
+        }
+        return output;
+    }
+
     public async Task<List<JsObject>> LinkDomainsAsync(CancellationToken cancellationToken = default) =>
         (await Db.AllAsync("SELECT domain, site FROM rl_link_domains ORDER BY domain", null, cancellationToken).ConfigureAwait(false))
             .Select(r => new JsObject { ["domain"] = Sql.S(r.Get("domain")), ["site"] = Sql.S(r.Get("site")) }).ToList();

@@ -182,6 +182,8 @@ public final class Routes {
       Pattern.compile("^/api/imports(?:/([a-f0-9]{24})(?:/(rows|keep))?)?\\z");
   private static final Pattern GOAL_WRITE = Pattern.compile("^/api/goals/[^/]+\\z");
   private static final Pattern GOAL_READ = Pattern.compile("^/api/goals/([a-f0-9]{24})\\z");
+  private static final Pattern GOAL_CONVERSIONS =
+      Pattern.compile("^/api/goals/([a-f0-9]{24})/conversions(?:/([A-Za-z0-9_-]{1,100}))?\\z");
   private static final Pattern THROUGH = Pattern.compile("^(\\d+):(" + Js.DOT + "+)\\z");
   private static final Pattern LANGUAGE = Pattern.compile("^[a-z]{2}\\z");
   private static final Pattern LOCALE =
@@ -1098,6 +1100,26 @@ public final class Routes {
 
   private static boolean sharedPath(String path) {
     return SHARED_PATHS.contains(path) || GOAL_PAGE.matcher(path).find();
+  }
+
+  /**
+   * A goal's conversions one at a time, and the way each visit got there. Each is one person's day
+   * on the site, so a share link or a dashboard embedded in a CMS never reads them, as neither
+   * reads the live feed; everyone who may read the site's reports otherwise can.
+   */
+  private static boolean conversionsPath(String path) {
+    return GOAL_CONVERSIONS.matcher(path).find();
+  }
+
+  /** The start of the local hour an instant fell in. */
+  private static long hourOf(long ts, String timezone) {
+    return Time.startOf(
+        Time.localDate(ts, timezone), timezone, Time.localWeekdayHour(ts, timezone)[1]);
+  }
+
+  /** What a signed-in reader kept to one site, or an API token, may read. */
+  private static boolean readPath(String path) {
+    return sharedPath(path) || conversionsPath(path);
   }
 
   /**
@@ -2946,7 +2968,7 @@ public final class Routes {
       if ((asked != null && !asked.equals(site))
           || (sitePath.matches() && !site.equals(decodePart(sitePath.group(1)))))
         return coded("Unknown site", "unknown_site", 404);
-      boolean read = request.method().equals("GET") && sharedPath(path);
+      boolean read = request.method().equals("GET") && readPath(path);
       boolean assistant =
           (path.equals("/api/assistant") && request.method().equals("GET"))
               || (path.equals("/api/assistant/chat") && request.method().equals("POST"));
@@ -3216,7 +3238,7 @@ public final class Routes {
       return passThrough(connected, path, url, request);
     }
     if (connected != null
-        && !(method.equals("GET") && (sharedPath(path) || path.equals("/api/links")))) {
+        && !(method.equals("GET") && (readPath(path) || path.equals("/api/links")))) {
       return coded(
           "This site is counted by its own Runlight. Connect it again from its settings to change it from here.",
           "site_remote",
@@ -4128,7 +4150,7 @@ public final class Routes {
         return denied(access);
       }
       if (!Boolean.TRUE.equals(access)) {
-        if (!sharedPath(path)) {
+        if (!readPath(path)) {
           return coded("API tokens can only read", "token_read_only", 403);
         }
         String tokenSite = (String) asMap(access).get("site");
@@ -4409,6 +4431,79 @@ public final class Routes {
               channels,
               "pages",
               pages));
+    }
+
+    // A goal's newest conversions, and the way to one of them. Times go out to the hour they fell
+    // in, and a path's steps as time since its first visit began, so a conversion is hard to match
+    // to a payment.
+    Matcher conversionsMatch = GOAL_CONVERSIONS.matcher(path);
+    if (conversionsMatch.find()) {
+      Map<String, Object> goal = store.goalById(conversionsMatch.group(1));
+      if (goal == null || !siteId.equals(goal.get("site"))) {
+        return coded("Unknown goal", "unknown_goal", 404);
+      }
+      String session = conversionsMatch.group(2);
+      if (session == null) {
+        List<Object> conversions = new ArrayList<>();
+        for (Map<String, Object> row : store.goalConversions(query, goal)) {
+          Map<String, Object> item = new LinkedHashMap<>(row);
+          long ts = Js.asLong(item.remove("ts"));
+          item.put("hour", hourOf(ts, timezone));
+          conversions.add(item);
+        }
+        return json(
+            Json.object(
+                "site",
+                siteId,
+                "range",
+                out,
+                "limit",
+                (long) SqlStore.CONVERSIONS_LISTED,
+                "conversions",
+                conversions));
+      }
+      List<Map<String, Object>> visits = store.conversionPath(siteId, session, goal);
+      if (visits == null) {
+        return coded("No such conversion", "unknown_conversion", 404);
+      }
+      long start = Js.asLong(visits.get(0).get("startedAt"));
+      Map<String, Object> last = visits.get(visits.size() - 1);
+      long convertedAt = Js.asLong(last.get("startedAt"));
+      List<Object> shown = new ArrayList<>();
+      for (Map<String, Object> visit : visits) {
+        Map<String, Object> item = new LinkedHashMap<>(visit);
+        long startedAt = Js.asLong(item.remove("startedAt"));
+        Object steps = item.remove("steps");
+        List<Object> stepsOut = new ArrayList<>();
+        for (Object s : Js.list(steps)) {
+          Map<String, Object> step = new LinkedHashMap<>(asMap(s));
+          long ts = Js.asLong(step.remove("ts"));
+          if (visit == last && Boolean.TRUE.equals(step.get("conversion"))) {
+            convertedAt = ts;
+          }
+          step.put("after", ts - start);
+          stepsOut.add(step);
+        }
+        item.put("after", startedAt - start);
+        item.put("steps", stepsOut);
+        shown.add(item);
+      }
+      return json(
+          Json.object(
+              "site",
+              siteId,
+              "goal",
+              goal,
+              // The local day the visitor id was made for: visits before it, or on another device,
+              // cannot be joined.
+              "day",
+              Time.localDate(start, timezone),
+              "hour",
+              hourOf(convertedAt, timezone),
+              "limit",
+              (long) SqlStore.PATH_VISITS,
+              "visits",
+              shown));
     }
 
     if (path.equals("/api/series")) {

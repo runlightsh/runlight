@@ -29,6 +29,15 @@ module Runlight
       FUNNEL_VISITS = Sql::FUNNEL_VISITS
       EVENT_TAIL_MS = Sql::EVENT_TAIL_MS
       MYSQL_COLLATION = Sql::MYSQL_COLLATION
+      # The most conversions a goal lists, newest first.
+      CONVERSIONS_LISTED = 50
+      # The most visits a conversion's path shows: the one it happened in and those before it that day.
+      PATH_VISITS = 10
+      # The most pages and events a conversion's path reads, newest first.
+      PATH_ROWS = 3000
+      # The most steps a visit shows on a path, of which this many from its start and the rest from its end.
+      PATH_STEPS = 40
+      PATH_HEAD = 10
 
       PREFIX = Sql::PREFIX
       TABLES = Sql::TABLES
@@ -1304,6 +1313,128 @@ module Runlight
         buckets.each_with_index.map do |b, i|
           r = found[i] || {}
           { "start" => b["start"], "conversions" => Sql.num(r["conversions"]), "revenue" => cents(Sql.num(r["revenue"])) }
+        end
+      end
+
+      # A goal's newest conversions in a query's range, newest first, each with where its visit came from:
+      # [{"session", "ts", "path", "value", "source", "channel", "country", "device"}].
+      def goal_conversions(query, goal, limit = CONVERSIONS_LISTED)
+        v = Sql.visit_rows(query["filters"], query["site"], query["from"], query["to"], @db.dialect)
+        scope = goal_scope(goal)
+        value = revenue_value(goal)
+        rows = @db.all(
+          "SELECT e.session AS session, e.ts AS ts, e.path AS path, #{value["sql"]} AS value,
+         s.source AS source, s.channel AS channel, s.country AS country, s.device AS device
+       FROM #{v["from"]} WHERE #{v["sql"]} AND #{scope["sql"]}
+       ORDER BY e.ts DESC, e.session LIMIT ?",
+          [*value["params"], *v["params"], *scope["params"], limit],
+        )
+        rows.map do |r|
+          {
+            "session" => Sql.string(r["session"]),
+            "ts" => Sql.num(r["ts"]),
+            "path" => Sql.string(r["path"]),
+            "value" => cents(Sql.num(r["value"])),
+            "source" => Sql.string(r["source"]),
+            "channel" => Sql.string(r["channel"]),
+            "country" => Sql.string(r["country"]),
+            "device" => Sql.string(r["device"]),
+          }
+        end
+      end
+
+      # The way to a conversion: the visit it happened in, up to its last conversion of the goal, after the
+      # same person's earlier visits that day. Visits are joined only by the visitor id, which lasts one day, so
+      # anything before that day, or on another browser or device, is not here. Imported visits stand alone,
+      # as their ids came from another tool. Nil when the visit is not the site's or never converted.
+      # [{"session", "startedAt", "source", "channel", "referrerHost", "utmCampaign", "country", "device", "browser",
+      # "steps": [{"kind", "value", "ts", "conversion"?, "amount"?}], "skipped", "skippedAt"}].
+      def conversion_path(site, session, goal)
+        columns = "id, visitor, started_at, imported, source, channel, referrer_host, utm_campaign, country, device, browser"
+        own = @db.all("SELECT #{columns} FROM rl_sessions s WHERE s.site = ? AND s.id = ? AND #{Sql::IS_VISIT}", [site, session])[0]
+        return nil if own.nil?
+
+        started_at = Sql.num(own["started_at"])
+        visitor = Sql.string(own["visitor"])
+        visits = if visitor != "" && Sql.num(own["imported"]).zero?
+                   @db.all(
+                     "SELECT #{columns} FROM rl_sessions s WHERE s.site = ? AND s.visitor = ? AND s.started_at >= ? AND s.started_at <= ? AND #{Sql::IS_VISIT}
+               ORDER BY s.started_at DESC, s.id LIMIT ?",
+                     [site, visitor, started_at - EVENT_TAIL_MS, started_at, PATH_VISITS],
+                   ).reverse
+                 else
+                   [own]
+                 end
+        # The visit itself always ends the path, even beside another that started in the same millisecond.
+        kept = visits.reject { |row| Sql.string(row["id"]) == session }
+        kept << own
+        ids = kept.map { |row| Sql.string(row["id"]) }
+        from = Sql.num(kept[0]["started_at"])
+        scope = goal_scope(goal)
+        value = revenue_value(goal)
+        marks = "e.site = ? AND e.ts >= ? AND e.ts < ? AND e.session IN (#{ids.map { "?" }.join(", ")})"
+        mark_params = [site, from, started_at + EVENT_TAIL_MS, *ids]
+        steps = @db.all(
+          "SELECT e.session AS session, e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name FROM rl_events e
+         WHERE #{marks} AND e.kind IN ('pageview', 'event') ORDER BY e.ts DESC LIMIT ?",
+          [*mark_params, PATH_ROWS],
+        )
+        conversions = @db.all(
+          "SELECT e.session AS session, e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name, #{value["sql"]} AS value FROM rl_events e
+         WHERE #{marks} AND #{scope["sql"]} ORDER BY e.ts DESC LIMIT ?",
+          [*value["params"], *mark_params, *scope["params"], PATH_ROWS],
+        )
+        return nil unless conversions.any? { |c| Sql.string(c["session"]) == session }
+
+        key = lambda do |r|
+          kind = Sql.string(r["kind"])
+          [Sql.string(r["session"]), Sql.num(r["ts"]), kind, Sql.string(kind == "event" ? r["name"] : r["path"])]
+        end
+        worth = conversions.to_h { |c| [key.call(c), cents(Sql.num(c["value"]))] }
+        # Read newest first, so a long day keeps the visit that converted; a page and the event it sent in the
+        # same millisecond read page first.
+        steps = steps.each_with_index.sort_by { |row, i| [Sql.num(row["ts"]), Sql.string(row["kind"]) == "pageview" ? 0 : 1, i] }.map(&:first)
+        kept.map do |visit|
+          id = Sql.string(visit["id"])
+          list = []
+          steps.each do |row|
+            next if Sql.string(row["session"]) != id
+
+            kind = Sql.string(row["kind"]) == "event" ? "event" : "page"
+            step = { "kind" => kind, "value" => Sql.string(kind == "event" ? row["name"] : row["path"]), "ts" => Sql.num(row["ts"]) }
+            amount = worth[key.call(row)]
+            step.merge!("conversion" => true, "amount" => amount) unless amount.nil?
+            last = list[-1]
+            # A page seen again straight after itself is a refresh, unless the second view is the one that converted.
+            next if kind == "page" && last && last["kind"] == "page" && last["value"] == step["value"] && !step["conversion"]
+
+            list << step
+          end
+          # The converting visit ends at its last conversion: what came after is not on the way to it.
+          if id == session
+            at = list.rindex { |s| s["conversion"] }
+            list = at.nil? ? [] : list[0..at]
+          end
+          skipped = 0
+          if list.length > PATH_STEPS
+            # The start of a long visit says how it began, and its end how it got to the goal.
+            skipped = list.length - PATH_STEPS
+            list = list[0, PATH_HEAD] + list[(list.length - (PATH_STEPS - PATH_HEAD))..]
+          end
+          {
+            "session" => id,
+            "startedAt" => Sql.num(visit["started_at"]),
+            "source" => Sql.string(visit["source"]),
+            "channel" => Sql.string(visit["channel"]),
+            "referrerHost" => Sql.string(visit["referrer_host"]),
+            "utmCampaign" => Sql.string(visit["utm_campaign"]),
+            "country" => Sql.string(visit["country"]),
+            "device" => Sql.string(visit["device"]),
+            "browser" => Sql.string(visit["browser"]),
+            "steps" => list,
+            "skipped" => skipped,
+            "skippedAt" => skipped.positive? ? PATH_HEAD : 0,
+          }
         end
       end
 

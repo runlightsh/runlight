@@ -35,6 +35,10 @@ BUILT_DAYS = "SELECT day FROM rl_rollup_days WHERE site = ? AND start_at >= ? AN
 
 # The most visits journeys reads, newest first.
 JOURNEY_VISITS = 20_000
+# The most conversions a goal lists, newest first.
+CONVERSIONS_LISTED = 50
+# The most visits a conversion's path shows: the one it happened in and those before it that day.
+PATH_VISITS = 10
 # The most visits a funnel is counted over: the newest in the range, so its rows fit in memory over any range.
 FUNNEL_VISITS = 100_000
 

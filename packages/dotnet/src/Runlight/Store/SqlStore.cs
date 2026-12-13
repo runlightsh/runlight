@@ -27,6 +27,20 @@ public sealed partial class SqlStore
     public const string MysqlCollation = Sql.MysqlCollation;
     public const int LockWaitMs = Sql.LockWaitMs;
 
+    /// <summary>The most conversions a goal lists, newest first.</summary>
+    public const int ConversionsListed = 50;
+
+    /// <summary>The most visits a conversion's path shows: the one it happened in and those before it that day.</summary>
+    public const int PathVisits = 10;
+
+    /// <summary>The most pages and events a conversion's path reads, newest first.</summary>
+    private const int PathRows = 3000;
+
+    /// <summary>The most steps a visit shows on a path, of which <see cref="PathHead"/> from its start and the rest from its end.</summary>
+    private const int PathSteps = 40;
+
+    private const int PathHead = 10;
+
     /// <summary>The most visits a funnel is counted over; smaller in tests, to try the cap.</summary>
     public int FunnelVisits { get; set; } = Sql.FunnelVisits;
 

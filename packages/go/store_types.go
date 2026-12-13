@@ -390,6 +390,48 @@ type GoalSeriesPoint struct {
 	Revenue     float64 `json:"revenue"`
 }
 
+// GoalConversion is one conversion of a goal, with where its visit came from.
+type GoalConversion struct {
+	Session string `json:"session"`
+	Ts      int64  `json:"ts"`
+	// Path is the page it happened on.
+	Path    string  `json:"path"`
+	Value   float64 `json:"value"`
+	Source  string  `json:"source"`
+	Channel string  `json:"channel"`
+	Country string  `json:"country"`
+	Device  string  `json:"device"`
+}
+
+// PathStep is a step of a visit on the way to a conversion: a page, or an event the site sent.
+type PathStep struct {
+	// Kind is page or event.
+	Kind string `json:"kind"`
+	// Value is the page's path, or the event's name.
+	Value string `json:"value"`
+	Ts    int64  `json:"ts"`
+	// Conversion is true when this step counted for the goal; Amount is what it was worth.
+	Conversion bool    `json:"conversion"`
+	Amount     float64 `json:"amount"`
+}
+
+// PathVisit is one visit of the person who converted, with its steps in order.
+type PathVisit struct {
+	Session      string     `json:"session"`
+	StartedAt    int64      `json:"startedAt"`
+	Source       string     `json:"source"`
+	Channel      string     `json:"channel"`
+	ReferrerHost string     `json:"referrerHost"`
+	UtmCampaign  string     `json:"utmCampaign"`
+	Country      string     `json:"country"`
+	Device       string     `json:"device"`
+	Browser      string     `json:"browser"`
+	Steps        []PathStep `json:"steps"`
+	// Skipped is the steps left out of the middle of a long visit, and SkippedAt how many steps come before the gap.
+	Skipped   int `json:"skipped"`
+	SkippedAt int `json:"skippedAt"`
+}
+
 // LinkSeriesPoint is one link's clicks in one bucket.
 type LinkSeriesPoint struct {
 	Start    int64 `json:"start"`

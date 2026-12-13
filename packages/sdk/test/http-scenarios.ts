@@ -543,6 +543,71 @@ const GOALS: Scenario[] = [
       get("/api/goals?period=today&compare=off"),
     ],
   },
+  {
+    // A goal's conversions one at a time, and the way to each: the same visitor's visits that day, oldest
+    // first, each ending at the conversion. Times go out to the hour and as time since the first visit began;
+    // event properties never go out; a share link reads neither.
+    name: "conversions and the path to each",
+    site: { hostnames: ["shop.example.com"], timezone: "America/New_York" },
+    start: Date.UTC(2026, 9, 6, 15, 0),
+    token: "conformance",
+    steps: [
+      hit({ k: "pageview", u: "https://shop.example.com/blog/notes", r: "https://www.google.com/", i: "a1" }, "203.0.113.30"),
+      later(60_000, hit({ k: "pageview", u: "https://shop.example.com/pricing", i: "a2" }, "203.0.113.30")),
+      // Back two hours later, straight in: a refresh, an event with a property, the purchase, then a page after it.
+      later(7_200_000, hit({ k: "pageview", u: "https://shop.example.com/", i: "a3" }, "203.0.113.30")),
+      later(30_000, hit({ k: "pageview", u: "https://shop.example.com/pricing", i: "a4" }, "203.0.113.30")),
+      later(5_000, hit({ k: "pageview", u: "https://shop.example.com/pricing", i: "a5" }, "203.0.113.30")),
+      later(20_000, hit({ k: "event", u: "https://shop.example.com/pricing", i: "a5", n: "Signup", p: { email: "someone@example.com" } }, "203.0.113.30")),
+      later(20_000, hit({ k: "event", u: "https://shop.example.com/pricing", i: "a5", n: "Purchase", p: { amount: 49 } }, "203.0.113.30")),
+      later(20_000, hit({ k: "pageview", u: "https://shop.example.com/thanks", i: "a6" }, "203.0.113.30")),
+      // Someone else buys once, in a visit of their own.
+      later(60_000, hit({ k: "pageview", u: "https://shop.example.com/pricing", r: "https://news.ycombinator.com/", i: "b1" }, "198.51.100.30")),
+      hit({ k: "event", u: "https://shop.example.com/pricing", i: "b1", n: "Purchase", p: { amount: "19.50" } }, "198.51.100.30"),
+      { ...post("/api/goals", { name: "Purchase", kind: "event", match: "Purchase", valueMode: "prop", valueProp: "amount", currency: "USD" }), capture: { goal: "goal.id" } },
+      later(1000, { ...post("/api/goals", { name: "Thanks page", kind: "page", match: "/thanks*", valueMode: "fixed", value: 5 }), capture: { thanks: "goal.id" } }),
+      { ...get("/api/goals/{{goal}}/conversions?period=today"), capture: { theirs: "conversions.0.session", visit: "conversions.1.session" } },
+      get("/api/goals/{{goal}}/conversions/{{visit}}?period=today"),
+      get("/api/goals/{{goal}}/conversions/{{theirs}}?period=today"),
+      { ...get("/api/goals/{{thanks}}/conversions?period=today"), capture: { thanked: "conversions.0.session" } },
+      get("/api/goals/{{thanks}}/conversions/{{thanked}}?period=today"),
+      // A filter picks which conversions are listed.
+      get("/api/goals/{{goal}}/conversions?period=today&filter=source:is:Hacker%20News"),
+      // A visit that never converted for the goal, one that is not there, and a goal that is not there.
+      get("/api/goals/{{thanks}}/conversions/{{theirs}}?period=today"),
+      get("/api/goals/{{goal}}/conversions/nope?period=today"),
+      get("/api/goals/aaaaaaaaaaaaaaaaaaaaaaaa/conversions?period=today"),
+      // A read token reads them; a share link reads the goal's totals and never one person's way through the site.
+      { ...post("/api/tokens", { name: "Script" }), capture: { secret: "secret" } },
+      { method: "GET", path: "/api/goals/{{goal}}/conversions/{{visit}}?period=today", headers: { authorization: "Bearer {{secret}}" } },
+      { ...post("/api/shares", { name: "Public" }), capture: { share: "share.id" } },
+      { method: "GET", path: "/api/goals/{{goal}}?period=today&compare=off", headers: { "x-runlight-share": "{{share}}" } },
+      { method: "GET", path: "/api/goals/{{goal}}/conversions?period=today", headers: { "x-runlight-share": "{{share}}" } },
+      { method: "GET", path: "/api/goals/{{goal}}/conversions/{{visit}}?period=today", headers: { "x-runlight-share": "{{share}}" } },
+      // The next day the same person has a new visitor id, so their visit stands alone.
+      later(86_400_000, hit({ k: "pageview", u: "https://shop.example.com/pricing", i: "c1" }, "203.0.113.30")),
+      hit({ k: "event", u: "https://shop.example.com/pricing", i: "c1", n: "Purchase", p: { amount: 49 } }, "203.0.113.30"),
+      { ...get("/api/goals/{{goal}}/conversions?period=today"), capture: { next: "conversions.0.session" } },
+      get("/api/goals/{{goal}}/conversions/{{next}}?period=today"),
+    ],
+  },
+  {
+    // A long visit keeps its first 10 steps and its last 30, saying how many were left out between them, and a
+    // conversion in an earlier visit that day is marked where it happened.
+    name: "a long path to a conversion",
+    site: { hostnames: ["shop.example.com"], timezone: "UTC" },
+    start: Date.UTC(2026, 9, 6, 9, 0),
+    token: "conformance",
+    steps: [
+      hit({ k: "pageview", u: "https://shop.example.com/", i: "s0" }, "203.0.113.40"),
+      later(10_000, hit({ k: "event", u: "https://shop.example.com/", i: "s0", n: "Purchase", p: { amount: 5 } }, "203.0.113.40")),
+      ...Array.from({ length: 45 }, (_, n) => later(n === 0 ? 3_600_000 : 10_000, hit({ k: "pageview", u: `https://shop.example.com/p${n + 1}`, i: `p${n + 1}` }, "203.0.113.40"))),
+      later(10_000, hit({ k: "event", u: "https://shop.example.com/p45", i: "p45", n: "Purchase", p: { amount: 12.3449 } }, "203.0.113.40")),
+      { ...post("/api/goals", { name: "Purchase", kind: "event", match: "Purchase", valueMode: "prop", valueProp: "amount", currency: "USD" }), capture: { goal: "goal.id" } },
+      { ...get("/api/goals/{{goal}}/conversions?period=today"), capture: { last: "conversions.0.session" } },
+      get("/api/goals/{{goal}}/conversions/{{last}}?period=today"),
+    ],
+  },
 ];
 
 const LINKS: Scenario[] = [

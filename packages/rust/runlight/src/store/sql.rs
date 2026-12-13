@@ -29,6 +29,15 @@ pub(crate) const MAX_PARAMS: usize = 96;
 pub(crate) const BUILT_DAYS: &str = "SELECT day FROM rl_rollup_days WHERE site = ? AND start_at >= ? AND end_at <= ?";
 /// The most visits journeys reads, newest first.
 pub const JOURNEY_VISITS: i64 = 20_000;
+/// The most conversions a goal lists, newest first.
+pub const CONVERSIONS_LISTED: i64 = 50;
+/// The most visits a conversion's path shows: the one it happened in and those before it that day.
+pub const PATH_VISITS: i64 = 10;
+/// The most pages and events a conversion's path reads, newest first.
+pub(crate) const PATH_ROWS: i64 = 3000;
+/// The most steps a visit shows on a path, of which `PATH_HEAD` from its start and the rest from its end.
+pub(crate) const PATH_STEPS: usize = 40;
+pub(crate) const PATH_HEAD: usize = 10;
 /// The most visits a funnel is counted over: the newest in the range, so its rows fit in memory over any range.
 pub const FUNNEL_VISITS: i64 = 100_000;
 /// How long after a visit starts its events are looked for: far past any real visit.

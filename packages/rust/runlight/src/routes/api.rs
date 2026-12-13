@@ -6,7 +6,7 @@ use crate::error::Error;
 use crate::query::{Query, dimensions, is_dimension};
 use crate::runlight::RETENTION_MONTHS;
 use crate::store::ShareRow;
-use crate::time::{buckets, is_timezone, local_weekday_hour};
+use crate::time::{buckets, is_timezone, local_date, local_weekday_hour, start_of};
 use std::future::Future;
 use std::task::Poll;
 
@@ -29,7 +29,7 @@ impl Routes {
             {
                 return Ok(coded("Unknown site", "unknown_site", 404, None));
             }
-            let read = method == "GET" && shared_path(path);
+            let read = method == "GET" && read_path(path);
             let assistant =
                 (path == "/api/assistant" && method == "GET") || (path == "/api/assistant/chat" && method == "POST");
             let manage = user.role == crate::accounts::Role::Member && manage_path(method, path);
@@ -290,7 +290,7 @@ impl Routes {
                 }
                 return self.pass_through(remote, path, url, Some(request)).await;
             }
-            if !(method == "GET" && (shared_path(path) || path == "/api/links")) {
+            if !(method == "GET" && (read_path(path) || path == "/api/links")) {
                 return Ok(coded(
                     "This site is counted by its own Runlight. Connect it again from its settings to change it from here.",
                     "site_remote",
@@ -663,7 +663,7 @@ impl Routes {
             match &reader {
                 Reader::No | Reader::Unconfigured => return Ok(self.denied_reader(&reader)),
                 Reader::Token(t) => {
-                    if !shared_path(path) {
+                    if !read_path(path) {
                         return Ok(coded("API tokens can only read", "token_read_only", 403, None));
                     }
                     only = scoped_account
@@ -888,6 +888,91 @@ impl Routes {
                     "sources" => sources,
                     "channels" => channels,
                     "pages" => pages,
+                },
+                200,
+                &[],
+            ));
+        }
+
+        // A goal's newest conversions, and the way to one of them. Times go out to the hour they fell in, and a
+        // path's steps as time since its first visit began, so a conversion is hard to match to a payment.
+        if conversions_path(path) {
+            let rest = &path["/api/goals/".len()..];
+            let (goal_id, session) = match rest.split_once("/conversions") {
+                Some((id, tail)) => (id, tail.strip_prefix('/')),
+                None => (rest, None),
+            };
+            let goal = store.goal_by_id(goal_id).await?;
+            let Some(goal) = goal.filter(|g| g.site == site.id) else {
+                return Ok(coded("Unknown goal", "unknown_goal", 404, None));
+            };
+            let hour = |ts: i64| {
+                start_of(&local_date(ts, &site.timezone), &site.timezone, local_weekday_hour(ts, &site.timezone).1)
+            };
+            let Some(session) = session else {
+                let rows = store.goal_conversions(query, &goal, crate::store::CONVERSIONS_LISTED).await?;
+                let conversions = rows
+                    .into_iter()
+                    .map(|c| {
+                        obj! {
+                            "session" => c.session, "path" => c.path, "value" => c.value, "source" => c.source,
+                            "channel" => c.channel, "country" => c.country, "device" => c.device, "hour" => hour(c.ts),
+                        }
+                    })
+                    .collect();
+                return Ok(json(
+                    &obj! {
+                        "site" => site.id.clone(),
+                        "range" => range_out,
+                        "limit" => crate::store::CONVERSIONS_LISTED,
+                        "conversions" => Value::Array(conversions),
+                    },
+                    200,
+                    &[],
+                ));
+            };
+            let Some(visits) = store.conversion_path(&site.id, session, &goal).await? else {
+                return Ok(coded("No such conversion", "unknown_conversion", 404, None));
+            };
+            let start = visits[0].started_at;
+            let last = &visits[visits.len() - 1];
+            let converted = last.steps.iter().rev().find(|s| s.amount.is_some()).map_or(last.started_at, |s| s.ts);
+            let out = visits
+                .iter()
+                .map(|v| {
+                    let steps = v
+                        .steps
+                        .iter()
+                        .map(|step| {
+                            let mut written = js::Object::new();
+                            written.set("kind", step.kind.clone());
+                            written.set("value", step.value.clone());
+                            if let Some(amount) = step.amount {
+                                written.set("conversion", true);
+                                written.set("amount", amount);
+                            }
+                            written.set("after", step.ts - start);
+                            Value::Object(written)
+                        })
+                        .collect();
+                    obj! {
+                        "session" => v.session.clone(), "source" => v.source.clone(), "channel" => v.channel.clone(),
+                        "referrerHost" => v.referrer_host.clone(), "utmCampaign" => v.utm_campaign.clone(),
+                        "country" => v.country.clone(), "device" => v.device.clone(), "browser" => v.browser.clone(),
+                        "skipped" => v.skipped, "skippedAt" => v.skipped_at, "after" => v.started_at - start,
+                        "steps" => Value::Array(steps),
+                    }
+                })
+                .collect();
+            return Ok(json(
+                &obj! {
+                    "site" => site.id.clone(),
+                    "goal" => goal.to_value(),
+                    // The local day the visitor id was made for: visits before it, or on another device, cannot be joined.
+                    "day" => local_date(start, &site.timezone),
+                    "hour" => hour(converted),
+                    "limit" => crate::store::PATH_VISITS,
+                    "visits" => Value::Array(out),
                 },
                 200,
                 &[],

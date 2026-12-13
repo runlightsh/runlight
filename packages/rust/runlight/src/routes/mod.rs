@@ -443,6 +443,18 @@ pub(crate) fn shared_path(path: &str) -> bool {
     ) || test(js_re!(r"^/api/goals/[a-f0-9]{24}$"), path)
 }
 
+/// A goal's conversions one at a time, and the way each visit got there. Each is one person's day on the site,
+/// so a share link or a dashboard embedded in a CMS never reads them, as neither reads the live feed; everyone
+/// who may read the site's reports otherwise can.
+pub(crate) fn conversions_path(path: &str) -> bool {
+    test(js_re!(r"^/api/goals/[a-f0-9]{24}/conversions(/[A-Za-z0-9_-]{1,100})?$"), path)
+}
+
+/// What a signed-in reader kept to one site, or an API token, may read.
+pub(crate) fn read_path(path: &str) -> bool {
+    shared_path(path) || conversions_path(path)
+}
+
 /// Who a request is, worked out once per request: a manage token's row, and whether it is a member.
 #[derive(Default)]
 pub(crate) struct Call {

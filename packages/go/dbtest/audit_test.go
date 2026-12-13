@@ -1093,3 +1093,50 @@ func TestAnAutomaticLinkEventKeepsItsLinkWithoutTheQueryStringOrFragment(t *test
 		})
 	}
 }
+
+func TestALongVisitsPathKeepsItsStartAndItsWayToTheGoalAndSaysHowManyStepsItLeftOut(t *testing.T) {
+	for _, kind := range Kinds() {
+		t.Run(kind.Name, func(t *testing.T) {
+			h := newAudit(t, kind)
+			// Sixty pages, each read twice in a row (a refresh, which counts once), then the purchase.
+			for i := 0; i < 60; i++ {
+				for _, view := range []string{"a", "b"} {
+					h.send(pageview("example.com", fmt.Sprintf("/p%d", i), fmt.Sprintf("v%d%s", i, view)), "203.0.113.7")
+					h.now += 5_000
+				}
+			}
+			h.send(`{"k":"event","u":"https://example.com/p59","i":"v59b","n":"Purchase","p":{"amount":"12.3449"}}`, "203.0.113.7")
+			made := h.routes.Handle(h.ctx, web.NewRequest("POST", "https://example.com/runlight/api/goals", web.NewHeaders("authorization", "Bearer secret", "content-type", "application/json"),
+				[]byte(`{"name":"Purchase","kind":"event","match":"Purchase","valueMode":"prop","valueProp":"amount"}`)))
+			if made.Status != 201 {
+				t.Fatalf("making the goal: %d %s", made.Status, made.Body)
+			}
+			parsed, _ := js.Parse(string(made.Body))
+			goal := js.Str(js.Dig(parsed, "goal", "id"))
+			listed := h.get("/api/goals/" + goal + "/conversions?period=today")
+			session := js.Str(js.Dig(listed, "conversions", 0, "session"))
+			if got := js.Stringify(js.Dig(listed, "conversions", 0, "value")); got != "12.34" {
+				t.Errorf("the conversion was worth %s", got)
+			}
+			visit := js.Dig(h.get("/api/goals/"+goal+"/conversions/"+session+"?period=today"), "visits", 0)
+			steps := js.Arr(js.Dig(visit, "steps"))
+			values := []string{}
+			for _, step := range steps {
+				values = append(values, js.Str(js.Dig(step, "value")))
+			}
+			// 61 steps: the first 10, then the last 30 up to the purchase, with the 21 between left out.
+			if got, want := strings.Join(values, " "), "/p0 /p1 /p2 /p3 /p4 /p5 /p6 /p7 /p8 /p9 /p31 /p32 /p33 /p34 /p35 /p36 /p37 /p38 /p39 /p40 /p41 /p42 /p43 /p44 /p45 /p46 /p47 /p48 /p49 /p50 /p51 /p52 /p53 /p54 /p55 /p56 /p57 /p58 /p59 Purchase"; got != want {
+				t.Errorf("steps %s", got)
+			}
+			if got := js.Stringify([]any{js.Dig(visit, "skipped"), js.Dig(visit, "skippedAt"), js.Dig(steps[len(steps)-1], "amount")}); got != "[21,10,12.34]" {
+				t.Errorf("skipped, where, and the amount: %s", got)
+			}
+			// An embedded dashboard reads what a share link does, never one person's way through the site.
+			embedded := h.routes.Handle(h.ctx, web.NewRequest("GET", "https://example.com/runlight/api/goals/"+goal+"/conversions/"+session+"?period=today",
+				web.NewHeaders("authorization", "Bearer secret", "x-runlight-embed", "anything"), nil))
+			if embedded.Status != 403 || !strings.Contains(string(embedded.Body), "share_not_available") {
+				t.Errorf("embedded: %d %s", embedded.Status, embedded.Body)
+			}
+		})
+	}
+}

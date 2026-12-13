@@ -121,7 +121,7 @@ func (rt *Routes) api(c *call, path string, u *whatwg.URL) (*Response, error) {
 				return Coded("Unknown site", "unknown_site", 404, nil), nil
 			}
 		}
-		read := request.Method == "GET" && sharedPath(path)
+		read := request.Method == "GET" && readPath(path)
 		assistant := (path == "/api/assistant" && request.Method == "GET") || (path == "/api/assistant/chat" && request.Method == "POST")
 		manage := scoped.Role == "member" && ManagePath(request.Method, path)
 		// An app signed in as the account asks who it is, and signs itself out, which says nothing of other sites.
@@ -375,7 +375,7 @@ func (rt *Routes) api(c *call, path string, u *whatwg.URL) (*Response, error) {
 		}
 		return passThrough(ctx, r, *connected, path, u, request), nil
 	}
-	if connected != nil && !(request.Method == "GET" && (sharedPath(path) || path == "/api/links")) {
+	if connected != nil && !(request.Method == "GET" && (readPath(path) || path == "/api/links")) {
 		return Coded("This site is counted by its own Runlight. Connect it again from its settings to change it from here.", "site_remote", 400, nil), nil
 	}
 
@@ -1141,7 +1141,7 @@ func (rt *Routes) reads(c *call, path string, u *whatwg.URL) (*Response, error) 
 			return deniedReader(access), nil
 		}
 		if !access.full {
-			if !sharedPath(path) {
+			if !readPath(path) {
 				return Coded("API tokens can only read", "token_read_only", 403, nil), nil
 			}
 			if scoped == nil || scoped.Site == "" {
@@ -1592,6 +1592,68 @@ func (rt *Routes) reads(c *call, path string, u *whatwg.URL) (*Response, error) 
 			out.Set(pair[0], rows)
 		}
 		return jsonAnswer(out, 200), nil
+	}
+
+	// A goal's newest conversions, and the way to one of them. Times go out to the hour they fell in, and a
+	// path's steps as time since its first visit began, so a conversion is hard to match to a payment.
+	if match := conversionsPath.FindStringSubmatch(path); match != nil {
+		goal, err := r.Store.GoalByID(ctx, match[1])
+		if err != nil {
+			return nil, err
+		}
+		if goal == nil || goal.Site != site.ID {
+			return Coded("Unknown goal", "unknown_goal", 404, nil), nil
+		}
+		hour := func(ts int64) int64 {
+			_, h := LocalWeekdayHour(ts, site.Timezone)
+			return StartOf(LocalDate(ts, site.Timezone), site.Timezone, h)
+		}
+		if session := match[2]; session == "" {
+			rows, err := r.Store.GoalConversions(ctx, query, *goal, ConversionsListed)
+			if err != nil {
+				return nil, err
+			}
+			conversions := make([]any, len(rows))
+			for i, c := range rows {
+				conversions[i] = js.NewObject("session", c.Session, "path", c.Path, "value", c.Value, "source", c.Source, "channel", c.Channel,
+					"country", c.Country, "device", c.Device, "hour", hour(c.Ts))
+			}
+			return jsonAnswer(js.NewObject("site", site.ID, "range", ranged, "limit", ConversionsListed, "conversions", conversions), 200), nil
+		}
+		visits, err := r.Store.ConversionPath(ctx, site.ID, match[2], *goal)
+		if err != nil {
+			return nil, err
+		}
+		if visits == nil {
+			return Coded("No such conversion", "unknown_conversion", 404, nil), nil
+		}
+		start := visits[0].StartedAt
+		last := visits[len(visits)-1]
+		converted := last.StartedAt
+		for _, step := range last.Steps {
+			if step.Conversion {
+				converted = step.Ts
+			}
+		}
+		out := make([]any, len(visits))
+		for i, v := range visits {
+			steps := make([]any, len(v.Steps))
+			for j, step := range v.Steps {
+				written := js.NewObject("kind", step.Kind, "value", step.Value)
+				if step.Conversion {
+					written.Set("conversion", true)
+					written.Set("amount", step.Amount)
+				}
+				written.Set("after", step.Ts-start)
+				steps[j] = written
+			}
+			out[i] = js.NewObject("session", v.Session, "source", v.Source, "channel", v.Channel, "referrerHost", v.ReferrerHost,
+				"utmCampaign", v.UtmCampaign, "country", v.Country, "device", v.Device, "browser", v.Browser,
+				"skipped", v.Skipped, "skippedAt", v.SkippedAt, "after", v.StartedAt-start, "steps", steps)
+		}
+		// The local day the visitor id was made for: visits before it, or on another device, cannot be joined.
+		return jsonAnswer(js.NewObject("site", site.ID, "goal", goal, "day", LocalDate(start, site.Timezone), "hour", hour(converted),
+			"limit", PathVisits, "visits", out), 200), nil
 	}
 	return Coded("Not found", "not_found", 404, nil), nil
 }

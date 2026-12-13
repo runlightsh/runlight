@@ -116,9 +116,12 @@ export function money(n: number, currency: string): string {
   return f ? f.format(n) : `${n} ${currency}`;
 }
 
-/** The hour something happened in, from its start to the next, like "Dec 8, 2 PM to 3 PM", never with a dash. */
+/**
+ * The hour something happened in, from its start to the next, like "Dec 8, 2:00 PM to 3:00 PM", never with a dash.
+ * The minutes stay, so a 24-hour clock reads 14:00 rather than a bare 14.
+ */
 export function hourRange(start: number, timezone: string): string {
-  const from = dates(`hour-from|${timezone}`, { month: "short", day: "numeric", hour: "numeric", timeZone: timezone }).format(new Date(start));
-  const to = dates(`hour-to|${timezone}`, { hour: "numeric", timeZone: timezone }).format(new Date(start + 3_600_000));
+  const from = dates(`hour-from|${timezone}`, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: timezone }).format(new Date(start));
+  const to = dates(`hour-to|${timezone}`, { hour: "numeric", minute: "2-digit", timeZone: timezone }).format(new Date(start + 3_600_000));
   return t("time.hourRange", { from, to });
 }

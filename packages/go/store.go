@@ -2527,6 +2527,149 @@ func (s *Store) GoalSeries(ctx context.Context, site string, filters []Filter, g
 	return out, nil
 }
 
+// GoalConversions are a goal's newest conversions in a query's range, newest first, each with where its visit came from.
+func (s *Store) GoalConversions(ctx context.Context, query Query, goal GoalRow, limit int) ([]GoalConversion, error) {
+	v := visitRows(query.Filters, query.Site, query.From, query.To, s.dialect())
+	scope := s.goalScope(goal)
+	value := s.revenueValue(goal)
+	params := append(append(append([]any{}, value.params...), v.params...), scope.params...)
+	params = append(params, int64(limit))
+	rows, err := s.db.All(ctx, `SELECT e.session AS session, e.ts AS ts, e.path AS path, `+value.sql+` AS value,
+         s.source AS source, s.channel AS channel, s.country AS country, s.device AS device
+       FROM `+v.from+` WHERE `+v.sql+` AND `+scope.sql+`
+       ORDER BY e.ts DESC, e.session LIMIT ?`, params...)
+	if err != nil {
+		return nil, err
+	}
+	out := []GoalConversion{}
+	for _, r := range rows {
+		out = append(out, GoalConversion{Session: strOr(r["session"], ""), Ts: numInt(r["ts"]), Path: strOr(r["path"], ""), Value: round2(num(r["value"])),
+			Source: strOr(r["source"], ""), Channel: strOr(r["channel"], ""), Country: strOr(r["country"], ""), Device: strOr(r["device"], "")})
+	}
+	return out, nil
+}
+
+// ConversionPath is the way to a conversion: the visit it happened in, up to its last conversion of the goal,
+// after the same person's earlier visits that day. Visits are joined only by the visitor id, which lasts one
+// day, so anything before that day, or on another browser or device, is not here. Imported visits stand
+// alone, as their ids came from another tool. Nil when the visit is not the site's or never converted.
+func (s *Store) ConversionPath(ctx context.Context, site, session string, goal GoalRow) ([]PathVisit, error) {
+	const columns = `id, visitor, started_at, imported, source, channel, referrer_host, utm_campaign, country, device, browser`
+	found, err := s.db.All(ctx, `SELECT `+columns+` FROM rl_sessions s WHERE s.site = ? AND s.id = ? AND `+isVisit, site, session)
+	if err != nil || len(found) == 0 {
+		return nil, err
+	}
+	own := found[0]
+	startedAt := numInt(own["started_at"])
+	visitor := strOr(own["visitor"], "")
+	visits := []Row{own}
+	if visitor != "" && num(own["imported"]) == 0 {
+		visits, err = s.db.All(ctx, `SELECT `+columns+` FROM rl_sessions s WHERE s.site = ? AND s.visitor = ? AND s.started_at >= ? AND s.started_at <= ? AND `+isVisit+`
+         ORDER BY s.started_at DESC, s.id LIMIT ?`, site, visitor, startedAt-EventTailMs, startedAt, int64(PathVisits))
+		if err != nil {
+			return nil, err
+		}
+		slices.Reverse(visits)
+	}
+	// The visit itself always ends the path, even beside another that started in the same millisecond.
+	kept := []Row{}
+	for _, v := range visits {
+		if str(v["id"]) != session {
+			kept = append(kept, v)
+		}
+	}
+	kept = append(kept, own)
+	ids := make([]any, len(kept))
+	for i, v := range kept {
+		ids[i] = str(v["id"])
+	}
+	scope := s.goalScope(goal)
+	value := s.revenueValue(goal)
+	marks := `e.site = ? AND e.ts >= ? AND e.ts < ? AND e.session IN (` + placeholders(len(ids)) + `)`
+	markParams := append([]any{site, numInt(kept[0]["started_at"]), startedAt + EventTailMs}, ids...)
+	steps, err := s.db.All(ctx, `SELECT e.session AS session, e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name FROM rl_events e
+       WHERE `+marks+` AND e.kind IN ('pageview', 'event') ORDER BY e.ts DESC LIMIT ?`, append(slices.Clone(markParams), int64(pathRows))...)
+	if err != nil {
+		return nil, err
+	}
+	params := append(append(append([]any{}, value.params...), markParams...), scope.params...)
+	conversions, err := s.db.All(ctx, `SELECT e.session AS session, e.ts AS ts, e.kind AS kind, e.path AS path, e.name AS name, `+value.sql+` AS value FROM rl_events e
+       WHERE `+marks+` AND `+scope.sql+` ORDER BY e.ts DESC LIMIT ?`, append(params, int64(pathRows))...)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(conversions, func(c Row) bool { return str(c["session"]) == session }) {
+		return nil, nil
+	}
+	key := func(r Row) string {
+		named := r["path"]
+		if str(r["kind"]) == "event" {
+			named = r["name"]
+		}
+		return fmt.Sprintf("%s\x00%d\x00%s\x00%s", str(r["session"]), numInt(r["ts"]), str(r["kind"]), str(named))
+	}
+	worth := map[string]float64{}
+	for _, c := range conversions {
+		worth[key(c)] = round2(num(c["value"]))
+	}
+	// Read newest first, so a long day keeps the visit that converted; a page and the event it sent in the
+	// same millisecond read page first.
+	slices.SortStableFunc(steps, func(a, b Row) int {
+		if d := numInt(a["ts"]) - numInt(b["ts"]); d != 0 {
+			return int(min(max(d, -1), 1))
+		}
+		if str(a["kind"]) == str(b["kind"]) {
+			return 0
+		}
+		if str(a["kind"]) == "pageview" {
+			return -1
+		}
+		return 1
+	})
+	out := make([]PathVisit, 0, len(kept))
+	for _, v := range kept {
+		id := str(v["id"])
+		list := []PathStep{}
+		for _, row := range steps {
+			if str(row["session"]) != id {
+				continue
+			}
+			step := PathStep{Kind: "page", Value: strOr(row["path"], ""), Ts: numInt(row["ts"])}
+			if str(row["kind"]) == "event" {
+				step = PathStep{Kind: "event", Value: strOr(row["name"], ""), Ts: numInt(row["ts"])}
+			}
+			if amount, ok := worth[key(row)]; ok {
+				step.Conversion, step.Amount = true, amount
+			}
+			// A page seen again straight after itself is a refresh, unless the second view is the one that converted.
+			if n := len(list); step.Kind == "page" && n > 0 && list[n-1].Kind == "page" && list[n-1].Value == step.Value && !step.Conversion {
+				continue
+			}
+			list = append(list, step)
+		}
+		// The converting visit ends at its last conversion: what came after is not on the way to it.
+		if id == session {
+			end := 0
+			for i, step := range list {
+				if step.Conversion {
+					end = i + 1
+				}
+			}
+			list = list[:end]
+		}
+		skipped, skippedAt := 0, 0
+		if len(list) > pathSteps {
+			// The start of a long visit says how it began, and its end how it got to the goal.
+			skipped, skippedAt = len(list)-pathSteps, pathHead
+			list = append(list[:pathHead:pathHead], list[len(list)-(pathSteps-pathHead):]...)
+		}
+		out = append(out, PathVisit{Session: id, StartedAt: numInt(v["started_at"]), Source: strOr(v["source"], ""), Channel: strOr(v["channel"], ""),
+			ReferrerHost: strOr(v["referrer_host"], ""), UtmCampaign: strOr(v["utm_campaign"], ""), Country: strOr(v["country"], ""),
+			Device: strOr(v["device"], ""), Browser: strOr(v["browser"], ""), Steps: list, Skipped: skipped, SkippedAt: skippedAt})
+	}
+	return out, nil
+}
+
 // LinkDomains are the custom link domains, by name.
 func (s *Store) LinkDomains(ctx context.Context) ([]LinkDomain, error) {
 	rows, err := s.db.All(ctx, `SELECT domain, site FROM rl_link_domains ORDER BY domain`)
