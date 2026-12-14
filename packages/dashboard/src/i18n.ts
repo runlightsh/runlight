@@ -11,6 +11,7 @@ export const LANGUAGES: Array<[code: string, name: string]> = [
   ["es", "Español"],
   ["de", "Deutsch"],
   ["pt", "Português"],
+  ["nl", "Nederlands"],
 ];
 
 const STORAGE = "runlight_language";

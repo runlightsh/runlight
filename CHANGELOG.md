@@ -2,6 +2,16 @@
 
 Every notable change to Runlight is listed here, newest first. The library, the standalone server, the package for every other language, and the WordPress, Drupal, and Craft plugins share one version, so each release is one section here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org). The WordPress plugin keeps its changelog in its readme, and the Craft plugin keeps one of its own for the Craft Plugin Store.
 
+## Unreleased
+
+### Added
+
+- Dutch. The dashboard, the sign-in and account pages, email reports, and the assistant's reply to a thank-you speak Dutch, with Dutch numbers, dates, currencies, and plurals in every language Runlight runs in, such as `1.234`, `€ -12,00`, and `5 mrt 2026`. Pick it in the dashboard's footer, or a browser or CMS set to Dutch opens in it. Thanks to huizebruin for the translation (https://github.com/runlightsh/runlight/pull/58).
+
+### Fixed
+
+- Journeys: a column that one visit left read "1 went no further" in English but as a plural in every other language, such as "1 gingen nicht weiter". It now has its own wording for one in every language.
+
 ## 0.9.0 - 2026-12-13
 
 ### Added

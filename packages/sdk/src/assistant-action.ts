@@ -20,7 +20,7 @@ export const ACTION_TOOL = {
       email: { type: "string", maxLength: 254 },
       role: { type: "string", enum: ["member", "viewer"] },
       frequency: { type: "string", enum: ["weekly", "monthly"] },
-      lang: { type: "string", enum: ["en", "fr", "de", "es", "pt"] },
+      lang: { type: "string", enum: ["en", "fr", "de", "es", "pt", "nl"] },
     },
   },
 };

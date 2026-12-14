@@ -184,7 +184,7 @@ const toolText = async (name: string, args: unknown, readApi: ApiRead): Promise<
 };
 
 /** Words that only acknowledge an answer, in the dashboard's languages; a message of nothing else gets a reply without the model. */
-const THANKS = /^(?:(?:thanks|thank you|thank you so much|thanks a lot|thx|ty|cheers|ok|okay|great|cool|nice|perfect|awesome|got it|good|merci|merci beaucoup|super|parfait|d'accord|gracias|muchas gracias|vale|genial|perfecto|danke|danke schön|vielen dank|prima|alles klar|obrigado|obrigada|valeu|ótimo|beleza)[\s!.,]*)+$/iu;
+const THANKS = /^(?:(?:thanks|thank you|thank you so much|thanks a lot|thx|ty|cheers|ok|okay|great|cool|nice|perfect|awesome|got it|good|merci|merci beaucoup|super|parfait|d'accord|gracias|muchas gracias|vale|genial|perfecto|danke|danke schön|vielen dank|prima|alles klar|obrigado|obrigada|valeu|ótimo|beleza|bedankt|dank je|dank je wel|dankjewel|dank u|dank u wel|oké|helder)[\s!.,]*)+$/iu;
 
 const WELCOME: Record<string, string> = {
   en: "You're welcome. Ask me anything else about your stats.",
@@ -192,6 +192,7 @@ const WELCOME: Record<string, string> = {
   es: "De nada. Pregúntame lo que quieras sobre tus estadísticas.",
   de: "Gern geschehen. Frag mich gern noch etwas zu deinen Statistiken.",
   pt: "De nada. Pergunta o que quiseres sobre as tuas estatísticas.",
+  nl: "Graag gedaan. Vraag me gerust nog iets over je statistieken.",
 };
 
 /** A short reply to a message that only says thanks or OK, or null when the message asks something. */

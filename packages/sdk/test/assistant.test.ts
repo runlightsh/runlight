@@ -120,13 +120,14 @@ test("the assistant never calls a link-local or cloud metadata address, though o
 
 test("thanks gets a short reply without the model or the tools", async () => {
   const { acknowledgement } = await import("../src/assistant.js");
-  for (const text of ["Thanks!", "thank you", "Thanks!! 🙏", "ok", "Great, thanks.", "👍", "merci beaucoup", "Danke schön!", "valeu"]) {
+  for (const text of ["Thanks!", "thank you", "Thanks!! 🙏", "ok", "Great, thanks.", "👍", "merci beaucoup", "Danke schön!", "valeu", "Dank je wel!", "bedankt"]) {
     assert.ok(acknowledgement(text, "en"), text);
   }
   for (const text of ["Thanks, and what about last week?", "What was my bounce rate?", "ok so which pages?", "great results?"]) {
     assert.equal(acknowledgement(text, "en"), null, text);
   }
   assert.match(acknowledgement("merci", "fr")!, /plaisir/);
+  assert.match(acknowledgement("bedankt", "nl")!, /Graag gedaan/);
 });
 
 test("the assistant has a per-person limit, and viewers a daily number an owner sets", async () => {

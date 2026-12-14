@@ -308,7 +308,7 @@ test("a report added before Monday's 8am still gets last week's", async () => {
 
 test("the server has every language, English included", async () => {
   const { languages, translator } = await import("../src/messages.js");
-  assert.deepEqual(languages().sort(), ["de", "en", "es", "fr", "pt"]);
+  assert.deepEqual(languages().sort(), ["de", "en", "es", "fr", "nl", "pt"]);
   assert.equal(translator("en").t("email.open"), "Open the dashboard");
   assert.equal(translator("xx").t("email.open"), "Open the dashboard", "an unknown language falls back to English");
   assert.equal(translator("de").tn("headline.who", 1, { n: "1" }), "1 Person");
