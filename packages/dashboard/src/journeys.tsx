@@ -2,7 +2,7 @@ import { Loading } from "./loading.js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, type JourneyAnswer, type View } from "./api.js";
 import { count, percent, readablePath } from "./format.js";
-import { t } from "./i18n.js";
+import { t, tn } from "./i18n.js";
 import { Icon } from "./icons.js";
 import { Sheet } from "./links.js";
 import { Empty } from "./empty.js";
@@ -230,7 +230,7 @@ export function JourneysSheet({ view, onClose }: { view: View; onClose: () => vo
                       {column.left ? (
                         <p class="journey-left">
                           <Icon name="leave" />
-                          {t("journeys.left", { n: count(column.left) })}
+                          {tn("journeys.left", column.left, { n: count(column.left) })}
                         </p>
                       ) : null}
                     </div>
