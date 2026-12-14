@@ -55,6 +55,7 @@ final class LanguagesTest extends TestCase
         $pick = static fn (string $header): string => Messages::acceptedLanguage(self::req('/', 'GET', ['accept-language' => $header]));
         $this->assertSame('fr', $pick('fr-FR,fr;q=0.9,en;q=0.8'));
         $this->assertSame('de', $pick('xx, DE-at;q=0.5'));
+        $this->assertSame('nl', $pick('sv, nl-BE;q=0.8'));
         $this->assertSame('en', $pick('xx,yy'));
         $this->assertSame('en', Messages::acceptedLanguage(self::req('/')));
     }

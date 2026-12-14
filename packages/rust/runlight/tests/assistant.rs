@@ -182,7 +182,7 @@ async fn scenarios_send_the_same_requests_and_answer_the_same() {
 fn acknowledgements_match() {
     let f = fixture("assistant");
     let cases = list(&f, "acknowledgements");
-    assert_eq!(cases.len(), 264);
+    assert_eq!(cases.len(), 364);
     for case in cases {
         let got = assistant::acknowledgement(s(case, "text"), s(case, "language"));
         assert_eq!(got.map(Value::from).unwrap_or(Value::Null), *case.at("reply"), "{}", js::stringify(case));

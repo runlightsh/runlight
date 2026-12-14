@@ -125,7 +125,7 @@ impl Translator {
 /// and visible decimals v are read from that. Any other language answers
 /// "other".
 ///
-/// - en, de: one when i = 1 and v = 0
+/// - en, de, nl: one when i = 1 and v = 0
 /// - es, pt (Portugal's): one when n = 1; many when i is a non-zero multiple of a million and v = 0
 /// - fr: one when i is 0 or 1; many as in es
 pub fn plural(lang: &str, n: f64) -> &'static str {
@@ -136,7 +136,7 @@ pub fn plural(lang: &str, n: f64) -> &'static str {
     let v = fraction.len();
     let million = i != "0" && i.len() >= 7 && i.ends_with("000000");
     match lang {
-        "en" | "de" => {
+        "en" | "de" | "nl" => {
             if i == "1" && v == 0 {
                 "one"
             } else {

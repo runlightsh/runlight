@@ -64,7 +64,7 @@ module Runlight
     # number is first written with at most three decimals (rounding half away from zero), and its integer
     # digits i and visible decimals v are read from that. Any other language answers "other".
     #
-    # - en, de: one when i = 1 and v = 0
+    # - en, de, nl: one when i = 1 and v = 0
     # - es, pt (Portugal's): one when n = 1; many when i is a non-zero multiple of a million and v = 0
     # - fr: one when i is 0 or 1; many as in es
     def plural(lang, n)
@@ -74,7 +74,7 @@ module Runlight
       v = fraction.length
       million = i != "0" && i.length >= 7 && i.end_with?("000000")
       case lang
-      when "en", "de"
+      when "en", "de", "nl"
         i == "1" && v.zero? ? "one" : "other"
       when "es", "pt"
         return "one" if i == "1" && v.zero?

@@ -1,5 +1,5 @@
-"""The pieces of JavaScript's Intl the email reports use, for the dashboard's languages (en, de, es, fr, and
-pt): Intl.NumberFormat for counts, percents, one decimal place, and money, Intl.DateTimeFormat for a month and
+"""The pieces of JavaScript's Intl the email reports use, for the dashboard's languages (en, de, es, fr, nl,
+and pt): Intl.NumberFormat for counts, percents, one decimal place, and money, Intl.DateTimeFormat for a month and
 year or a short day, and Intl.DisplayNames for a region's name. Python has no ICU, so region names, currency
 symbols, and currency fraction digits come from data/intl.json, which scripts/python-intl.mts writes from
 Node's own ICU.
@@ -19,9 +19,9 @@ from typing import Any
 
 from . import _js
 
-_GROUP = {"en": ",", "de": ".", "es": ".", "fr": " ", "pt": "\u00a0"}
-_DECIMAL = {"en": ".", "de": ",", "es": ",", "fr": ",", "pt": ","}
-_PERCENT = {"en": "{}%", "de": "{} %", "es": "{} %", "fr": "{} %", "pt": "{}%"}
+_GROUP = {"en": ",", "de": ".", "es": ".", "fr": " ", "nl": ".", "pt": "\u00a0"}
+_DECIMAL = {"en": ".", "de": ",", "es": ",", "fr": ",", "nl": ",", "pt": ","}
+_PERCENT = {"en": "{}%", "de": "{} %", "es": "{} %", "fr": "{} %", "nl": "{}%", "pt": "{}%"}
 
 _MONTHS = {
     "en": ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -32,6 +32,8 @@ _MONTHS = {
            "noviembre", "diciembre"],
     "fr": ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
            "novembre", "décembre"],
+    "nl": ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober",
+           "november", "december"],
     "pt": ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
            "novembro", "dezembro"],
 }  # fmt: skip
@@ -40,6 +42,7 @@ _SHORT_MONTHS = {
     "de": ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."],
     "es": ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"],
     "fr": ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."],
+    "nl": ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"],
     "pt": ["jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."],
 }
 # { month: "long", year: "numeric" }, then { month: "short", day: "numeric" } without and with the year. {n} is the
@@ -49,6 +52,7 @@ _DATE_PATTERNS = {
     "de": ["{M} {y}", "{d}. {m}", "{d}. {m} {y}"],
     "es": ["{M} de {y}", "{d} {m}", "{d} {m} {y}"],
     "fr": ["{M} {y}", "{d} {m}", "{d} {m} {y}"],
+    "nl": ["{M} {y}", "{d} {m}", "{d} {m} {y}"],
     "pt": ["{M} de {y}", "{d}/{n}", "{d}/{n}/{y}"],
 }
 
@@ -108,6 +112,9 @@ def currency(lang: str, n: int | float, code: str, max_fraction: int) -> str:
     negative = n < 0 or (isinstance(n, float) and n == 0 and math.copysign(1, n) < 0)
     if amount.startswith("-"):
         amount = amount[1:]
+    # Dutch writes the minus after the symbol and its space ("€ -3"); the others write it first ("-€3").
+    if lang == "nl":
+        return before + ("-" if negative else "") + amount + after
     return ("-" if negative else "") + before + amount + after
 
 

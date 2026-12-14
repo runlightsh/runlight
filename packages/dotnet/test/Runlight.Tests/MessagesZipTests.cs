@@ -67,6 +67,8 @@ public sealed class MessagesZipTests
         Assert.Equal("one", Messages.Plural("fr", 1.5));
         Assert.Equal("many", Messages.Plural("fr", 1_000_000));
         Assert.Equal("other", Messages.Plural("en", 0));
+        Assert.Equal("other", Messages.Plural("nl", 0));
+        Assert.Equal("one", Messages.Plural("nl", 1));
     }
 
     /// <summary>A cell back from its fixture form: {"js": "NaN"} and the like become the values JSON cannot carry.</summary>

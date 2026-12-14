@@ -59,4 +59,12 @@ class MessagesTest {
     assertEquals("many", Messages.plural("fr", 1_000_000L));
     assertEquals("other", Messages.plural("en", 0L));
   }
+
+  @Test
+  void dutchCountsOnlyOneAsOne() {
+    assertEquals("one", Messages.plural("nl", 1L));
+    assertEquals("other", Messages.plural("nl", 0L));
+    assertEquals("other", Messages.plural("nl", 1.5));
+    assertEquals("other", Messages.plural("nl", 1_000_000L));
+  }
 }

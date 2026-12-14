@@ -618,7 +618,10 @@ defmodule Runlight.PureTest do
           "\u{2764}\u{FE0F}",
           "merci beaucoup",
           "Danke schön!",
-          "valeu"
+          "valeu",
+          "Dank je wel!",
+          "bedankt",
+          "Oké"
         ] do
       assert Runlight.Assistant.acknowledgement(text, "en"), text
     end
@@ -634,6 +637,7 @@ defmodule Runlight.PureTest do
     end
 
     assert Runlight.Assistant.acknowledgement("merci", "fr") =~ "plaisir"
+    assert Runlight.Assistant.acknowledgement("bedankt", "nl") =~ "Graag gedaan"
   end
 
   test "a hosting platform's location headers count only when they are trusted" do

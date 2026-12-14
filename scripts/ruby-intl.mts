@@ -12,7 +12,7 @@ import { skipped } from "./node-data.mjs";
 
 /** The tag Intl formats a language with: Intl reads a bare "pt" as Brazil's Portuguese, and the dashboard's is Portugal's. */
 const tag = (lang: string): string => (lang === "pt" ? "pt-PT" : lang);
-const LANGS = ["en", "de", "es", "fr", "pt"];
+const LANGS = ["en", "de", "es", "fr", "nl", "pt"];
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 const regionCodes: string[] = [];

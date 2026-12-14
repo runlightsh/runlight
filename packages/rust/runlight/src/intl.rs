@@ -1,5 +1,5 @@
 //! The pieces of JavaScript's Intl the email reports use, for the dashboard's
-//! languages (en, de, es, fr, and pt), written out so they read as Node's do:
+//! languages (en, de, es, fr, pt, and nl), written out so they read as Node's do:
 //! Intl.NumberFormat for counts, percents, one decimal place, and money,
 //! Intl.DateTimeFormat for a month and year or a short day, and
 //! Intl.DisplayNames for region names. Region names and each currency's
@@ -15,11 +15,11 @@ use std::sync::LazyLock;
 
 use crate::js::{self, Value};
 
-const LANGS: [&str; 5] = ["en", "de", "es", "fr", "pt"];
+const LANGS: [&str; 6] = ["en", "de", "es", "fr", "pt", "nl"];
 
 fn group(lang: &str) -> &'static str {
     match lang {
-        "de" | "es" => ".",
+        "de" | "es" | "nl" => ".",
         "fr" => "\u{202F}",
         "pt" => "\u{A0}",
         _ => ",",
@@ -30,7 +30,7 @@ fn decimal_mark(lang: &str) -> &'static str {
     if lang == "en" { "." } else { "," }
 }
 
-const MONTHS: [[&str; 12]; 5] = [
+const MONTHS: [[&str; 12]; 6] = [
     [
         "January",
         "February",
@@ -101,24 +101,40 @@ const MONTHS: [[&str; 12]; 5] = [
         "novembro",
         "dezembro",
     ],
+    [
+        "januari",
+        "februari",
+        "maart",
+        "april",
+        "mei",
+        "juni",
+        "juli",
+        "augustus",
+        "september",
+        "oktober",
+        "november",
+        "december",
+    ],
 ];
 
-const SHORT_MONTHS: [[&str; 12]; 5] = [
+const SHORT_MONTHS: [[&str; 12]; 6] = [
     ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
     ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."],
     ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"],
     ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."],
     ["jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."],
+    ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"],
 ];
 
 /// `{ month: "long", year: "numeric" }`, then `{ month: "short", day: "numeric" }` without and with the year. `{n}` is
 /// the month as two digits, which Portugal's Portuguese writes in place of its short name.
-const DATE_PATTERNS: [[&str; 3]; 5] = [
+const DATE_PATTERNS: [[&str; 3]; 6] = [
     ["{M} {y}", "{m} {d}", "{m} {d}, {y}"],
     ["{M} {y}", "{d}. {m}", "{d}. {m} {y}"],
     ["{M} de {y}", "{d} {m}", "{d} {m} {y}"],
     ["{M} {y}", "{d} {m}", "{d} {m} {y}"],
     ["{M} de {y}", "{d}/{n}", "{d}/{n}/{y}"],
+    ["{M} {y}", "{d} {m}", "{d} {m} {y}"],
 ];
 
 /// The language's place in the tables, English for one not known.
@@ -204,7 +220,7 @@ pub fn percent(lang: &str, n: f64) -> String {
         number(lang, n, 0, 0)
     };
     match lang {
-        "en" | "pt" => format!("{amount}%"),
+        "en" | "pt" | "nl" => format!("{amount}%"),
         _ => format!("{amount}\u{A0}%"),
     }
 }
@@ -229,7 +245,9 @@ pub fn currency(lang: &str, n: f64, currency: &str, max_fraction: usize) -> Stri
     let min = money.digits.get(&code).copied().unwrap_or(2).min(max_fraction);
     let negative = n < 0.0 || (n == 0.0 && n.is_sign_negative());
     let amount = number(lang, n.abs(), min, max_fraction);
-    format!("{}{before}{amount}{after}", if negative { "-" } else { "" })
+    let sign = if negative { "-" } else { "" };
+    // Dutch writes the minus after the symbol ("€ -12,00"); the others put it first.
+    if lang == "nl" { format!("{before}{sign}{amount}{after}") } else { format!("{sign}{before}{amount}{after}") }
 }
 
 /// A date, YYYY-MM-DD, as `{ month: "long", year: "numeric" }` writes it.

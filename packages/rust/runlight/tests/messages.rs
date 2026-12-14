@@ -83,7 +83,7 @@ fn intl_set(lang: &str) -> Value {
 
 #[test]
 fn numbers_percents_currencies_dates_and_regions_are_written_as_intl_writes_them() {
-    for lang in ["en", "de", "es", "fr", "pt"] {
+    for lang in ["en", "de", "es", "fr", "pt", "nl"] {
         let set = intl_set(lang);
         let pairs = |key: &str| list(&set, key).iter().map(|p| p.as_array().unwrap().clone()).collect::<Vec<_>>();
         for p in pairs("number") {
@@ -166,6 +166,7 @@ fn intl_edges() {
             "123\u{202f}456,8",
         ),
         ("pt", "-1\u{a0}234\u{a0}567,89\u{a0}\u{20ac}", "12\u{a0}345,50\u{a0}KWD", "-12%", "-0", "123\u{a0}456,8"),
+        ("nl", "\u{20ac}\u{a0}-1.234.567,89", "KWD\u{a0}12.345,50", "-12%", "-0", "123.456,8"),
     ];
     for (lang, euros, dinars, pct, tiny, carry) in node {
         assert_eq!(intl::currency(lang, -1_234_567.891, "EUR", 2), euros, "{lang}");

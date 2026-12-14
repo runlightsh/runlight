@@ -114,7 +114,8 @@ public final class Assistant {
           "^(?:(?:thanks|thank you|thank you so much|thanks a lot|thx|ty|cheers|ok|okay|great|cool"
               + "|nice|perfect|awesome|got it|good|merci|merci beaucoup|super|parfait|d'accord"
               + "|gracias|muchas gracias|vale|genial|perfecto|danke|danke schön|vielen dank|prima"
-              + "|alles klar|obrigado|obrigada|valeu|ótimo|beleza)["
+              + "|alles klar|obrigado|obrigada|valeu|ótimo|beleza|bedankt|dank je|dank je wel"
+              + "|dankjewel|dank u|dank u wel|oké|helder)["
               + Js.SPACE
               + "!.,]*)+\\z",
           Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
@@ -128,7 +129,8 @@ public final class Assistant {
           "fr", "Avec plaisir. Demandez-moi autre chose sur vos statistiques.",
           "es", "De nada. Pregúntame lo que quieras sobre tus estadísticas.",
           "de", "Gern geschehen. Frag mich gern noch etwas zu deinen Statistiken.",
-          "pt", "De nada. Pergunta o que quiseres sobre as tuas estatísticas.");
+          "pt", "De nada. Pergunta o que quiseres sobre as tuas estatísticas.",
+          "nl", "Graag gedaan. Vraag me gerust nog iets over je statistieken.");
 
   private static Map<String, Object> provider(Object id) {
     for (Map<String, Object> p : PROVIDERS) {

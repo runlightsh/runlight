@@ -7,7 +7,7 @@ namespace Runlight;
 
 /// <summary>
 /// The pieces of JavaScript's Intl the email reports use, for the dashboard's languages (en, de,
-/// es, fr, and pt), written out so they read the same on every platform: Intl.NumberFormat for
+/// es, fr, nl, and pt), written out so they read the same on every platform: Intl.NumberFormat for
 /// counts, percents, one decimal place, and currencies, Intl.DateTimeFormat for a month and year or
 /// a short day, and Intl.DisplayNames for a region. Region names and currency symbols are Node's
 /// ICU's, from Assets/intl.json (written by scripts/dotnet-intl.mjs).
@@ -18,8 +18,8 @@ namespace Runlight;
 /// </remarks>
 public static class Intl
 {
-    private static readonly Dictionary<string, string> Group = new(StringComparer.Ordinal) { ["en"] = ",", ["de"] = ".", ["es"] = ".", ["fr"] = ((char)0x202F).ToString(), ["pt"] = ((char)0xA0).ToString() };
-    private static readonly Dictionary<string, string> DecimalMark = new(StringComparer.Ordinal) { ["en"] = ".", ["de"] = ",", ["es"] = ",", ["fr"] = ",", ["pt"] = "," };
+    private static readonly Dictionary<string, string> Group = new(StringComparer.Ordinal) { ["en"] = ",", ["de"] = ".", ["es"] = ".", ["fr"] = ((char)0x202F).ToString(), ["pt"] = ((char)0xA0).ToString(), ["nl"] = "." };
+    private static readonly Dictionary<string, string> DecimalMark = new(StringComparer.Ordinal) { ["en"] = ".", ["de"] = ",", ["es"] = ",", ["fr"] = ",", ["pt"] = ",", ["nl"] = "," };
     private static readonly string Nbsp = ((char)0xA0).ToString();
 
     private static readonly Dictionary<string, string[]> Months = new(StringComparer.Ordinal)
@@ -29,6 +29,7 @@ public static class Intl
         ["es"] = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"],
         ["fr"] = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"],
         ["pt"] = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"],
+        ["nl"] = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"],
     };
 
     private static readonly Dictionary<string, string[]> ShortMonths = new(StringComparer.Ordinal)
@@ -38,6 +39,7 @@ public static class Intl
         ["es"] = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"],
         ["fr"] = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."],
         ["pt"] = ["jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."],
+        ["nl"] = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"],
     };
 
     /// <summary>
@@ -51,6 +53,7 @@ public static class Intl
         ["es"] = ["{M} de {y}", "{d} {m}", "{d} {m} {y}"],
         ["fr"] = ["{M} {y}", "{d} {m}", "{d} {m} {y}"],
         ["pt"] = ["{M} de {y}", "{d}/{n}", "{d}/{n}/{y}"],
+        ["nl"] = ["{M} {y}", "{d} {m}", "{d} {m} {y}"],
     };
 
     private static readonly Regex Grouping = new("\\B(?=([0-9]{3})+\\z)", RegexOptions.CultureInvariant);
@@ -89,7 +92,7 @@ public static class Intl
     {
         lang = Lang(lang);
         string number = Number(lang, Times100(n), 0, 0);
-        return lang is "en" or "pt" ? number + "%" : number + Nbsp + "%";
+        return lang is "en" or "pt" or "nl" ? number + "%" : number + Nbsp + "%";
     }
 
     /// <summary>
@@ -115,6 +118,11 @@ public static class Intl
             // A space only between letters and digits, as CLDR's currency spacing has it: $12, CHF 7.
             bool spaced = !IsSymbol(symbol, symbol.Length - 1);
             return sign + symbol + (spaced ? Nbsp : "") + amount;
+        }
+        if (lang == "nl")
+        {
+            // Dutch puts the symbol first, always spaced, and the sign after it: € -12.
+            return symbol + Nbsp + sign + amount;
         }
         return sign + amount + Nbsp + symbol;
     }

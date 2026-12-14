@@ -26,6 +26,7 @@ class AccountsLanguagesTest < RoutesTestCase
     pick = ->(value) { Runlight::Messages.accepted_language(req("/", "GET", value.nil? ? {} : { "accept-language" => value })) }
     assert_equal "fr", pick.call("fr-FR,fr;q=0.9,en;q=0.8")
     assert_equal "de", pick.call("xx,de;q=0.5")
+    assert_equal "nl", pick.call("nl-NL,nl;q=0.9,en;q=0.8")
     assert_equal "en", pick.call("en-GB,fr;q=0.5")
     assert_equal "en", pick.call("xx-YY")
     assert_equal "en", pick.call(nil)

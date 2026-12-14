@@ -102,6 +102,8 @@ def test_thanks_gets_a_short_reply_without_the_model_or_the_tools() -> None:
     for text in ["Thanks, and what about last week?", "What was my bounce rate?", "ok so which pages?", "great results?"]:
         assert acknowledgement(text, "en") is None, text
     assert "plaisir" in (acknowledgement("merci", "fr") or "")
+    for text in ["Bedankt!", "dank je wel", "Dankjewel", "dank u wel.", "Oké", "helder"]:
+        assert acknowledgement(text, "nl") == "Graag gedaan. Vraag me gerust nog iets over je statistieken.", text
 
 
 def test_each_request_has_the_time_left_and_the_deadline_stops_the_rest() -> None:

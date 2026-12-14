@@ -9,7 +9,7 @@ import { skipped } from "./node-data.mjs";
 
 /** The tag Intl formats a language with: Intl reads a bare "pt" as Brazil's Portuguese, and the dashboard's is Portugal's. */
 const tag = (lang) => (lang === "pt" ? "pt-PT" : lang);
-const LANGS = ["en", "de", "es", "fr", "pt"];
+const LANGS = ["en", "de", "es", "fr", "pt", "nl"];
 const file = new URL("../packages/dotnet/src/Runlight/Assets/intl.json", import.meta.url);
 
 const codes = [];
@@ -48,12 +48,13 @@ const layout = (lang, n, currency, max) => {
   const amount = new Intl.NumberFormat(tag(lang), { minimumFractionDigits: min, maximumFractionDigits: max }).format(Math.abs(n));
   const sign = n < 0 || Object.is(n, -0) ? "-" : "";
   if (lang === "en") return sign + symbol + (isSymbol(symbol.at(-1)) ? "" : "\u00a0") + amount;
+  if (lang === "nl") return `${symbol}\u00a0${sign}${amount}`;
   return `${sign}${amount}\u00a0${symbol}`;
 };
 const wrong = [];
 for (const lang of LANGS) {
   for (const currency of [...all, "XYZ", "usd"]) {
-    for (const [n, max] of [[12, 0], [12.5, 2], [1234.5, 2], [1500, 0], [0.99, 2], [1234567.25, 2], [-3, 0]]) {
+    for (const [n, max] of [[12, 0], [12.5, 2], [1234.5, 2], [1500, 0], [0.99, 2], [1234567.25, 2], [-3, 0], [-0, 2], [-1234567.891, 3]]) {
       const node = new Intl.NumberFormat(tag(lang), { style: "currency", currency, maximumFractionDigits: max }).format(n);
       const ours = layout(lang, n, currency, max);
       if (node !== ours) wrong.push(`${lang} ${currency} ${n}: ${JSON.stringify(node)} vs ${JSON.stringify(ours)}`);

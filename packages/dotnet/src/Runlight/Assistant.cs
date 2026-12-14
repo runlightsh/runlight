@@ -65,7 +65,7 @@ public static class Assistant
     /// without the model. JavaScript's /iu is matched by folding the text first (<see cref="Fold"/>) against lowercase words.
     /// </summary>
     private static readonly Regex Thanks = new(
-        "^(?:(?:thanks|thank you|thank you so much|thanks a lot|thx|ty|cheers|ok|okay|great|cool|nice|perfect|awesome|got it|good|merci|merci beaucoup|super|parfait|d'accord|gracias|muchas gracias|vale|genial|perfecto|danke|danke schön|vielen dank|prima|alles klar|obrigado|obrigada|valeu|ótimo|beleza)"
+        "^(?:(?:thanks|thank you|thank you so much|thanks a lot|thx|ty|cheers|ok|okay|great|cool|nice|perfect|awesome|got it|good|merci|merci beaucoup|super|parfait|d'accord|gracias|muchas gracias|vale|genial|perfecto|danke|danke schön|vielen dank|prima|alles klar|obrigado|obrigada|valeu|ótimo|beleza|bedankt|dank je|dank je wel|dankjewel|dank u|dank u wel|oké|helder)"
         + "[\\t\\n\\v\\f\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF!.,]*)+\\z",
         RegexOptions.CultureInvariant);
 
@@ -76,6 +76,7 @@ public static class Assistant
         ["es"] = "De nada. Pregúntame lo que quieras sobre tus estadísticas.",
         ["de"] = "Gern geschehen. Frag mich gern noch etwas zu deinen Statistiken.",
         ["pt"] = "De nada. Pergunta o que quiseres sobre as tuas estatísticas.",
+        ["nl"] = "Graag gedaan. Vraag me gerust nog iets over je statistieken.",
     };
 
     /// <summary>Unicode 17's Extended_Pictographic, as first and last code point pairs (Node 24's /\p{Extended_Pictographic}/u).</summary>
@@ -316,6 +317,7 @@ public static class Assistant
                 >= 'A' and <= 'Z' => (char)(c + 32),
                 (char)0x212A => 'k',
                 (char)0x017F => 's',
+                (char)0x00C9 => (char)0x00E9,
                 (char)0x00D3 => (char)0x00F3,
                 (char)0x00D6 => (char)0x00F6,
                 _ => c,

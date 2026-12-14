@@ -78,6 +78,24 @@ public sealed class ReportsTests
     }
 
     [Fact]
+    public void Dutch_writes_the_minus_after_the_currency_symbol()
+    {
+        Assert.Equal("\u20AC\u00A0-1.234.567,89", Intl.Currency("nl", -1234567.89, "EUR", 2));
+        Assert.Equal("\u20AC\u00A012,00", Intl.Currency("nl", 12, "EUR", 2));
+        Assert.Equal("\u20AC\u00A0-0,00", Intl.Currency("nl", -0.0, "EUR", 2));
+        Assert.Equal("US$\u00A0-1.234.567,89", Intl.Currency("nl", -1234567.89, "USD", 2));
+        Assert.Equal("KWD\u00A0-1.234.567,891", Intl.Currency("nl", -1234567.891, "KWD", 3));
+        Assert.Equal("JP\u00A5\u00A0-1.234.568", Intl.Currency("nl", -1234567.5, "JPY", 0));
+        Assert.Equal("XYZ\u00A0-3", Intl.Currency("nl", -3, "XYZ", 0));
+        Assert.Equal("1.234", Intl.Number("nl", 1234));
+        Assert.Equal("1.234.567,891", Intl.Number("nl", 1234567.891));
+        Assert.Equal("-12%", Intl.Percent("nl", -0.12));
+        Assert.Equal("maart 2026", Intl.MonthYear("nl", "2026-03-05"));
+        Assert.Equal("5 mrt", Intl.ShortDay("nl", "2026-03-05", false));
+        Assert.Equal("5 mrt 2026", Intl.ShortDay("nl", "2026-03-05", true));
+    }
+
+    [Fact]
     public void Report_periods_match_for_every_zone_and_frequency()
     {
         var failures = new List<string>();

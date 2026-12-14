@@ -34,3 +34,21 @@ def test_intl_matches_node() -> None:
     failures = [f"{fixtures.label(c)} gave {run(c)!r}" for c in cases if run(c) != c["out"]]
     assert len(cases) > 1000
     assert failures[:20] == []
+
+
+def test_dutch_writes_the_minus_after_the_currency_symbol() -> None:
+    assert _intl.currency("nl", -1234567.891, "EUR", 2) == "€\u00a0-1.234.567,89"
+    assert _intl.currency("nl", -1234567.891, "USD", 2) == "US$\u00a0-1.234.567,89"
+    assert _intl.currency("nl", -1234567.891, "KWD", 3) == "KWD\u00a0-1.234.567,891"
+    assert _intl.currency("nl", -1234567.891, "JPY", 0) == "JP¥\u00a0-1.234.568"
+    assert _intl.currency("nl", -3, "QQQ", 0) == "QQQ\u00a0-3"
+    assert _intl.currency("nl", -0.0, "EUR", 0) == "€\u00a0-0"
+    assert _intl.currency("nl", 12, "EUR", 2) == "€\u00a012,00"
+    assert _intl.currency("de", -3, "EUR", 0) == "-3\u00a0€"
+    assert _intl.number("nl", 1234567.891) == "1.234.567,891"
+    assert _intl.number("nl", 1234) == "1.234"
+    assert _intl.percent("nl", -0.12) == "-12%"
+    assert _intl.percent("nl", 0.125) == "13%"
+    assert _intl.month_year("nl", "2026-03-05") == "maart 2026"
+    assert _intl.short_day("nl", "2026-03-05", False) == "5 mrt"
+    assert _intl.short_day("nl", "2026-03-05", True) == "5 mrt 2026"

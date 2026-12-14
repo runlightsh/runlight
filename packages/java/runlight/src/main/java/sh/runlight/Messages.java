@@ -143,7 +143,7 @@ public final class Messages {
    * "other".
    *
    * <ul>
-   *   <li>en, de: one when i = 1 and v = 0
+   *   <li>en, de, nl: one when i = 1 and v = 0
    *   <li>es, pt (Portugal's): one when n = 1; many when i is a non-zero multiple of a million and
    *       v = 0
    *   <li>fr: one when i is 0 or 1; many as in es
@@ -159,7 +159,7 @@ public final class Messages {
     int v = parts[1].length();
     boolean million = !i.equals("0") && i.length() >= 7 && i.endsWith("000000");
     switch (lang) {
-      case "en", "de" -> {
+      case "en", "de", "nl" -> {
         return i.equals("1") && v == 0 ? "one" : "other";
       }
       case "es", "pt" -> {

@@ -266,7 +266,8 @@ _PICTOGRAPHIC = re.compile(f"[{_ranges_class(_PICTOGRAPHIC_RANGES)}\\ufe0f]")
 _THANKS = re.compile(
     "^(?:(?:thanks|thank you|thank you so much|thanks a lot|thx|ty|cheers|ok|okay|great|cool|nice|perfect|awesome|got it|good"
     "|merci|merci beaucoup|super|parfait|d'accord|gracias|muchas gracias|vale|genial|perfecto|danke|danke schön|vielen dank"
-    f"|prima|alles klar|obrigado|obrigada|valeu|ótimo|beleza)[{_js.WHITESPACE}!.,]*)+\\Z",
+    "|prima|alles klar|obrigado|obrigada|valeu|ótimo|beleza|bedankt|dank je|dank je wel|dankjewel|dank u|dank u wel"
+    f"|oké|helder)[{_js.WHITESPACE}!.,]*)+\\Z",
     re.IGNORECASE,
 )
 
@@ -276,6 +277,7 @@ WELCOME = {
     "es": "De nada. Pregúntame lo que quieras sobre tus estadísticas.",
     "de": "Gern geschehen. Frag mich gern noch etwas zu deinen Statistiken.",
     "pt": "De nada. Pergunta o que quiseres sobre as tuas estatísticas.",
+    "nl": "Graag gedaan. Vraag me gerust nog iets over je statistieken.",
 }
 
 

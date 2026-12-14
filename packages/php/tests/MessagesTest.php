@@ -53,5 +53,6 @@ final class MessagesTest extends TestCase
         $this->assertSame('one', Messages::plural('fr', 1.5));
         $this->assertSame('many', Messages::plural('fr', 1_000_000));
         $this->assertSame('other', Messages::plural('en', 0));
+        $this->assertSame(['other', 'one', 'other', 'other'], array_map(static fn (int|float $n): string => Messages::plural('nl', $n), [0, 1, 1.5, 1_000_000]));
     }
 }

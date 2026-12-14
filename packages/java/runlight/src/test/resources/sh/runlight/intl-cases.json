@@ -13230,6 +13230,2652 @@
    "kind": "region",
    "code": "QO",
    "out": "Oceânia Insular"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "0",
+   "out": "0"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "0",
+   "out": "0%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "0",
+   "out": "0,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "1",
+   "out": "1"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "1",
+   "out": "100%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "1",
+   "out": "1,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "-1",
+   "out": "-1"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "-1",
+   "out": "-100%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "-1",
+   "out": "-1,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "7",
+   "out": "7"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "7",
+   "out": "700%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "7",
+   "out": "7,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "12",
+   "out": "12"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "12",
+   "out": "1.200%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "12",
+   "out": "12,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "999",
+   "out": "999"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "999",
+   "out": "99.900%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "999",
+   "out": "999,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "1000",
+   "out": "1.000"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "1000",
+   "out": "100.000%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "1000",
+   "out": "1.000,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "1234",
+   "out": "1.234"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "1234",
+   "out": "123.400%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "1234",
+   "out": "1.234,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "12345",
+   "out": "12.345"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "12345",
+   "out": "1.234.500%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "12345",
+   "out": "12.345,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "123456",
+   "out": "123.456"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "123456",
+   "out": "12.345.600%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "123456",
+   "out": "123.456,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "1234567",
+   "out": "1.234.567"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "1234567",
+   "out": "123.456.700%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "1234567",
+   "out": "1.234.567,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "-1234567",
+   "out": "-1.234.567"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "-1234567",
+   "out": "-123.456.700%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "-1234567",
+   "out": "-1.234.567,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "0.5",
+   "out": "0,5"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "0.5",
+   "out": "50%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "0.5",
+   "out": "0,5"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "1.5",
+   "out": "1,5"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "1.5",
+   "out": "150%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "1.5",
+   "out": "1,5"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "2.5",
+   "out": "2,5"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "2.5",
+   "out": "250%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "2.5",
+   "out": "2,5"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "-2.5",
+   "out": "-2,5"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "-2.5",
+   "out": "-250%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "-2.5",
+   "out": "-2,5"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "0.05",
+   "out": "0,05"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "0.05",
+   "out": "5%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "0.05",
+   "out": "0,1"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "2.05",
+   "out": "2,05"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "2.05",
+   "out": "205%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "2.05",
+   "out": "2,1"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "1.005",
+   "out": "1,005"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "1.005",
+   "out": "101%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "1.005",
+   "out": "1,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "0.135",
+   "out": "0,135"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "0.135",
+   "out": "14%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "0.135",
+   "out": "0,1"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "0.30000000000000004",
+   "out": "0,3"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "0.30000000000000004",
+   "out": "30%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "0.30000000000000004",
+   "out": "0,3"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "1e+21",
+   "out": "1.000.000.000.000.000.000.000"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "1e+21",
+   "out": "100.000.000.000.000.000.000.000%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "1e+21",
+   "out": "1.000.000.000.000.000.000.000,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "1e-7",
+   "out": "0"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "1e-7",
+   "out": "0%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "1e-7",
+   "out": "0,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "123.456789",
+   "out": "123,457"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "123.456789",
+   "out": "12.346%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "123.456789",
+   "out": "123,5"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "9999.95",
+   "out": "9.999,95"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "9999.95",
+   "out": "999.995%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "9999.95",
+   "out": "10.000,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "99999.95",
+   "out": "99.999,95"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "99999.95",
+   "out": "9.999.995%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "99999.95",
+   "out": "100.000,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "0.0001",
+   "out": "0"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "0.0001",
+   "out": "0%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "0.0001",
+   "out": "0,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "3.14159",
+   "out": "3,142"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "3.14159",
+   "out": "314%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "3.14159",
+   "out": "3,1"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "-0.4",
+   "out": "-0,4"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "-0.4",
+   "out": "-40%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "-0.4",
+   "out": "-0,4"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "-0",
+   "out": "-0"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "-0",
+   "out": "-0%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "-0",
+   "out": "-0,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "NaN",
+   "out": "NaN"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "NaN",
+   "out": "NaN%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "NaN",
+   "out": "NaN"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "Infinity",
+   "out": "∞"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "Infinity",
+   "out": "∞%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "Infinity",
+   "out": "∞"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "-Infinity",
+   "out": "-∞"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "-Infinity",
+   "out": "-∞%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "-Infinity",
+   "out": "-∞"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "0.3333333333333333",
+   "out": "0,333"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "0.3333333333333333",
+   "out": "33%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "0.3333333333333333",
+   "out": "0,3"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "0.6666666666666666",
+   "out": "0,667"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "0.6666666666666666",
+   "out": "67%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "0.6666666666666666",
+   "out": "0,7"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "0.995",
+   "out": "0,995"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "0.995",
+   "out": "100%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "0.995",
+   "out": "1,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "1.45",
+   "out": "1,45"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "1.45",
+   "out": "145%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "1.45",
+   "out": "1,5"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "1.55",
+   "out": "1,55"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "1.55",
+   "out": "155%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "1.55",
+   "out": "1,6"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "12.345",
+   "out": "12,345"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "12.345",
+   "out": "1.235%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "12.345",
+   "out": "12,3"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "0.004",
+   "out": "0,004"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "0.004",
+   "out": "0%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "0.004",
+   "out": "0,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "0.005",
+   "out": "0,005"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "0.005",
+   "out": "1%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "0.005",
+   "out": "0,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "0.0049",
+   "out": "0,005"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "0.0049",
+   "out": "0%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "0.0049",
+   "out": "0,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "0.125",
+   "out": "0,125"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "0.125",
+   "out": "13%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "0.125",
+   "out": "0,1"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "0.875",
+   "out": "0,875"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "0.875",
+   "out": "88%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "0.875",
+   "out": "0,9"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "9007199254740992",
+   "out": "9.007.199.254.740.992"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "9007199254740992",
+   "out": "900.719.925.474.099.200%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "9007199254740992",
+   "out": "9.007.199.254.740.992,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "10000000000000000",
+   "out": "10.000.000.000.000.000"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "10000000000000000",
+   "out": "1.000.000.000.000.000.000%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "10000000000000000",
+   "out": "10.000.000.000.000.000,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "number",
+   "n": "123456789.987",
+   "out": "123.456.789,987"
+  },
+  {
+   "lang": "nl",
+   "kind": "percent",
+   "n": "123456789.987",
+   "out": "12.345.678.999%"
+  },
+  {
+   "lang": "nl",
+   "kind": "decimal",
+   "n": "123456789.987",
+   "out": "123.456.790,0"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0",
+   "currency": "USD",
+   "out": "US$ 0"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1",
+   "currency": "USD",
+   "out": "US$ 1"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234.5",
+   "currency": "USD",
+   "out": "US$ 1.234,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "12345",
+   "currency": "USD",
+   "out": "US$ 12.345"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-3",
+   "currency": "USD",
+   "out": "US$ -3"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.5",
+   "currency": "USD",
+   "out": "US$ 0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.125",
+   "currency": "USD",
+   "out": "US$ 0,13"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234567.891",
+   "currency": "USD",
+   "out": "US$ 1.234.567,89"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "19.99",
+   "currency": "USD",
+   "out": "US$ 19,99"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1.005",
+   "currency": "USD",
+   "out": "US$ 1,01"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-0.5",
+   "currency": "USD",
+   "out": "US$ -0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0",
+   "currency": "EUR",
+   "out": "€ 0"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1",
+   "currency": "EUR",
+   "out": "€ 1"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234.5",
+   "currency": "EUR",
+   "out": "€ 1.234,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "12345",
+   "currency": "EUR",
+   "out": "€ 12.345"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-3",
+   "currency": "EUR",
+   "out": "€ -3"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.5",
+   "currency": "EUR",
+   "out": "€ 0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.125",
+   "currency": "EUR",
+   "out": "€ 0,13"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234567.891",
+   "currency": "EUR",
+   "out": "€ 1.234.567,89"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "19.99",
+   "currency": "EUR",
+   "out": "€ 19,99"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1.005",
+   "currency": "EUR",
+   "out": "€ 1,01"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-0.5",
+   "currency": "EUR",
+   "out": "€ -0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0",
+   "currency": "GBP",
+   "out": "£ 0"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1",
+   "currency": "GBP",
+   "out": "£ 1"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234.5",
+   "currency": "GBP",
+   "out": "£ 1.234,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "12345",
+   "currency": "GBP",
+   "out": "£ 12.345"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-3",
+   "currency": "GBP",
+   "out": "£ -3"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.5",
+   "currency": "GBP",
+   "out": "£ 0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.125",
+   "currency": "GBP",
+   "out": "£ 0,13"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234567.891",
+   "currency": "GBP",
+   "out": "£ 1.234.567,89"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "19.99",
+   "currency": "GBP",
+   "out": "£ 19,99"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1.005",
+   "currency": "GBP",
+   "out": "£ 1,01"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-0.5",
+   "currency": "GBP",
+   "out": "£ -0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0",
+   "currency": "JPY",
+   "out": "JP¥ 0"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1",
+   "currency": "JPY",
+   "out": "JP¥ 1"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234.5",
+   "currency": "JPY",
+   "out": "JP¥ 1.234,5"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "12345",
+   "currency": "JPY",
+   "out": "JP¥ 12.345"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-3",
+   "currency": "JPY",
+   "out": "JP¥ -3"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.5",
+   "currency": "JPY",
+   "out": "JP¥ 0,5"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.125",
+   "currency": "JPY",
+   "out": "JP¥ 0,13"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234567.891",
+   "currency": "JPY",
+   "out": "JP¥ 1.234.567,89"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "19.99",
+   "currency": "JPY",
+   "out": "JP¥ 19,99"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1.005",
+   "currency": "JPY",
+   "out": "JP¥ 1,01"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-0.5",
+   "currency": "JPY",
+   "out": "JP¥ -0,5"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0",
+   "currency": "CHF",
+   "out": "CHF 0"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1",
+   "currency": "CHF",
+   "out": "CHF 1"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234.5",
+   "currency": "CHF",
+   "out": "CHF 1.234,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "12345",
+   "currency": "CHF",
+   "out": "CHF 12.345"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-3",
+   "currency": "CHF",
+   "out": "CHF -3"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.5",
+   "currency": "CHF",
+   "out": "CHF 0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.125",
+   "currency": "CHF",
+   "out": "CHF 0,13"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234567.891",
+   "currency": "CHF",
+   "out": "CHF 1.234.567,89"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "19.99",
+   "currency": "CHF",
+   "out": "CHF 19,99"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1.005",
+   "currency": "CHF",
+   "out": "CHF 1,01"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-0.5",
+   "currency": "CHF",
+   "out": "CHF -0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0",
+   "currency": "BRL",
+   "out": "R$ 0"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1",
+   "currency": "BRL",
+   "out": "R$ 1"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234.5",
+   "currency": "BRL",
+   "out": "R$ 1.234,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "12345",
+   "currency": "BRL",
+   "out": "R$ 12.345"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-3",
+   "currency": "BRL",
+   "out": "R$ -3"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.5",
+   "currency": "BRL",
+   "out": "R$ 0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.125",
+   "currency": "BRL",
+   "out": "R$ 0,13"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234567.891",
+   "currency": "BRL",
+   "out": "R$ 1.234.567,89"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "19.99",
+   "currency": "BRL",
+   "out": "R$ 19,99"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1.005",
+   "currency": "BRL",
+   "out": "R$ 1,01"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-0.5",
+   "currency": "BRL",
+   "out": "R$ -0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0",
+   "currency": "KWD",
+   "out": "KWD 0"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1",
+   "currency": "KWD",
+   "out": "KWD 1"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234.5",
+   "currency": "KWD",
+   "out": "KWD 1.234,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "12345",
+   "currency": "KWD",
+   "out": "KWD 12.345"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-3",
+   "currency": "KWD",
+   "out": "KWD -3"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.5",
+   "currency": "KWD",
+   "out": "KWD 0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.125",
+   "currency": "KWD",
+   "out": "KWD 0,13"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234567.891",
+   "currency": "KWD",
+   "out": "KWD 1.234.567,89"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "19.99",
+   "currency": "KWD",
+   "out": "KWD 19,99"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1.005",
+   "currency": "KWD",
+   "out": "KWD 1,01"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-0.5",
+   "currency": "KWD",
+   "out": "KWD -0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0",
+   "currency": "CLF",
+   "out": "CLF 0"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1",
+   "currency": "CLF",
+   "out": "CLF 1"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234.5",
+   "currency": "CLF",
+   "out": "CLF 1.234,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "12345",
+   "currency": "CLF",
+   "out": "CLF 12.345"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-3",
+   "currency": "CLF",
+   "out": "CLF -3"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.5",
+   "currency": "CLF",
+   "out": "CLF 0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.125",
+   "currency": "CLF",
+   "out": "CLF 0,13"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234567.891",
+   "currency": "CLF",
+   "out": "CLF 1.234.567,89"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "19.99",
+   "currency": "CLF",
+   "out": "CLF 19,99"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1.005",
+   "currency": "CLF",
+   "out": "CLF 1,01"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-0.5",
+   "currency": "CLF",
+   "out": "CLF -0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0",
+   "currency": "XYZ",
+   "out": "XYZ 0"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1",
+   "currency": "XYZ",
+   "out": "XYZ 1"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234.5",
+   "currency": "XYZ",
+   "out": "XYZ 1.234,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "12345",
+   "currency": "XYZ",
+   "out": "XYZ 12.345"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-3",
+   "currency": "XYZ",
+   "out": "XYZ -3"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.5",
+   "currency": "XYZ",
+   "out": "XYZ 0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.125",
+   "currency": "XYZ",
+   "out": "XYZ 0,13"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234567.891",
+   "currency": "XYZ",
+   "out": "XYZ 1.234.567,89"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "19.99",
+   "currency": "XYZ",
+   "out": "XYZ 19,99"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1.005",
+   "currency": "XYZ",
+   "out": "XYZ 1,01"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-0.5",
+   "currency": "XYZ",
+   "out": "XYZ -0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0",
+   "currency": "usd",
+   "out": "US$ 0"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1",
+   "currency": "usd",
+   "out": "US$ 1"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234.5",
+   "currency": "usd",
+   "out": "US$ 1.234,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "12345",
+   "currency": "usd",
+   "out": "US$ 12.345"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-3",
+   "currency": "usd",
+   "out": "US$ -3"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.5",
+   "currency": "usd",
+   "out": "US$ 0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.125",
+   "currency": "usd",
+   "out": "US$ 0,13"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234567.891",
+   "currency": "usd",
+   "out": "US$ 1.234.567,89"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "19.99",
+   "currency": "usd",
+   "out": "US$ 19,99"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1.005",
+   "currency": "usd",
+   "out": "US$ 1,01"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-0.5",
+   "currency": "usd",
+   "out": "US$ -0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0",
+   "currency": "DEM",
+   "out": "DEM 0"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1",
+   "currency": "DEM",
+   "out": "DEM 1"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234.5",
+   "currency": "DEM",
+   "out": "DEM 1.234,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "12345",
+   "currency": "DEM",
+   "out": "DEM 12.345"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-3",
+   "currency": "DEM",
+   "out": "DEM -3"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.5",
+   "currency": "DEM",
+   "out": "DEM 0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.125",
+   "currency": "DEM",
+   "out": "DEM 0,13"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234567.891",
+   "currency": "DEM",
+   "out": "DEM 1.234.567,89"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "19.99",
+   "currency": "DEM",
+   "out": "DEM 19,99"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1.005",
+   "currency": "DEM",
+   "out": "DEM 1,01"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-0.5",
+   "currency": "DEM",
+   "out": "DEM -0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0",
+   "currency": "INR",
+   "out": "₹ 0"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1",
+   "currency": "INR",
+   "out": "₹ 1"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234.5",
+   "currency": "INR",
+   "out": "₹ 1.234,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "12345",
+   "currency": "INR",
+   "out": "₹ 12.345"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-3",
+   "currency": "INR",
+   "out": "₹ -3"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.5",
+   "currency": "INR",
+   "out": "₹ 0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.125",
+   "currency": "INR",
+   "out": "₹ 0,13"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234567.891",
+   "currency": "INR",
+   "out": "₹ 1.234.567,89"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "19.99",
+   "currency": "INR",
+   "out": "₹ 19,99"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1.005",
+   "currency": "INR",
+   "out": "₹ 1,01"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-0.5",
+   "currency": "INR",
+   "out": "₹ -0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0",
+   "currency": "CAD",
+   "out": "C$ 0"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1",
+   "currency": "CAD",
+   "out": "C$ 1"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234.5",
+   "currency": "CAD",
+   "out": "C$ 1.234,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "12345",
+   "currency": "CAD",
+   "out": "C$ 12.345"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-3",
+   "currency": "CAD",
+   "out": "C$ -3"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.5",
+   "currency": "CAD",
+   "out": "C$ 0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.125",
+   "currency": "CAD",
+   "out": "C$ 0,13"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234567.891",
+   "currency": "CAD",
+   "out": "C$ 1.234.567,89"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "19.99",
+   "currency": "CAD",
+   "out": "C$ 19,99"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1.005",
+   "currency": "CAD",
+   "out": "C$ 1,01"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-0.5",
+   "currency": "CAD",
+   "out": "C$ -0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0",
+   "currency": "AUD",
+   "out": "AU$ 0"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1",
+   "currency": "AUD",
+   "out": "AU$ 1"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234.5",
+   "currency": "AUD",
+   "out": "AU$ 1.234,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "12345",
+   "currency": "AUD",
+   "out": "AU$ 12.345"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-3",
+   "currency": "AUD",
+   "out": "AU$ -3"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.5",
+   "currency": "AUD",
+   "out": "AU$ 0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.125",
+   "currency": "AUD",
+   "out": "AU$ 0,13"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234567.891",
+   "currency": "AUD",
+   "out": "AU$ 1.234.567,89"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "19.99",
+   "currency": "AUD",
+   "out": "AU$ 19,99"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1.005",
+   "currency": "AUD",
+   "out": "AU$ 1,01"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-0.5",
+   "currency": "AUD",
+   "out": "AU$ -0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0",
+   "currency": "MXN",
+   "out": "MX$ 0"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1",
+   "currency": "MXN",
+   "out": "MX$ 1"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234.5",
+   "currency": "MXN",
+   "out": "MX$ 1.234,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "12345",
+   "currency": "MXN",
+   "out": "MX$ 12.345"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-3",
+   "currency": "MXN",
+   "out": "MX$ -3"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.5",
+   "currency": "MXN",
+   "out": "MX$ 0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.125",
+   "currency": "MXN",
+   "out": "MX$ 0,13"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234567.891",
+   "currency": "MXN",
+   "out": "MX$ 1.234.567,89"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "19.99",
+   "currency": "MXN",
+   "out": "MX$ 19,99"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1.005",
+   "currency": "MXN",
+   "out": "MX$ 1,01"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-0.5",
+   "currency": "MXN",
+   "out": "MX$ -0,50"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0",
+   "currency": "ab",
+   "out": "0 ab"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1",
+   "currency": "ab",
+   "out": "1 ab"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234.5",
+   "currency": "ab",
+   "out": "1234.5 ab"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "12345",
+   "currency": "ab",
+   "out": "12345 ab"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-3",
+   "currency": "ab",
+   "out": "-3 ab"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.5",
+   "currency": "ab",
+   "out": "0.5 ab"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.125",
+   "currency": "ab",
+   "out": "0.125 ab"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234567.891",
+   "currency": "ab",
+   "out": "1234567.891 ab"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "19.99",
+   "currency": "ab",
+   "out": "19.99 ab"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1.005",
+   "currency": "ab",
+   "out": "1.005 ab"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-0.5",
+   "currency": "ab",
+   "out": "-0.5 ab"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0",
+   "currency": "ABCD",
+   "out": "0 ABCD"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1",
+   "currency": "ABCD",
+   "out": "1 ABCD"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234.5",
+   "currency": "ABCD",
+   "out": "1234.5 ABCD"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "12345",
+   "currency": "ABCD",
+   "out": "12345 ABCD"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-3",
+   "currency": "ABCD",
+   "out": "-3 ABCD"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.5",
+   "currency": "ABCD",
+   "out": "0.5 ABCD"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.125",
+   "currency": "ABCD",
+   "out": "0.125 ABCD"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234567.891",
+   "currency": "ABCD",
+   "out": "1234567.891 ABCD"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "19.99",
+   "currency": "ABCD",
+   "out": "19.99 ABCD"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1.005",
+   "currency": "ABCD",
+   "out": "1.005 ABCD"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-0.5",
+   "currency": "ABCD",
+   "out": "-0.5 ABCD"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0",
+   "currency": "€",
+   "out": "0 €"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1",
+   "currency": "€",
+   "out": "1 €"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234.5",
+   "currency": "€",
+   "out": "1234.5 €"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "12345",
+   "currency": "€",
+   "out": "12345 €"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-3",
+   "currency": "€",
+   "out": "-3 €"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.5",
+   "currency": "€",
+   "out": "0.5 €"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "0.125",
+   "currency": "€",
+   "out": "0.125 €"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1234567.891",
+   "currency": "€",
+   "out": "1234567.891 €"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "19.99",
+   "currency": "€",
+   "out": "19.99 €"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "1.005",
+   "currency": "€",
+   "out": "1.005 €"
+  },
+  {
+   "lang": "nl",
+   "kind": "currency",
+   "n": "-0.5",
+   "currency": "€",
+   "out": "-0.5 €"
+  },
+  {
+   "lang": "nl",
+   "kind": "monthYear",
+   "date": "2026-01-05",
+   "out": "januari 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDay",
+   "date": "2026-01-05",
+   "out": "5 jan"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDayYear",
+   "date": "2026-01-05",
+   "out": "5 jan 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "monthYear",
+   "date": "2026-02-28",
+   "out": "februari 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDay",
+   "date": "2026-02-28",
+   "out": "28 feb"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDayYear",
+   "date": "2026-02-28",
+   "out": "28 feb 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "monthYear",
+   "date": "2026-03-01",
+   "out": "maart 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDay",
+   "date": "2026-03-01",
+   "out": "1 mrt"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDayYear",
+   "date": "2026-03-01",
+   "out": "1 mrt 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "monthYear",
+   "date": "2026-04-30",
+   "out": "april 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDay",
+   "date": "2026-04-30",
+   "out": "30 apr"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDayYear",
+   "date": "2026-04-30",
+   "out": "30 apr 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "monthYear",
+   "date": "2026-05-31",
+   "out": "mei 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDay",
+   "date": "2026-05-31",
+   "out": "31 mei"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDayYear",
+   "date": "2026-05-31",
+   "out": "31 mei 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "monthYear",
+   "date": "2026-06-15",
+   "out": "juni 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDay",
+   "date": "2026-06-15",
+   "out": "15 jun"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDayYear",
+   "date": "2026-06-15",
+   "out": "15 jun 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "monthYear",
+   "date": "2026-07-04",
+   "out": "juli 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDay",
+   "date": "2026-07-04",
+   "out": "4 jul"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDayYear",
+   "date": "2026-07-04",
+   "out": "4 jul 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "monthYear",
+   "date": "2026-08-09",
+   "out": "augustus 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDay",
+   "date": "2026-08-09",
+   "out": "9 aug"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDayYear",
+   "date": "2026-08-09",
+   "out": "9 aug 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "monthYear",
+   "date": "2026-09-30",
+   "out": "september 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDay",
+   "date": "2026-09-30",
+   "out": "30 sep"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDayYear",
+   "date": "2026-09-30",
+   "out": "30 sep 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "monthYear",
+   "date": "2026-10-10",
+   "out": "oktober 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDay",
+   "date": "2026-10-10",
+   "out": "10 okt"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDayYear",
+   "date": "2026-10-10",
+   "out": "10 okt 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "monthYear",
+   "date": "2026-11-11",
+   "out": "november 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDay",
+   "date": "2026-11-11",
+   "out": "11 nov"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDayYear",
+   "date": "2026-11-11",
+   "out": "11 nov 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "monthYear",
+   "date": "2026-12-25",
+   "out": "december 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDay",
+   "date": "2026-12-25",
+   "out": "25 dec"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDayYear",
+   "date": "2026-12-25",
+   "out": "25 dec 2026"
+  },
+  {
+   "lang": "nl",
+   "kind": "monthYear",
+   "date": "1999-04-01",
+   "out": "april 1999"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDay",
+   "date": "1999-04-01",
+   "out": "1 apr"
+  },
+  {
+   "lang": "nl",
+   "kind": "shortDayYear",
+   "date": "1999-04-01",
+   "out": "1 apr 1999"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "US",
+   "out": "Verenigde Staten"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "GB",
+   "out": "Verenigd Koninkrijk"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "DE",
+   "out": "Duitsland"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "FR",
+   "out": "Frankrijk"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "BR",
+   "out": "Brazilië"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "JP",
+   "out": "Japan"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "XK",
+   "out": "Kosovo"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "ZZ",
+   "out": "onbekend gebied"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "419",
+   "out": "Latijns-Amerika"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "001",
+   "out": "wereld"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "999",
+   "out": "999"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "us",
+   "out": "us"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "Us",
+   "out": "Us"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "",
+   "out": ""
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "USA",
+   "out": "USA"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "AA",
+   "out": "AA"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "CW",
+   "out": "Curaçao"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "HK",
+   "out": "Hongkong SAR van China"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "MK",
+   "out": "Noord-Macedonië"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "CI",
+   "out": "Ivoorkust"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "TR",
+   "out": "Turkije"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "CZ",
+   "out": "Tsjechië"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "SZ",
+   "out": "Eswatini"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "PS",
+   "out": "Palestijnse gebieden"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "MM",
+   "out": "Myanmar (Birma)"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "TL",
+   "out": "Oost-Timor"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "CV",
+   "out": "Kaapverdië"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "EU",
+   "out": "Europese Unie"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "UN",
+   "out": "Verenigde Naties"
+  },
+  {
+   "lang": "nl",
+   "kind": "region",
+   "code": "QO",
+   "out": "overig Oceanië"
   }
  ]
 }

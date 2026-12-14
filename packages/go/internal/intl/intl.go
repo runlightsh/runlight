@@ -1,5 +1,5 @@
 // Package intl is the pieces of JavaScript's Intl the email reports use, for
-// the dashboard's languages (en, de, es, fr, and pt): Intl.NumberFormat for
+// the dashboard's languages (en, de, es, fr, pt, and nl): Intl.NumberFormat for
 // counts, percents, one decimal place, and currencies, Intl.DateTimeFormat
 // for a month and year or a short day, and Intl.DisplayNames for regions.
 // Region names and how currencies are written come from intl.json, written
@@ -38,15 +38,16 @@ func load() {
 }
 
 var (
-	group   = map[string]string{"en": ",", "de": ".", "es": ".", "fr": " ", "pt": "\u00a0"}
-	decimal = map[string]string{"en": ".", "de": ",", "es": ",", "fr": ",", "pt": ","}
-	percent = map[string][2]string{"en": {"", "%"}, "de": {"", " %"}, "es": {"", " %"}, "fr": {"", " %"}, "pt": {"", "%"}}
+	group   = map[string]string{"en": ",", "de": ".", "es": ".", "fr": " ", "pt": "\u00a0", "nl": "."}
+	decimal = map[string]string{"en": ".", "de": ",", "es": ",", "fr": ",", "pt": ",", "nl": ","}
+	percent = map[string][2]string{"en": {"", "%"}, "de": {"", " %"}, "es": {"", " %"}, "fr": {"", " %"}, "pt": {"", "%"}, "nl": {"", "%"}}
 	months  = map[string][]string{
 		"en": {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"},
 		"de": {"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"},
 		"es": {"enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"},
 		"fr": {"janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"},
 		"pt": {"janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"},
+		"nl": {"januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"},
 	}
 	shortMonths = map[string][]string{
 		"en": {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"},
@@ -54,6 +55,7 @@ var (
 		"es": {"ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"},
 		"fr": {"janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."},
 		"pt": {"jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."},
+		"nl": {"jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"},
 	}
 	// datePatterns are { month: "long", year: "numeric" }, then { month: "short", day: "numeric" } without and with the year.
 	// {n} is the month as two digits, which Portugal's Portuguese writes in place of its short name.
@@ -63,6 +65,7 @@ var (
 		"es": {"{M} de {y}", "{d} {m}", "{d} {m} {y}"},
 		"fr": {"{M} {y}", "{d} {m}", "{d} {m} {y}"},
 		"pt": {"{M} de {y}", "{d}/{n}", "{d}/{n}/{y}"},
+		"nl": {"{M} {y}", "{d} {m}", "{d} {m} {y}"},
 	}
 )
 
@@ -126,7 +129,7 @@ func Currency(lang string, n float64, currency string, maxFraction int, fallback
 	code := strings.ToUpper(currency)
 	loaded.Do(load)
 	before, after, digits := "", " "+code, 2
-	if lang == "en" {
+	if lang == "en" || lang == "nl" {
 		before, after = code+" ", ""
 	}
 	if f, ok := table.Currencies[lang][code]; ok && len(f) == 3 {
@@ -136,7 +139,15 @@ func Currency(lang string, n float64, currency string, maxFraction int, fallback
 			digits = int(d)
 		}
 	}
-	return before + Number(lang, n, min(digits, maxFraction), maxFraction) + after
+	amount, negative := strings.CutPrefix(Number(lang, n, min(digits, maxFraction), maxFraction), "-")
+	if !negative {
+		return before + amount + after
+	}
+	// Dutch writes the minus after the currency ("€ -12,00"); the others before it ("-€12.00", "-12,00 €").
+	if lang == "nl" {
+		return before + "-" + amount + after
+	}
+	return "-" + before + amount + after
 }
 
 // MonthYear is a date, YYYY-MM-DD, as { month: "long", year: "numeric" } writes it.

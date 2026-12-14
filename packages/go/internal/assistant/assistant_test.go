@@ -186,7 +186,7 @@ func TestAcknowledgementsMatch(t *testing.T) {
 }
 
 func TestThanksGetsAShortReplyWithoutTheModelOrTheTools(t *testing.T) {
-	for _, text := range []string{"Thanks!", "thank you", "Thanks!! 🙏", "ok", "Great, thanks.", "👍", "merci beaucoup", "Danke schön!", "valeu"} {
+	for _, text := range []string{"Thanks!", "thank you", "Thanks!! 🙏", "ok", "Great, thanks.", "👍", "merci beaucoup", "Danke schön!", "valeu", "Bedankt!", "dank je wel", "Oké"} {
 		if _, ok := Acknowledgement(text, "en"); !ok {
 			t.Errorf("%q is thanks", text)
 		}
@@ -198,6 +198,9 @@ func TestThanksGetsAShortReplyWithoutTheModelOrTheTools(t *testing.T) {
 	}
 	if reply, _ := Acknowledgement("merci", "fr"); !strings.Contains(reply, "plaisir") {
 		t.Errorf("French thanks got %q", reply)
+	}
+	if reply, _ := Acknowledgement("dank u wel", "nl"); !strings.Contains(reply, "Graag gedaan") {
+		t.Errorf("Dutch thanks got %q", reply)
 	}
 }
 

@@ -278,7 +278,9 @@ final class AssistantTest {
             "👍",
             "merci beaucoup",
             "Danke schön!",
-            "valeu")) {
+            "valeu",
+            "Dank je wel!",
+            "oké, helder")) {
       assertNotNull(Assistant.acknowledgement(text, "en"), text);
     }
     for (String text :
@@ -290,6 +292,9 @@ final class AssistantTest {
       assertNull(Assistant.acknowledgement(text, "en"), text);
     }
     assertTrue(Assistant.acknowledgement("merci", "fr").contains("plaisir"));
+    assertEquals(
+        "Graag gedaan. Vraag me gerust nog iets over je statistieken.",
+        Assistant.acknowledgement("bedankt", "nl"));
   }
 
   @Test

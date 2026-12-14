@@ -12,14 +12,14 @@ import type { GoalRow } from "../packages/sdk/src/store.js";
 const dir = new URL("../packages/php/tests/fixtures/", import.meta.url);
 mkdirSync(dir, { recursive: true });
 
-const LANGS = ["en", "de", "es", "fr", "pt"];
+const LANGS = ["en", "de", "es", "fr", "pt", "nl"];
 const DAY = 86_400_000;
 
 // ---------------------------------------------------------------- Intl pieces
 
 const numbers = [0, 1, 5, 999, 1000, 1234, 9999, 12345, 123456, 1234567, 0.5, 1.25, 1.35, 2.05, 2.5, 0.15, 1234.56, 99.95, 0.999];
 const ratios = [0, 0.001, 0.004, 0.005, 0.0049, 0.12, 0.125, 0.135, 0.5, 0.995, 1, 1.5, 12.345, 0.3333333333333333, 0.6666666666666666, 2 / 7];
-const money: Array<[number, string]> = [[12, "USD"], [12.5, "EUR"], [1234.5, "GBP"], [3, "JPY"], [1500, "CAD"], [0.99, "BRL"], [7, "CHF"], [12.5, "usd"], [5, "US"], [5, "XYZ"]];
+const money: Array<[number, string]> = [[12, "USD"], [12.5, "EUR"], [1234.5, "GBP"], [3, "JPY"], [1500, "CAD"], [0.99, "BRL"], [7, "CHF"], [12.5, "usd"], [5, "US"], [5, "XYZ"], [-12, "EUR"], [-1234.5, "EUR"], [-0.99, "USD"], [-1234567.89, "JPY"]];
 const days: string[] = [];
 for (let t = Date.UTC(2025, 11, 1); t <= Date.UTC(2027, 0, 31); t += DAY) days.push(new Date(t).toISOString().slice(0, 10));
 const codes: string[] = ["", "gb", "T1", "A1", "XX", "ZZ", "EU", "UN", "QO", "001", "419"];

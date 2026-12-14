@@ -68,6 +68,8 @@ final class AssistantTest extends TestCase
             $this->assertNull(Assistant::acknowledgement($text, 'en'), $text);
         }
         $this->assertMatchesRegularExpression('/plaisir/', (string) Assistant::acknowledgement('merci', 'fr'));
+        $this->assertSame('Graag gedaan. Vraag me gerust nog iets over je statistieken.', Assistant::acknowledgement('Dank je wel!', 'nl'));
+        $this->assertNull(Assistant::acknowledgement('Bedankt, en vorige week?', 'nl'));
     }
 
     public function testEachRequestHasTheTimeLeftAndTheDeadlineStopsTheRest(): void

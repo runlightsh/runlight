@@ -94,7 +94,7 @@ func PluralForm(lang string, n float64) string {
 	}
 	million := v == 0 && i != 0 && math.Mod(i, 1_000_000) == 0
 	switch lang {
-	case "en", "de":
+	case "en", "de", "nl":
 		if i == 1 && v == 0 {
 			return "one"
 		}

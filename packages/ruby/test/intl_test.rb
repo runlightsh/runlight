@@ -36,4 +36,16 @@ class IntlTest < Minitest::Test
     end
     assert_empty failures, failures.first(20).join("\n")
   end
+
+  # Dutch puts the minus between the symbol and the amount, where the other languages put it first.
+  def test_dutch_writes_the_minus_after_the_symbol
+    assert_equal "€\u00a0-1.234.567,89", Runlight::Intl.currency("nl", -1_234_567.891, "EUR", 2)
+    assert_equal "US$\u00a0-12,50", Runlight::Intl.currency("nl", -12.5, "USD", 2)
+    assert_equal "XYZ\u00a0-3", Runlight::Intl.currency("nl", -3, "XYZ", 0)
+    assert_equal "€\u00a0-0", Runlight::Intl.currency("nl", -0.0, "EUR", 0)
+    assert_equal "-€1,234,567.89", Runlight::Intl.currency("en", -1_234_567.891, "EUR", 2)
+    assert_equal "1.234.567,891", Runlight::Intl.number("nl", 1_234_567.891)
+    assert_equal "-12%", Runlight::Intl.percent("nl", -0.12)
+    assert_equal "5 mrt 2026", Runlight::Intl.short_day("nl", "2026-03-05", true)
+  end
 end

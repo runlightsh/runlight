@@ -527,7 +527,7 @@ async fn tool_text(name: Option<&Value>, args: &Value, read_api: &dyn ApiRead) -
 /// JavaScript's `\s`, spelled out.
 fn thanks() -> &'static regex::Regex {
     uni_re!(
-        r"(?i)^(?:(?:thanks|thank you|thank you so much|thanks a lot|thx|ty|cheers|ok|okay|great|cool|nice|perfect|awesome|got it|good|merci|merci beaucoup|super|parfait|d'accord|gracias|muchas gracias|vale|genial|perfecto|danke|danke schön|vielen dank|prima|alles klar|obrigado|obrigada|valeu|ótimo|beleza)[\t\n\x0B\x0C\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}!.,]*)+$"
+        r"(?i)^(?:(?:thanks|thank you|thank you so much|thanks a lot|thx|ty|cheers|ok|okay|great|cool|nice|perfect|awesome|got it|good|merci|merci beaucoup|super|parfait|d'accord|gracias|muchas gracias|vale|genial|perfecto|danke|danke schön|vielen dank|prima|alles klar|obrigado|obrigada|valeu|ótimo|beleza|bedankt|dank je|dank je wel|dankjewel|dank u|dank u wel|oké|helder)[\t\n\x0B\x0C\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}!.,]*)+$"
     )
 }
 
@@ -537,6 +537,7 @@ fn welcome(language: &str) -> &'static str {
         "es" => "De nada. Pregúntame lo que quieras sobre tus estadísticas.",
         "de" => "Gern geschehen. Frag mich gern noch etwas zu deinen Statistiken.",
         "pt" => "De nada. Pergunta o que quiseres sobre as tuas estatísticas.",
+        "nl" => "Graag gedaan. Vraag me gerust nog iets over je statistieken.",
         _ => "You're welcome. Ask me anything else about your stats.",
     }
 }

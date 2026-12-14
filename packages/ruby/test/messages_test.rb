@@ -48,4 +48,11 @@ class MessagesTest < Minitest::Test
     assert_equal "many", Messages.plural("fr", 1_000_000)
     assert_equal "other", Messages.plural("en", 0)
   end
+
+  def test_dutch_counts_only_one_as_one
+    assert_equal "one", Messages.plural("nl", 1)
+    assert_equal "other", Messages.plural("nl", 0)
+    assert_equal "other", Messages.plural("nl", 1.5)
+    assert_equal "other", Messages.plural("nl", 1_000_000)
+  end
 end

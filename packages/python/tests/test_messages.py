@@ -39,3 +39,10 @@ def test_french_counts_zero_as_one() -> None:
     assert plural("fr", 1.5) == "one"
     assert plural("fr", 1_000_000) == "many"
     assert plural("en", 0) == "other"
+
+
+def test_dutch_counts_as_english_does() -> None:
+    assert plural("nl", 1) == "one"
+    assert plural("nl", 0) == "other"
+    assert plural("nl", 1.5) == "other"
+    assert plural("nl", 1_000_000) == "other"

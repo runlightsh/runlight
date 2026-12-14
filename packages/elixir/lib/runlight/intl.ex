@@ -1,7 +1,7 @@
 defmodule Runlight.Intl do
   @moduledoc false
   # Internal. The pieces of JavaScript's Intl the email reports use, for the
-  # dashboard's languages (en, de, es, fr, and pt), as Node's ICU writes them:
+  # dashboard's languages (en, de, es, fr, pt, and nl), as Node's ICU writes them:
   # Intl.NumberFormat for counts, percents, one decimal place, and currencies,
   # Intl.DateTimeFormat for a month and year or a short day, and
   # Intl.DisplayNames for region names. Elixir has no ICU, so what it would
@@ -20,7 +20,7 @@ defmodule Runlight.Intl do
   @data (fn ->
            raw = @path |> File.read!() |> JS.parse!()
 
-           for lang <- ~w(en de es fr pt), into: %{} do
+           for lang <- ~w(en de es fr pt nl), into: %{} do
              o = raw[lang]
 
              {lang,
@@ -33,6 +33,7 @@ defmodule Runlight.Intl do
                   for {code, c} <- JS.Object.to_list(o["currencies"]), into: %{} do
                     {code, {c["prefix"], c["suffix"], c["digits"]}}
                   end,
+                minus_first: o["minusFirst"],
                 other: {o["other"]["prefix"], o["other"]["suffix"]},
                 months: Enum.map(o["months"], &List.to_tuple/1) |> List.to_tuple(),
                 regions: o["regions"] |> JS.Object.to_list() |> Map.new()
@@ -88,7 +89,11 @@ defmodule Runlight.Intl do
             {String.replace(p, "{c}", code), String.replace(s, "{c}", code), 2}
         end
 
-      prefix <> number(lang, n, min(digits, max), max) <> suffix
+      # A minus goes before the prefix ("-€12"), or in Dutch after it ("€ -12").
+      case number(lang, n, min(digits, max), max) do
+        "-" <> amount when d.minus_first -> "-" <> prefix <> amount <> suffix
+        amount -> prefix <> amount <> suffix
+      end
     else
       "#{JS.string(n)} #{currency}"
     end
@@ -161,7 +166,11 @@ defmodule Runlight.Intl do
   end
 
   # The shortest decimal form of a double: its sign, its significant digits, and where the point goes.
-  defp decimal(n) when n == 0, do: {false, "0", 1}
+  # Zero keeps its sign, as ICU writes -0 as "-0": the float's sign bit tells -0.0 from 0.0.
+  defp decimal(n) when n == 0 do
+    <<sign::1, _::63>> = <<n::float>>
+    {sign == 1, "0", 1}
+  end
 
   defp decimal(n) do
     {digits, point} = JS.shortest(abs(n))

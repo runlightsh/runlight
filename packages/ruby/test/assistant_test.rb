@@ -74,6 +74,8 @@ class AssistantTest < Minitest::Test
       assert_nil Assistant.acknowledgement(text, "en"), text
     end
     assert_match(/plaisir/, Assistant.acknowledgement("merci", "fr").to_s)
+    assert_equal "Graag gedaan. Vraag me gerust nog iets over je statistieken.", Assistant.acknowledgement("Dank je wel!", "nl")
+    refute_nil Assistant.acknowledgement("oké, bedankt", "en")
   end
 
   def test_each_request_has_the_time_left_and_the_deadline_stops_the_rest

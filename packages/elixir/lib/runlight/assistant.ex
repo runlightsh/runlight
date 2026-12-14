@@ -269,7 +269,8 @@ defmodule Runlight.Assistant do
     "fr" => "Avec plaisir. Demandez-moi autre chose sur vos statistiques.",
     "es" => "De nada. Pregúntame lo que quieras sobre tus estadísticas.",
     "de" => "Gern geschehen. Frag mich gern noch etwas zu deinen Statistiken.",
-    "pt" => "De nada. Pergunta o que quiseres sobre as tuas estatísticas."
+    "pt" => "De nada. Pergunta o que quiseres sobre as tuas estatísticas.",
+    "nl" => "Graag gedaan. Vraag me gerust nog iets over je statistieken."
   }
 
   # Code points with Unicode 17's Extended_Pictographic property, as Node 24's /\p{Extended_Pictographic}/u has
@@ -306,7 +307,7 @@ defmodule Runlight.Assistant do
         welcome
 
       Regex.match?(
-        ~r/^(?:(?:thanks|thank you|thank you so much|thanks a lot|thx|ty|cheers|ok|okay|great|cool|nice|perfect|awesome|got it|good|merci|merci beaucoup|super|parfait|d'accord|gracias|muchas gracias|vale|genial|perfecto|danke|danke schön|vielen dank|prima|alles klar|obrigado|obrigada|valeu|ótimo|beleza)[\s!.,]*)+$/iu,
+        ~r/^(?:(?:thanks|thank you|thank you so much|thanks a lot|thx|ty|cheers|ok|okay|great|cool|nice|perfect|awesome|got it|good|merci|merci beaucoup|super|parfait|d'accord|gracias|muchas gracias|vale|genial|perfecto|danke|danke schön|vielen dank|prima|alles klar|obrigado|obrigada|valeu|ótimo|beleza|bedankt|dank je|dank je wel|dankjewel|dank u|dank u wel|oké|helder)[\s!.,]*)+$/iu,
         plain
       ) and not String.ends_with?(plain, "\n") ->
         welcome

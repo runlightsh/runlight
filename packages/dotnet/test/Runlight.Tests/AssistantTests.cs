@@ -115,7 +115,7 @@ public sealed class AssistantTests
     [Fact]
     public void Thanks_gets_a_short_reply_without_the_model_or_the_tools()
     {
-        foreach (string text in new[] { "Thanks!", "thank you", "Thanks!! \U0001F64F", "ok", "Great, thanks.", "\U0001F44D", "merci beaucoup", "Danke schön!", "valeu" })
+        foreach (string text in new[] { "Thanks!", "thank you", "Thanks!! \U0001F64F", "ok", "Great, thanks.", "\U0001F44D", "merci beaucoup", "Danke schön!", "valeu", "Bedankt!", "dank u wel", "OKÉ" })
         {
             Assert.NotNull(Assistant.Acknowledgement(text, "en"));
         }
@@ -124,6 +124,7 @@ public sealed class AssistantTests
             Assert.Null(Assistant.Acknowledgement(text, "en"));
         }
         Assert.Contains("plaisir", Assistant.Acknowledgement("merci", "fr"), StringComparison.Ordinal);
+        Assert.Equal("Graag gedaan. Vraag me gerust nog iets over je statistieken.", Assistant.Acknowledgement("dankjewel", "nl"));
     }
 
     [Fact]

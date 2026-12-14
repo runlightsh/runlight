@@ -81,6 +81,21 @@ final class ReportsTest extends TestCase
         self::assertSame([], $differ, "$lang region names");
     }
 
+    public function testDutchPutsTheMinusSignAfterTheCurrencyAsIntlDoes(): void
+    {
+        if (!class_exists(\NumberFormatter::class)) {
+            self::markTestSkipped('ext-intl is not loaded');
+        }
+        // As new Intl.NumberFormat("nl", { style: "currency", currency, maximumFractionDigits }) writes them in Node 24.
+        self::assertSame("€\u{A0}-1.234.567,89", Intl::currency('nl', -1234567.891, 'EUR', 2));
+        self::assertSame("KWD\u{A0}-1.234.567,891", Intl::currency('nl', -1234567.891, 'KWD', 3));
+        self::assertSame("JP¥\u{A0}-1.234.568", Intl::currency('nl', -1234567.891, 'JPY', 0));
+        self::assertSame("€\u{A0}-0,00", Intl::currency('nl', -0.0, 'EUR', 2));
+        self::assertSame("XYZ\u{A0}-5,00", Intl::currency('nl', -5.0, 'XYZ', 2));
+        self::assertSame('1.234', Intl::number('nl', 1234));
+        self::assertSame('5 mrt 2026', Intl::shortDay('nl', '2026-03-05', true));
+    }
+
     public function testReportPeriodsMatchForEveryZoneAndFrequency(): void
     {
         foreach (Fixture::load('reports')['periods'] as $case) {

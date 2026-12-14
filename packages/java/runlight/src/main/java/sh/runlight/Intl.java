@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 
 /**
  * The pieces of JavaScript's Intl the email reports use, for the dashboard's languages (en, de, es,
- * fr, and pt): Intl.NumberFormat for counts, percents, one decimal place, and money,
+ * fr, pt, and nl): Intl.NumberFormat for counts, percents, one decimal place, and money,
  * Intl.DateTimeFormat for a month and year or a short day, and Intl.DisplayNames for a region's
  * name. The JDK's own CLDR data is older than Node's and names some regions and currencies in other
  * words, so region names, currency symbols, and currency fraction digits come from intl.json, which
@@ -24,11 +24,11 @@ public final class Intl {
   private Intl() {}
 
   private static final Map<String, String> GROUP =
-      Map.of("en", ",", "de", ".", "es", ".", "fr", " ", "pt", "\u00a0");
+      Map.of("en", ",", "de", ".", "es", ".", "fr", " ", "pt", "\u00a0", "nl", ".");
   private static final Map<String, String> DECIMAL =
-      Map.of("en", ".", "de", ",", "es", ",", "fr", ",", "pt", ",");
+      Map.of("en", ".", "de", ",", "es", ",", "fr", ",", "pt", ",", "nl", ",");
   private static final Map<String, String> PERCENT =
-      Map.of("en", "%", "de", " %", "es", " %", "fr", " %", "pt", "%");
+      Map.of("en", "%", "de", " %", "es", " %", "fr", " %", "pt", "%", "nl", "%");
 
   private static final Map<String, List<String>> MONTHS =
       Map.of(
@@ -101,7 +101,21 @@ public final class Intl {
               "setembro",
               "outubro",
               "novembro",
-              "dezembro"));
+              "dezembro"),
+          "nl",
+          List.of(
+              "januari",
+              "februari",
+              "maart",
+              "april",
+              "mei",
+              "juni",
+              "juli",
+              "augustus",
+              "september",
+              "oktober",
+              "november",
+              "december"));
 
   private static final Map<String, List<String>> SHORT_MONTHS =
       Map.of(
@@ -122,7 +136,10 @@ public final class Intl {
           "pt",
           List.of(
               "jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.",
-              "nov.", "dez."));
+              "nov.", "dez."),
+          "nl",
+          List.of(
+              "jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"));
 
   /**
    * { month: "long", year: "numeric" }, then { month: "short", day: "numeric" } without and with
@@ -135,7 +152,8 @@ public final class Intl {
           "de", List.of("{M} {y}", "{d}. {m}", "{d}. {m} {y}"),
           "es", List.of("{M} de {y}", "{d} {m}", "{d} {m} {y}"),
           "fr", List.of("{M} {y}", "{d} {m}", "{d} {m} {y}"),
-          "pt", List.of("{M} de {y}", "{d}/{n}", "{d}/{n}/{y}"));
+          "pt", List.of("{M} de {y}", "{d}/{n}", "{d}/{n}/{y}"),
+          "nl", List.of("{M} {y}", "{d} {m}", "{d} {m} {y}"));
 
   private static final Pattern CODE = Pattern.compile("^[A-Za-z]{3}\\z");
   private static final Pattern REGION = Pattern.compile("^([A-Z]{2}|[0-9]{3})\\z");
@@ -230,6 +248,10 @@ public final class Intl {
     boolean negative = d < 0 || (d == 0 && 1 / d < 0);
     if (amount.startsWith("-")) {
       amount = amount.substring(1);
+    }
+    // Dutch writes the sign after the symbol ("€ -1,00"); the others before it ("-€1.00").
+    if (code.equals("nl")) {
+      return before + (negative ? "-" : "") + amount + after;
     }
     return (negative ? "-" : "") + before + amount + after;
   }

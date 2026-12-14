@@ -35,7 +35,7 @@ def test_reports_built_over_the_same_database_match_the_typescript_sdk(tmp_path:
     store.migrate()
     runlight = SimpleNamespace(store=store)
     cases = own("reports-store")["cases"]
-    assert len(cases) >= 30
+    assert len(cases) >= 42
     for case in cases:
         got = build_report(runlight, case["site"], case["frequency"], case["period"], case["lang"], case["links"])
         label = f"{case['site']['id']} {case['frequency']} {case['period']['key']} {case['lang']}"
@@ -94,7 +94,7 @@ def test_reports_render_as_the_typescript_sdk_renders_them_in_every_language(nam
         rl.collect(Request("https://example.com/runlight/e", "POST", headers, _js.dumps(hit["body"])))
     clock.now = case["at"]
     site = rl.site("default")
-    assert len(case["reports"]) == 12
+    assert len(case["reports"]) == 14
     for want in case["reports"]:
         where = f"{name}, {want['lang']} {want['frequency']}"
         assert last_period(want["frequency"], clock.now, case["timezone"]) == want["period"], where

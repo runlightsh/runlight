@@ -392,7 +392,7 @@ func toolText(ctx context.Context, name, args any, readAPI mcp.APIRead) toolOut 
 
 // thanks are words that only acknowledge an answer, in the dashboard's
 // languages; a message of nothing else gets a reply without the model.
-var thanks = regexp.MustCompile(`(?i)^(?:(?:thanks|thank you|thank you so much|thanks a lot|thx|ty|cheers|ok|okay|great|cool|nice|perfect|awesome|got it|good|merci|merci beaucoup|super|parfait|d'accord|gracias|muchas gracias|vale|genial|perfecto|danke|danke schön|vielen dank|prima|alles klar|obrigado|obrigada|valeu|ótimo|beleza)[` + js.Whitespace + `!.,]*)+$`)
+var thanks = regexp.MustCompile(`(?i)^(?:(?:thanks|thank you|thank you so much|thanks a lot|thx|ty|cheers|ok|okay|great|cool|nice|perfect|awesome|got it|good|merci|merci beaucoup|super|parfait|d'accord|gracias|muchas gracias|vale|genial|perfecto|danke|danke schön|vielen dank|prima|alles klar|obrigado|obrigada|valeu|ótimo|beleza|bedankt|dank je|dank je wel|dankjewel|dank u|dank u wel|oké|helder)[` + js.Whitespace + `!.,]*)+$`)
 
 var welcome = map[string]string{
 	"en": "You're welcome. Ask me anything else about your stats.",
@@ -400,6 +400,7 @@ var welcome = map[string]string{
 	"es": "De nada. Pregúntame lo que quieras sobre tus estadísticas.",
 	"de": "Gern geschehen. Frag mich gern noch etwas zu deinen Statistiken.",
 	"pt": "De nada. Pergunta o que quiseres sobre as tuas estatísticas.",
+	"nl": "Graag gedaan. Vraag me gerust nog iets over je statistieken.",
 }
 
 // Acknowledgement is a short reply to a message that only says thanks or

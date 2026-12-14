@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Runlight;
 
 /**
- * The pieces of JavaScript's Intl the email reports use, for the dashboard's languages (en, de, es, fr, and
- * pt), written out so they read the same with or without ext-intl: Intl.NumberFormat for counts, percents,
+ * The pieces of JavaScript's Intl the email reports use, for the dashboard's languages (en, de, es, fr, pt,
+ * and nl), written out so they read the same with or without ext-intl: Intl.NumberFormat for counts, percents,
  * and one decimal place, and Intl.DateTimeFormat for a month and year or a short day. Region names and
  * currencies come from ext-intl's ICU when it is loaded, as Node's come from its own ICU; without it a
  * region stays its code and a currency is written as the amount and its code.
@@ -16,9 +16,9 @@ namespace Runlight;
  */
 final class Intl
 {
-    private const GROUP = ['en' => ',', 'de' => '.', 'es' => '.', 'fr' => "\u{202F}", 'pt' => "\u{A0}"];
-    private const DECIMAL = ['en' => '.', 'de' => ',', 'es' => ',', 'fr' => ',', 'pt' => ','];
-    private const PERCENT = ['en' => '%s%%', 'de' => "%s\u{A0}%%", 'es' => "%s\u{A0}%%", 'fr' => "%s\u{A0}%%", 'pt' => '%s%%'];
+    private const GROUP = ['en' => ',', 'de' => '.', 'es' => '.', 'fr' => "\u{202F}", 'pt' => "\u{A0}", 'nl' => '.'];
+    private const DECIMAL = ['en' => '.', 'de' => ',', 'es' => ',', 'fr' => ',', 'pt' => ',', 'nl' => ','];
+    private const PERCENT = ['en' => '%s%%', 'de' => "%s\u{A0}%%", 'es' => "%s\u{A0}%%", 'fr' => "%s\u{A0}%%", 'pt' => '%s%%', 'nl' => '%s%%'];
 
     private const MONTHS = [
         'en' => ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
@@ -26,6 +26,7 @@ final class Intl
         'es' => ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'],
         'fr' => ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'],
         'pt' => ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'],
+        'nl' => ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'],
     ];
     private const SHORT_MONTHS = [
         'en' => ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
@@ -33,6 +34,7 @@ final class Intl
         'es' => ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'],
         'fr' => ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'],
         'pt' => ['jan.', 'fev.', 'mar.', 'abr.', 'mai.', 'jun.', 'jul.', 'ago.', 'set.', 'out.', 'nov.', 'dez.'],
+        'nl' => ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'],
     ];
     /**
      * { month: "long", year: "numeric" }, then { month: "short", day: "numeric" } without and with the year. {n} is
@@ -44,6 +46,7 @@ final class Intl
         'es' => ['{M} de {y}', '{d} {m}', '{d} {m} {y}'],
         'fr' => ['{M} {y}', '{d} {m}', '{d} {m} {y}'],
         'pt' => ['{M} de {y}', '{d}/{n}', '{d}/{n}/{y}'],
+        'nl' => ['{M} {y}', '{d} {m}', '{d} {m} {y}'],
     ];
 
     private static function lang(string $lang): string
@@ -84,7 +87,9 @@ final class Intl
 
     /**
      * new Intl.NumberFormat(lang, { style: "currency", currency, maximumFractionDigits }).format(n), or
-     * `${n} ${currency}` where Intl throws (a currency code that is not three letters).
+     * `${n} ${currency}` where Intl throws (a currency code that is not three letters). Without ext-intl the code
+     * goes first in English and Dutch, as Intl puts their currency first, and Dutch keeps the minus sign after
+     * it, as Intl does ("€ -12,00").
      */
     public static function currency(string $lang, int|float $n, string $currency, int $maxFraction): string
     {
@@ -110,7 +115,7 @@ final class Intl
             }
         }
         $amount = self::number($lang, $n, min(2, $maxFraction), $maxFraction);
-        return $lang === 'en' ? "$code\u{A0}$amount" : "$amount\u{A0}$code";
+        return $lang === 'en' || $lang === 'nl' ? "$code\u{A0}$amount" : "$amount\u{A0}$code";
     }
 
     /** A date, YYYY-MM-DD, as { month: "long", year: "numeric" } writes it. */

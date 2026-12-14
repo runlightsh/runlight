@@ -86,7 +86,7 @@ final class Messages
      * number is first written with at most three decimals (rounding half away from zero), and its integer
      * digits i and visible decimals v are read from that. Any other language answers "other".
      *
-     * - en, de: one when i = 1 and v = 0
+     * - en, de, nl: one when i = 1 and v = 0
      * - es, pt (Portugal's): one when n = 1; many when i is a non-zero multiple of a million and v = 0
      * - fr: one when i is 0 or 1; many as in es
      */
@@ -101,6 +101,7 @@ final class Messages
         switch ($lang) {
             case 'en':
             case 'de':
+            case 'nl':
                 return $i === '1' && $v === 0 ? 'one' : 'other';
             case 'es':
             case 'pt':

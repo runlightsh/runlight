@@ -53,7 +53,7 @@ final class Assistant
     private const TOO_LONG = 'That question took too long to answer. Try asking something narrower.';
 
     /** Words that only acknowledge an answer, in the dashboard's languages; a message of nothing else gets a reply without the model. */
-    private const THANKS = '/^(?:(?:thanks|thank you|thank you so much|thanks a lot|thx|ty|cheers|ok|okay|great|cool|nice|perfect|awesome|got it|good|merci|merci beaucoup|super|parfait|d\'accord|gracias|muchas gracias|vale|genial|perfecto|danke|danke schön|vielen dank|prima|alles klar|obrigado|obrigada|valeu|ótimo|beleza)[' . Js::SPACE . '!.,]*)+$/iuD';
+    private const THANKS = '/^(?:(?:thanks|thank you|thank you so much|thanks a lot|thx|ty|cheers|ok|okay|great|cool|nice|perfect|awesome|got it|good|merci|merci beaucoup|super|parfait|d\'accord|gracias|muchas gracias|vale|genial|perfecto|danke|danke schön|vielen dank|prima|alles klar|obrigado|obrigada|valeu|ótimo|beleza|bedankt|dank je|dank je wel|dankjewel|dank u|dank u wel|oké|helder)[' . Js::SPACE . '!.,]*)+$/iuD';
 
     private const WELCOME = [
         'en' => "You're welcome. Ask me anything else about your stats.",
@@ -61,6 +61,7 @@ final class Assistant
         'es' => 'De nada. Pregúntame lo que quieras sobre tus estadísticas.',
         'de' => 'Gern geschehen. Frag mich gern noch etwas zu deinen Statistiken.',
         'pt' => 'De nada. Pergunta o que quiseres sobre as tuas estatísticas.',
+        'nl' => 'Graag gedaan. Vraag me gerust nog iets over je statistieken.',
     ];
 
     /** @return array{id: string, name: string, protocol: string, baseUrl: string, model: string, key: string}|null */

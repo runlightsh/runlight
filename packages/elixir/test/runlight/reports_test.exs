@@ -61,6 +61,24 @@ defmodule Runlight.ReportsTest do
     end
   end
 
+  # Intl puts a no-break space between an amount and its currency.
+  test "a negative amount's minus goes before the currency, or in Dutch after it" do
+    assert Intl.currency("en", -12, "EUR", 0) == "-€12"
+    assert Intl.currency("de", -1234.5, "EUR", 2) == "-1.234,50\u00A0€"
+    assert Intl.currency("nl", -1234.5, "EUR", 2) == "€\u00A0-1.234,50"
+    assert Intl.currency("nl", -1_234_567.891, "KWD", 3) == "KWD\u00A0-1.234.567,891"
+    assert Intl.currency("nl", -5, "XYZ", 0) == "XYZ\u00A0-5"
+    # Negative zero keeps its minus, as in Node.
+    assert Intl.currency("en", -0.0, "EUR", 2) == "-€0.00"
+    assert Intl.currency("en", -0.0, "EUR", 0) == "-€0"
+    assert Intl.currency("nl", -0.0, "EUR", 2) == "€\u00A0-0,00"
+    assert Intl.currency("en", 0.0, "EUR", 2) == "€0.00"
+    assert Intl.number("en", -0.0) == "-0"
+    assert Intl.percent("nl", -0.0) == "-0%"
+    assert Intl.number("nl", 1234) == "1.234"
+    assert Intl.percent("nl", -0.12) == "-12%"
+  end
+
   test "periods match for every zone and frequency", %{fixture: f} do
     for c <- f["periods"] do
       assert period_obj(Reports.last_period(c["frequency"], c["now"], c["zone"])) == c["period"], JS.stringify(c)

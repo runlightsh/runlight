@@ -57,6 +57,22 @@ class IntlTest {
   }
 
   @Test
+  void dutchWritesTheMinusAfterTheCurrencySymbol() {
+    assertEquals("€\u00a0-1.234.567,89", Intl.currency("nl", -1234567.891, "EUR", 2));
+    assertEquals("€\u00a0-0,00", Intl.currency("nl", -0.0, "EUR", 2));
+    assertEquals("€\u00a012", Intl.currency("nl", 12L, "EUR", 0));
+    assertEquals("US$\u00a0-1.234.567,89", Intl.currency("nl", -1234567.891, "USD", 2));
+    assertEquals("KWD\u00a0-3", Intl.currency("nl", -3L, "KWD", 0));
+    assertEquals("XYZ\u00a0-12,50", Intl.currency("nl", -12.5, "XYZ", 2));
+    assertEquals("1.234", Intl.number("nl", 1234L));
+    assertEquals("-1.234.567,891", Intl.number("nl", -1234567.891));
+    assertEquals("-12%", Intl.percent("nl", -0.12));
+    assertEquals("maart 2026", Intl.monthYear("nl", "2026-03-05"));
+    assertEquals("5 mrt", Intl.shortDay("nl", "2026-03-05", false));
+    assertEquals("5 mrt 2026", Intl.shortDay("nl", "2026-03-05", true));
+  }
+
+  @Test
   void numbersPercentsDatesCurrenciesAndRegionsMatchTheReportsFixture() {
     for (Map<String, Object> set : Fixtures.cases(Fixtures.load("reports"), "intl")) {
       String lang = (String) set.get("lang");

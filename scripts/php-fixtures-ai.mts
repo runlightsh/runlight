@@ -211,7 +211,7 @@ numbers.push(1e6, 2e6, 1e6 + 0.5, 1e6 + 1, 1e7, 1.5e6, 1e9, 1e12, 12345678900000
 numbers.push(-1, -0, -2, -1000000, -1.5, "NaN", "Infinity", "-Infinity");
 const asNumber = (n: number | string) => (typeof n === "string" ? Number(n) : n);
 const plural: Record<string, string[]> = {};
-for (const lang of ["en", "de", "es", "fr", "pt"]) {
+for (const lang of ["en", "de", "es", "fr", "pt", "nl"]) {
   const rules = new Intl.PluralRules(intlTag(lang));
   plural[lang] = numbers.map((n) => rules.select(asNumber(n)));
 }
@@ -625,8 +625,9 @@ const ackTexts = [
   "Thanks, and what about last week?", "What was my bounce rate?", "ok so which pages?", "great results?", "", "   ", " thanks ", "thanks ", "﻿ok", "ok​",
   "thx.", "ty!", "cheers mate", "d'accord", "D'ACCORD", "got it, thanks!", "okay okay", "thanks\nthanks", "perfecto, gracias", "alles klar.", "vielen dank!!!", "obrigada", "beleza", "nice 😀",
   "THANK YOU SO MUCH", "thank  you", "ok　", "ſuper", "SUPER",
+  "Bedankt!", "dank je wel", "DANK U WEL", "dankjewel 👍", "oké", "OKÉ", "helder.", "dank je, en vorige week?",
 ];
-for (const text of ackTexts) for (const language of ["en", "fr", "es", "de", "pt", "xx"]) acknowledgements.push({ text, language, reply: acknowledgement(text, language) });
+for (const text of ackTexts) for (const language of ["en", "fr", "es", "de", "pt", "nl", "xx"]) acknowledgements.push({ text, language, reply: acknowledgement(text, language) });
 
 save("assistant.json", { api: API, scenarios: assistantRuns, acknowledgements });
 console.log("Wrote fixtures to packages/php/tests/fixtures/");

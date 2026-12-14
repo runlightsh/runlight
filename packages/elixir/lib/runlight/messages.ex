@@ -106,7 +106,7 @@ defmodule Runlight.Messages do
     million = i != "0" and byte_size(i) >= 7 and String.ends_with?(i, "000000")
 
     case lang do
-      l when l in ["en", "de"] ->
+      l when l in ["en", "de", "nl"] ->
         if i == "1" and v == 0, do: "one", else: "other"
 
       l when l in ["es", "pt"] ->

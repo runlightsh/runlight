@@ -44,7 +44,7 @@ module Runlight
     EMAIL_NOT_TYPED = "Type the email address yourself to draft an invitation or a report. It has to be one you wrote in this chat."
 
     # Words that only acknowledge an answer, in the dashboard's languages; a message of nothing else gets a reply without the model.
-    THANKS = /\A(?:(?:thanks|thank you|thank you so much|thanks a lot|thx|ty|cheers|ok|okay|great|cool|nice|perfect|awesome|got it|good|merci|merci beaucoup|super|parfait|d'accord|gracias|muchas gracias|vale|genial|perfecto|danke|danke schön|vielen dank|prima|alles klar|obrigado|obrigada|valeu|ótimo|beleza)[#{Js::SPACE}!.,]*)+\z/i
+    THANKS = /\A(?:(?:thanks|thank you|thank you so much|thanks a lot|thx|ty|cheers|ok|okay|great|cool|nice|perfect|awesome|got it|good|merci|merci beaucoup|super|parfait|d'accord|gracias|muchas gracias|vale|genial|perfecto|danke|danke schön|vielen dank|prima|alles klar|obrigado|obrigada|valeu|ótimo|beleza|bedankt|dank je|dank je wel|dankjewel|dank u|dank u wel|oké|helder)[#{Js::SPACE}!.,]*)+\z/i
 
     WELCOME = {
       "en" => "You're welcome. Ask me anything else about your stats.",
@@ -52,6 +52,7 @@ module Runlight
       "es" => "De nada. Pregúntame lo que quieras sobre tus estadísticas.",
       "de" => "Gern geschehen. Frag mich gern noch etwas zu deinen Statistiken.",
       "pt" => "De nada. Pergunta o que quiseres sobre as tuas estatísticas.",
+      "nl" => "Graag gedaan. Vraag me gerust nog iets over je statistieken.",
     }.freeze
 
     # ICU's root collation puts these marks in this order, before digits and letters.
