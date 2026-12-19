@@ -144,13 +144,13 @@
   "devDependencies": {
     "@libsql/client": "^0.18.0",
     "@types/better-sqlite3": "^9.6.0",
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "@types/pg": "^8.23.1",
     "better-sqlite3": "^13.0.3",
-    "mysql2": "^3.26.1",
+    "mysql2": "^3.27.0",
     "pg": "^8.23.1",
     "tsup": "^9.0.0",
-    "tsx": "^4.23.0",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3"
   },
   "publishConfig": {
