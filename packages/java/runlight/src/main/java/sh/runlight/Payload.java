@@ -115,14 +115,13 @@ public final class Payload {
       }
       Object raw = entry.getValue();
       String text;
-      if (raw instanceof String s) {
-        text = cleanText(s, 500);
-      } else if (raw instanceof Number && Js.isFinite(raw)) {
-        text = Js.string(raw);
-      } else if (raw instanceof Boolean) {
-        text = Js.string(raw);
-      } else {
-        continue;
+      switch (raw) {
+        case String s -> text = cleanText(s, 500);
+        case Number n when Js.isFinite(n) -> text = Js.string(n);
+        case Boolean b -> text = Js.string(b);
+        case null, default -> {
+          continue;
+        }
       }
       // A prop named __proto__ is kept like any other rather than lost.
       out.put(k, text);
