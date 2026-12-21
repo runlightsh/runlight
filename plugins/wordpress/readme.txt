@@ -4,7 +4,7 @@ Tags: analytics, privacy, statistics, ai, cookieless
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 0.9.0
+Stable tag: 0.10.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -139,7 +139,7 @@ Sending to a Runlight you run elsewhere, the plugin talks to that Runlight alone
 
 == Changelog ==
 
-= Unreleased =
+= 0.10.0 =
 * Dutch. The dashboard, email reports, and the sign-in and account pages speak Dutch, with Dutch numbers, dates, currencies, and plurals. Pick it in the dashboard's footer, or a WordPress site or browser set to Dutch opens in it. Thanks to huizebruin for the translation.
 * Journeys: a column that one visit left now has its own wording for one in every language, where it read as a plural, such as "1 gingen nicht weiter".
 

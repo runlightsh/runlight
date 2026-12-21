@@ -11,7 +11,7 @@ Add the package to `mix.exs`.
 ```elixir
 def deps do
   [
-    {:runlight, "~> 0.9"}
+    {:runlight, "~> 0.10"}
   ]
 end
 ```

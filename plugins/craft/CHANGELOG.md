@@ -1,6 +1,6 @@
 # Release Notes for Runlight
 
-## Unreleased
+## 0.10.0 - 2026-12-21
 
 ### Added
 - Dutch. The dashboard, email reports, and the sign-in and account pages speak Dutch, with Dutch numbers, dates, currencies, and plurals. Pick it in the dashboard's footer, or a control panel or browser set to Dutch opens in it. Thanks to huizebruin for the translation.
