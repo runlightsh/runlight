@@ -8,6 +8,10 @@ Every notable change to Runlight is listed here, newest first. The library, the 
 
 - Dutch. The dashboard, the sign-in and account pages, email reports, and the assistant's reply to a thank-you speak Dutch, with Dutch numbers, dates, currencies, and plurals in every language Runlight runs in, such as `1.234`, `€ -12,00`, and `5 mrt 2026`. Pick it in the dashboard's footer, or a browser or CMS set to Dutch opens in it. Thanks to huizebruin for the translation (https://github.com/runlightsh/runlight/pull/58).
 
+### Changed
+
+- The standalone server uses mysql2 3.27.0, the Java package uses sqlite-jdbc 3.55.0.0, and the Go package's Echo adapter needs Echo 5.5.0, which changes how a few Echo features behave (StartTLS, JSONP, Stream, and CSRF error handlers). Runlight uses none of them.
+
 ### Fixed
 
 - Journeys: a column that one visit left read "1 went no further" in English but as a plural in every other language, such as "1 gingen nicht weiter". It now has its own wording for one in every language.

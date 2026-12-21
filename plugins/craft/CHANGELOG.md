@@ -1,5 +1,13 @@
 # Release Notes for Runlight
 
+## Unreleased
+
+### Added
+- Dutch. The dashboard, email reports, and the sign-in and account pages speak Dutch, with Dutch numbers, dates, currencies, and plurals. Pick it in the dashboard's footer, or a control panel or browser set to Dutch opens in it. Thanks to huizebruin for the translation.
+
+### Fixed
+- Journeys: a column that one visit left now has its own wording for one in every language, where it read as a plural, such as "1 gingen nicht weiter".
+
 ## 0.9.0 - 2026-12-13
 
 ### Added

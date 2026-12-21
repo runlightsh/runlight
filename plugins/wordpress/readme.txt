@@ -139,6 +139,10 @@ Sending to a Runlight you run elsewhere, the plugin talks to that Runlight alone
 
 == Changelog ==
 
+= Unreleased =
+* Dutch. The dashboard, email reports, and the sign-in and account pages speak Dutch, with Dutch numbers, dates, currencies, and plurals. Pick it in the dashboard's footer, or a WordPress site or browser set to Dutch opens in it. Thanks to huizebruin for the translation.
+* Journeys: a column that one visit left now has its own wording for one in every language, where it read as a plural, such as "1 gingen nicht weiter".
+
 = 0.9.0 =
 * Paths to a conversion. A goal's sheet lists its newest conversions, and clicking one shows the way that visit got there: the same person's earlier visits that day, where each came from, and the pages and events of each, down to the conversion.
 * A goal's totals sit in one panel, each with a line that puts it in proportion, and a rate under 10% shows a decimal, so 0.9% no longer reads as 1%.
