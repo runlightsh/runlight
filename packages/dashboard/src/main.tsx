@@ -786,6 +786,11 @@ function App() {
           </select>
         </label>
         <Theme />
+        {site && !readOnly ? (
+          <button type="button" class="sign-out" onClick={() => openSettings("general")}>
+            {t("settings.open")}
+          </button>
+        ) : null}
         <ExportButton view={view} />
         {me ? (
           <button type="button" class="sign-out" onClick={() => setAccountOpen(true)}>
