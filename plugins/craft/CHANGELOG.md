@@ -1,5 +1,13 @@
 # Release Notes for Runlight
 
+## Unreleased
+
+### Added
+- A Settings button in the dashboard's footer, beside Export, which opens the same settings as the gear by the site's name. People who may only view do not see it.
+
+### Fixed
+- The table of daily totals now has a primary key on MySQL and MariaDB, which some database clusters ask of every table. An existing table is given it the first time this version runs, with its rows kept.
+
 ## 0.10.0 - 2026-12-21
 
 ### Added

@@ -139,6 +139,10 @@ Sending to a Runlight you run elsewhere, the plugin talks to that Runlight alone
 
 == Changelog ==
 
+= Unreleased =
+* A Settings button in the dashboard's footer, beside Export, which opens the same settings as the gear by the site's name. People who may only view do not see it.
+* The table of daily totals now has a primary key on MySQL and MariaDB, which some database clusters ask of every table. An existing table is given it the first time this version runs, with its rows kept.
+
 = 0.10.0 =
 * Dutch. The dashboard, email reports, and the sign-in and account pages speak Dutch, with Dutch numbers, dates, currencies, and plurals. Pick it in the dashboard's footer, or a WordPress site or browser set to Dutch opens in it. Thanks to huizebruin for the translation.
 * Journeys: a column that one visit left now has its own wording for one in every language, where it read as a plural, such as "1 gingen nicht weiter".
