@@ -67,7 +67,7 @@ const isVisit = "(s.pageviews > 0 OR s.events > 0)"
 // duration is engaged time, or for imported visits with none, first to last request.
 const duration = "COALESCE(s.engaged_ms, s.last_at - s.started_at)"
 
-const schemaVersion = 13
+const schemaVersion = 14
 
 // MySQLCollation is MySQL's text collation: UTF-8 compared and sorted by
 // code point, case and trailing spaces included, as SQLite and Postgres's
@@ -198,7 +198,7 @@ func schema(dialect string) []string {
       bounced BIGINT NOT NULL DEFAULT 0, duration BIGINT NOT NULL DEFAULT 0,
       engaged BIGINT NOT NULL DEFAULT 0, views BIGINT NOT NULL DEFAULT 0, scroll_sum BIGINT NOT NULL DEFAULT 0, scroll_n BIGINT NOT NULL DEFAULT 0,
       events BIGINT NOT NULL DEFAULT 0,
-      ` + pick(my, "KEY rl_rollups_day (site, dim, day)", "PRIMARY KEY (site, dim, day, value)") + `)` + table,
+      ` + pick(my, "id BIGINT AUTO_INCREMENT PRIMARY KEY, KEY rl_rollups_day (site, dim, day)", "PRIMARY KEY (site, dim, day, value)") + `)` + table,
 		// Version 12: daily totals imported from another service. An import stays in review until it is kept,
 		// its rows waiting in rl_rollups with no built mark; a day belongs to one import at most.
 		`CREATE TABLE IF NOT EXISTS rl_imports (

@@ -143,7 +143,7 @@ class MigrateTest {
     new SqlStore(store.db()).migrate();
     assertEquals(18, tables(store.db()));
     assertJson(
-        List.of(Json.object("value", "13")),
+        List.of(Json.object("value", "14")),
         store.db().all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'"));
   }
 
@@ -163,9 +163,33 @@ class MigrateTest {
     SqlStore next = shared.again().get();
     next.migrate();
     assertJson(
-        List.of(Json.object("value", "13")),
+        List.of(Json.object("value", "14")),
         next.db().all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'"));
     next.close();
+  }
+
+  @ParameterizedTest
+  @MethodSource("kinds")
+  void everyMysqlTableHasAPrimaryKeyAndDailyTotalsFromVersion13AreGivenOneWithTheirRowsKept(
+      String kind) {
+    SqlStore store = Databases.fresh(kind);
+    Db db = store.db();
+    assumeTrue(db.dialect().equals("mysql"), "Only MySQL and MariaDB lacked the key");
+    store.migrate();
+    String bare =
+        "SELECT t.table_name AS name FROM information_schema.tables t WHERE t.table_schema = DATABASE() AND NOT EXISTS (SELECT 1 FROM information_schema.statistics s WHERE s.table_schema = t.table_schema AND s.table_name = t.table_name AND s.index_name = 'PRIMARY')";
+    assertEquals(0, db.all(bare).size());
+    // As version 13 made the table.
+    db.run("ALTER TABLE rl_rollups DROP COLUMN id");
+    db.run(
+        "INSERT INTO rl_rollups (site, day, dim, value, visitors) VALUES ('a', '2026-12-01', 'page', '/x', 3), ('a', '2026-12-01', 'page', '/y', 4)");
+    db.run("UPDATE rl_meta SET value = '13' WHERE \"key\" = 'schema'");
+    assertEquals(1, db.all(bare).size());
+    new SqlStore(db).migrate();
+    assertEquals(0, db.all(bare).size());
+    var row = db.all("SELECT SUM(visitors) AS n, COUNT(DISTINCT id) AS ids FROM rl_rollups").get(0);
+    assertEquals(7L, Js.asLong(row.get("n")));
+    assertEquals(2L, Js.asLong(row.get("ids")));
   }
 
   @Test
@@ -510,7 +534,7 @@ class MigrateTest {
 
   @Test
   void theSchemaVersionIsTheTypeScriptOne() {
-    assertEquals(13, Sql.SCHEMA_VERSION);
+    assertEquals(14, Sql.SCHEMA_VERSION);
     assertEquals("utf8mb4_0900_bin", SqlStore.MYSQL_COLLATION);
   }
 }

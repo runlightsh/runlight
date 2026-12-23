@@ -57,7 +57,7 @@ def test_migrating_is_safe_any_number_of_times_and_records_the_schema_version(da
     s.migrate()
     SqlStore(s.db).migrate()
     assert _tables(s.db) == 18
-    assert s.db.all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'") == [{"value": "13"}]
+    assert s.db.all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'") == [{"value": "14"}]
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -74,8 +74,27 @@ def test_an_upgrade_that_stopped_after_adding_a_column_but_before_recording_its_
     s.close()
     nxt = _open(kind, where)
     nxt.migrate()
-    assert nxt.db.all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'") == [{"value": "13"}]
+    assert nxt.db.all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'") == [{"value": "14"}]
     nxt.close()
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_every_mysql_table_has_a_primary_key_and_daily_totals_from_version_13_are_given_one_with_their_rows_kept(databases: Any, kind: str) -> None:
+    s = Stores.from_db(databases.db(kind))
+    if s.db.dialect() != "mysql":
+        pytest.skip("Only MySQL and MariaDB lacked the key")
+    s.migrate()
+    bare = "SELECT t.table_name AS name FROM information_schema.tables t WHERE t.table_schema = DATABASE() AND NOT EXISTS (SELECT 1 FROM information_schema.statistics s WHERE s.table_schema = t.table_schema AND s.table_name = t.table_name AND s.index_name = 'PRIMARY')"
+    assert s.db.all(bare) == []
+    # As version 13 made the table.
+    s.db.run("ALTER TABLE rl_rollups DROP COLUMN id")
+    s.db.run("INSERT INTO rl_rollups (site, day, dim, value, visitors) VALUES ('a', '2026-12-01', 'page', '/x', 3), ('a', '2026-12-01', 'page', '/y', 4)")
+    s.db.run("UPDATE rl_meta SET value = '13' WHERE \"key\" = 'schema'")
+    assert len(s.db.all(bare)) == 1
+    SqlStore(s.db).migrate()
+    assert s.db.all(bare) == []
+    row = s.db.all("SELECT SUM(visitors) AS n, COUNT(DISTINCT id) AS ids FROM rl_rollups")[0]
+    assert (int(row["n"]), int(row["ids"])) == (7, 2)
 
 
 def test_a_database_that_can_only_be_read_still_answers_reports(tmp_path: Path) -> None:
@@ -266,5 +285,5 @@ def test_a_connection_the_server_drops_is_replaced_and_the_process_carries_on(da
 
 
 def test_the_schema_version_is_the_typescript_one() -> None:
-    assert SCHEMA_VERSION == 13
+    assert SCHEMA_VERSION == 14
     assert MYSQL_COLLATION == "utf8mb4_0900_bin"

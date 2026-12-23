@@ -78,7 +78,7 @@ public static class Sql
     /// <summary>The longest a process waits for another one creating or upgrading the tables before it gives up.</summary>
     public const int LockWaitMs = 30_000;
 
-    public const int SchemaVersion = 13;
+    public const int SchemaVersion = 14;
 
     /// <summary>
     /// MySQL's text collation: UTF-8 compared and sorted by code point, case and trailing spaces
@@ -246,7 +246,7 @@ public static class Sql
                   bounced BIGINT NOT NULL DEFAULT 0, duration BIGINT NOT NULL DEFAULT 0,
                   engaged BIGINT NOT NULL DEFAULT 0, views BIGINT NOT NULL DEFAULT 0, scroll_sum BIGINT NOT NULL DEFAULT 0, scroll_n BIGINT NOT NULL DEFAULT 0,
                   events BIGINT NOT NULL DEFAULT 0,
-                  {(my ? "KEY rl_rollups_day (site, dim, day)" : "PRIMARY KEY (site, dim, day, value)")}){table}
+                  {(my ? "id BIGINT AUTO_INCREMENT PRIMARY KEY, KEY rl_rollups_day (site, dim, day)" : "PRIMARY KEY (site, dim, day, value)")}){table}
             """,
             // Version 12: daily totals imported from another service. An import stays in review until it is kept,
             // its rows waiting in rl_rollups with no built mark; a day belongs to one import at most.

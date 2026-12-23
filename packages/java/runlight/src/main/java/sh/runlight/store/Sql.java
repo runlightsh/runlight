@@ -80,7 +80,7 @@ public final class Sql {
   /** Engaged time, or for imported visits with none, first to last request. */
   public static final String DURATION = "COALESCE(s.engaged_ms, s.last_at - s.started_at)";
 
-  public static final int SCHEMA_VERSION = 13;
+  public static final int SCHEMA_VERSION = 14;
 
   /**
    * MySQL's text collation: UTF-8 compared and sorted by code point, case and trailing spaces
@@ -413,7 +413,9 @@ public final class Sql {
             + " NOT NULL, value "
             + text.apply(path)
             + ",\n      visitors BIGINT NOT NULL DEFAULT 0, visits BIGINT NOT NULL DEFAULT 0, pageviews BIGINT NOT NULL DEFAULT 0,\n      bounced BIGINT NOT NULL DEFAULT 0, duration BIGINT NOT NULL DEFAULT 0,\n      engaged BIGINT NOT NULL DEFAULT 0, views BIGINT NOT NULL DEFAULT 0, scroll_sum BIGINT NOT NULL DEFAULT 0, scroll_n BIGINT NOT NULL DEFAULT 0,\n      events BIGINT NOT NULL DEFAULT 0,\n      "
-            + (my ? "KEY rl_rollups_day (site, dim, day)" : "PRIMARY KEY (site, dim, day, value)")
+            + (my
+                ? "id BIGINT AUTO_INCREMENT PRIMARY KEY, KEY rl_rollups_day (site, dim, day)"
+                : "PRIMARY KEY (site, dim, day, value)")
             + ")"
             + table,
         // Version 12: daily totals imported from another service. An import stays in review until

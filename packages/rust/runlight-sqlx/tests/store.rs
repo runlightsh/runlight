@@ -304,7 +304,7 @@ async fn rust_reads_a_database_the_typescript_sdk_wrote_and_answers_the_same() {
     store.migrate().await.unwrap();
     assert_answers(&store, "sqlite").await;
     let rows = store.db().all("SELECT value FROM rl_meta WHERE \"key\" = 'schema'", vec![]).await.unwrap();
-    assert_eq!(rows[0].text("value"), "13");
+    assert_eq!(rows[0].text("value"), "14");
     store.close().await;
 }
 
@@ -381,6 +381,34 @@ async fn the_same_rows_in_postgres_and_mysql_answer_the_same() {
             .unwrap();
         assert_answers(&target, kind).await;
         source.close().await;
+        fresh.done().await;
+    }
+}
+
+#[tokio::test]
+async fn every_mysql_table_has_a_primary_key_and_daily_totals_from_version_13_are_given_one_with_their_rows_kept() {
+    let bare = "SELECT t.table_name AS name FROM information_schema.tables t WHERE t.table_schema = DATABASE() AND NOT EXISTS (SELECT 1 FROM information_schema.statistics s WHERE s.table_schema = t.table_schema AND s.table_name = t.table_name AND s.index_name = 'PRIMARY')";
+    for (kind, url) in common::kinds() {
+        if !matches!(common::base(kind), "mysql" | "mariadb") {
+            continue;
+        }
+        let fresh = common::fresh(kind, &url).await;
+        fresh.store.migrate().await.unwrap();
+        let db = fresh.store.db();
+        assert_eq!(db.all(bare, vec![]).await.unwrap().len(), 0, "{kind}");
+        // As version 13 made the table.
+        for sql in [
+            "ALTER TABLE rl_rollups DROP COLUMN id",
+            "INSERT INTO rl_rollups (site, day, dim, value, visitors) VALUES ('a', '2026-12-01', 'page', '/x', 3), ('a', '2026-12-01', 'page', '/y', 4)",
+            "UPDATE rl_meta SET value = '13' WHERE \"key\" = 'schema'",
+        ] {
+            db.run(sql, vec![]).await.unwrap();
+        }
+        assert_eq!(db.all(bare, vec![]).await.unwrap().len(), 1, "{kind}");
+        SqlStore::new(db.clone()).migrate().await.unwrap();
+        assert_eq!(db.all(bare, vec![]).await.unwrap().len(), 0, "{kind}");
+        let rows = db.all("SELECT COUNT(*) AS n, COUNT(DISTINCT id) AS ids FROM rl_rollups", vec![]).await.unwrap();
+        assert_eq!((rows[0].int("n"), rows[0].int("ids")), (2, 2), "{kind}");
         fresh.done().await;
     }
 }

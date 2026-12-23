@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import mysql2 from "mysql2/promise";
 import { runlight } from "../src/index.js";
+import { SqlStore } from "../src/store.js";
 import { mysql, mysqlText } from "../src/stores/mysql.js";
-import { STORES, cleanup, freshMysqlDatabase, setup } from "./helpers.js";
+import { STORES, cleanup, freshMysqlDatabase, freshStore, setup } from "./helpers.js";
 
 after(cleanup);
 
@@ -81,6 +82,29 @@ test("a server set to NO_BACKSLASH_ESCAPES cannot turn a value into SQL", { skip
     await pool.end();
   }
 });
+
+for (const kind of STORES.filter((k) => k.startsWith("mysql"))) {
+  test(`${kind}: every table has a primary key, and daily totals from version 13 are given one with their rows kept`, async () => {
+    const store = freshStore(kind);
+    await store.migrate();
+    const { db } = store;
+    const bare = () => db.all(`SELECT t.table_name AS name FROM information_schema.tables t WHERE t.table_schema = DATABASE() AND NOT EXISTS (SELECT 1 FROM information_schema.statistics s WHERE s.table_schema = t.table_schema AND s.table_name = t.table_name AND s.index_name = 'PRIMARY')`);
+    assert.deepEqual(await bare(), []);
+    // As version 13 made the table.
+    await db.run(`ALTER TABLE rl_rollups DROP COLUMN id`);
+    await db.run(`INSERT INTO rl_rollups (site, day, dim, value, visitors) VALUES ('a', '2026-12-01', 'page', '/x', 3), ('a', '2026-12-01', 'page', '/y', 4)`);
+    await db.run(`UPDATE rl_meta SET value = '13' WHERE "key" = 'schema'`);
+    assert.equal((await bare()).length, 1);
+    await new SqlStore(db).migrate();
+    assert.deepEqual(await bare(), []);
+    const [row] = await db.all<{ n: number; ids: number }>(`SELECT SUM(visitors) AS n, COUNT(DISTINCT id) AS ids FROM rl_rollups`);
+    assert.deepEqual([Number(row!.n), Number(row!.ids)], [7, 2]);
+    // An upgrade that stopped before it recorded the new version finds the key there.
+    await db.run(`UPDATE rl_meta SET value = '13' WHERE "key" = 'schema'`);
+    await new SqlStore(db).migrate();
+    assert.deepEqual(await db.all(`SELECT value FROM rl_meta WHERE "key" = 'schema'`), [{ value: "14" }]);
+  });
+}
 
 for (const kind of STORES) {
   test(`${kind}: the longest values the tracker accepts are kept whole`, async () => {

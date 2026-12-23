@@ -245,6 +245,19 @@ defmodule Runlight.Store do
     if from < 4, do: run(store, "DROP INDEX IF EXISTS rl_links_slug")
     # Version 10: tokens that may change one site's settings, for a hub.
     if from >= 8 and from < 10, do: add_column.("ALTER TABLE rl_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read'")
+    # Version 14: a primary key for the daily totals on MySQL and MariaDB, which some clusters and Drupal
+    # ask of every table. MySQL can make one of its own (sql_generate_invisible_primary_key), so it is looked for.
+    if dialect == "mysql" and from < 14 do
+      there =
+        all(
+          store,
+          "SELECT 1 AS there FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = 'PRIMARY' LIMIT 1",
+          [named(store, "rl_rollups")]
+        )
+
+      if there == [], do: run(store, "ALTER TABLE rl_rollups ADD COLUMN id BIGINT AUTO_INCREMENT PRIMARY KEY")
+    end
+
     # Written only when it changes, so a database opened read-only can still be read.
     version = Integer.to_string(Sql.schema_version())
 

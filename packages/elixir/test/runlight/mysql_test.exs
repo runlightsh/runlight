@@ -25,6 +25,37 @@ defmodule Runlight.MysqlTest do
       refute row["mode"] =~ "NO_BACKSLASH_ESCAPES"
     end
 
+    test "#{kind}: every table has a primary key, and daily totals from version 13 are given one with their rows kept" do
+      {store, cleanup} = Stores.store(@kind, Keyword.fetch!(Stores.kinds(), @kind))
+      on_exit(cleanup)
+      Store.migrate(store)
+
+      bare = fn ->
+        Runlight.Db.all(
+          store.db,
+          "SELECT t.table_name AS name FROM information_schema.tables t WHERE t.table_schema = DATABASE() AND NOT EXISTS (SELECT 1 FROM information_schema.statistics s WHERE s.table_schema = t.table_schema AND s.table_name = t.table_name AND s.index_name = 'PRIMARY') AND t.table_name LIKE 'rl\\_%'",
+          []
+        )
+      end
+
+      assert bare.() == []
+      # As version 13 made the table.
+      Runlight.Db.run(store.db, "ALTER TABLE rl_rollups DROP COLUMN id", [])
+
+      Runlight.Db.run(
+        store.db,
+        "INSERT INTO rl_rollups (site, day, dim, value, visitors) VALUES ('a', '2026-12-01', 'page', '/x', 3), ('a', '2026-12-01', 'page', '/y', 4)",
+        []
+      )
+
+      Runlight.Db.run(store.db, ~s(UPDATE rl_meta SET value = '13' WHERE "key" = 'schema'), [])
+      assert length(bare.()) == 1
+      Store.migrate(store)
+      assert bare.() == []
+      [row] = Runlight.Db.all(store.db, "SELECT COUNT(DISTINCT id) AS ids, COUNT(*) AS n FROM rl_rollups", [])
+      assert {row["ids"], row["n"]} == {2, 2}
+    end
+
     test "#{kind}: prepared statements are kept open, and never more than a fixed number on a connection" do
       url = Keyword.fetch!(Stores.kinds(), @kind)
       {store, cleanup} = Stores.store(@kind, url)

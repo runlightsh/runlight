@@ -49,7 +49,7 @@ pub(crate) const LIVE_VIEWS: &str = "SUM(CASE WHEN e.pageview <> '' THEN 1 ELSE 
 pub(crate) const IS_VISIT: &str = "(s.pageviews > 0 OR s.events > 0)";
 /// Engaged time, or for imported visits with none, first to last request.
 pub(crate) const DURATION: &str = "COALESCE(s.engaged_ms, s.last_at - s.started_at)";
-pub(crate) const SCHEMA_VERSION: i64 = 13;
+pub(crate) const SCHEMA_VERSION: i64 = 14;
 
 /// MySQL's text collation: UTF-8 compared and sorted by code point, case and trailing spaces
 /// included, as SQLite and Postgres's "C" collation do. MariaDB has it too, from 11.4.
@@ -262,7 +262,7 @@ pub(crate) fn schema(dialect: Dialect) -> Vec<String> {
             str_(32),
             str_(32),
             text(path),
-            if my { "KEY rl_rollups_day (site, dim, day)" } else { "PRIMARY KEY (site, dim, day, value)" }
+            if my { "id BIGINT AUTO_INCREMENT PRIMARY KEY, KEY rl_rollups_day (site, dim, day)" } else { "PRIMARY KEY (site, dim, day, value)" }
         ),
         // Version 12: daily totals imported from another service. An import stays in review until it is kept,
         // its rows waiting in rl_rollups with no built mark; a day belongs to one import at most.

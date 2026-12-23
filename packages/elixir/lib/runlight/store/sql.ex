@@ -8,7 +8,7 @@ defmodule Runlight.Store.Sql do
   alias Runlight.Query
   alias Runlight.Sources
 
-  @schema_version 13
+  @schema_version 14
   def schema_version, do: @schema_version
 
   @doc "MySQL's text collation: UTF-8 compared and sorted by code point, case and trailing spaces included."
@@ -157,7 +157,7 @@ defmodule Runlight.Store.Sql do
             bounced BIGINT NOT NULL DEFAULT 0, duration BIGINT NOT NULL DEFAULT 0,
             engaged BIGINT NOT NULL DEFAULT 0, views BIGINT NOT NULL DEFAULT 0, scroll_sum BIGINT NOT NULL DEFAULT 0, scroll_n BIGINT NOT NULL DEFAULT 0,
             events BIGINT NOT NULL DEFAULT 0,
-            #{if my, do: "KEY rl_rollups_day (site, dim, day)", else: "PRIMARY KEY (site, dim, day, value)"})#{table}\
+            #{if my, do: "id BIGINT AUTO_INCREMENT PRIMARY KEY, KEY rl_rollups_day (site, dim, day)", else: "PRIMARY KEY (site, dim, day, value)"})#{table}\
       """,
       # Version 12: daily totals imported from another service. An import stays in review until it is kept,
       # its rows waiting in rl_rollups with no built mark; a day belongs to one import at most.

@@ -105,7 +105,7 @@ public sealed class MigrateTests : IAsyncLifetime
         await store.MigrateAsync();
         await new SqlStore(store.Db).MigrateAsync();
         Assert.Equal(18, await TablesAsync(store.Db));
-        Assert.Equal("[{\"value\":\"13\"}]", J(await store.Db.AllAsync(Schema)));
+        Assert.Equal("[{\"value\":\"14\"}]", J(await store.Db.AllAsync(Schema)));
     }
 
     [Theory]
@@ -125,8 +125,32 @@ public sealed class MigrateTests : IAsyncLifetime
         await store.CloseAsync();
         var next = again();
         await next.MigrateAsync();
-        Assert.Equal("[{\"value\":\"13\"}]", J(await next.Db.AllAsync(Schema)));
+        Assert.Equal("[{\"value\":\"14\"}]", J(await next.Db.AllAsync(Schema)));
         await next.CloseAsync();
+    }
+
+    [Theory]
+    [MemberData(nameof(Databases.KindData), MemberType = typeof(Databases))]
+    public async Task Every_mysql_table_has_a_primary_key_and_daily_totals_from_version_13_are_given_one_with_their_rows_kept(string kind)
+    {
+        var store = await Databases.FreshAsync(kind);
+        if (store.Db.Dialect != "mysql")
+        {
+            Assert.Skip("Only MySQL and MariaDB lacked the key");
+        }
+        await store.MigrateAsync();
+        const string Bare = "SELECT t.table_name AS name FROM information_schema.tables t WHERE t.table_schema = DATABASE() AND NOT EXISTS (SELECT 1 FROM information_schema.statistics s WHERE s.table_schema = t.table_schema AND s.table_name = t.table_name AND s.index_name = 'PRIMARY')";
+        Assert.Empty(await store.Db.AllAsync(Bare));
+        // As version 13 made the table.
+        await store.Db.RunAsync("ALTER TABLE rl_rollups DROP COLUMN id");
+        await store.Db.RunAsync("INSERT INTO rl_rollups (site, day, dim, value, visitors) VALUES ('a', '2026-12-01', 'page', '/x', 3), ('a', '2026-12-01', 'page', '/y', 4)");
+        await store.Db.RunAsync("UPDATE rl_meta SET value = '13' WHERE \"key\" = 'schema'");
+        Assert.Single(await store.Db.AllAsync(Bare));
+        await new SqlStore(store.Db).MigrateAsync();
+        Assert.Empty(await store.Db.AllAsync(Bare));
+        var row = (await store.Db.AllAsync("SELECT SUM(visitors) AS n, COUNT(DISTINCT id) AS ids FROM rl_rollups"))[0];
+        Assert.Equal(7, (long)Js.Number(row.Get("n")));
+        Assert.Equal(2, (long)Js.Number(row.Get("ids")));
     }
 
     [Fact]
@@ -182,7 +206,7 @@ public sealed class MigrateTests : IAsyncLifetime
         var others = Enumerable.Range(0, 4).Select(_ => again()).ToList();
         await Task.WhenAll(others.Select(s => Task.Run(() => s.MigrateAsync())));
         Assert.Equal(18, await TablesAsync(store.Db));
-        Assert.Equal("[{\"value\":\"13\"}]", J(await store.Db.AllAsync(Schema)));
+        Assert.Equal("[{\"value\":\"14\"}]", J(await store.Db.AllAsync(Schema)));
     }
 
     private static async Task<string> SqliteSchemaAsync(SqlStore s) =>
@@ -416,7 +440,7 @@ public sealed class MigrateTests : IAsyncLifetime
     [Fact]
     public void The_schema_version_is_the_TypeScript_one()
     {
-        Assert.Equal(13, Sql.SchemaVersion);
+        Assert.Equal(14, Sql.SchemaVersion);
         Assert.Equal("utf8mb4_0900_bin", SqlStore.MysqlCollation);
     }
 }

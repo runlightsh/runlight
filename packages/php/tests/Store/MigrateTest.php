@@ -90,7 +90,7 @@ final class MigrateTest extends TestCase
         $store->migrate();
         (new SqlStore($store->db))->migrate();
         $this->assertSame(18, self::tables($store->db));
-        $this->assertSame([['value' => '13']], $store->db->all('SELECT value FROM rl_meta WHERE "key" = \'schema\''));
+        $this->assertSame([['value' => '14']], $store->db->all('SELECT value FROM rl_meta WHERE "key" = \'schema\''));
     }
 
     /**
@@ -159,8 +159,29 @@ final class MigrateTest extends TestCase
         $store->close();
         $next = $again();
         $next->migrate();
-        $this->assertSame([['value' => '13']], $next->db->all('SELECT value FROM rl_meta WHERE "key" = \'schema\''));
+        $this->assertSame([['value' => '14']], $next->db->all('SELECT value FROM rl_meta WHERE "key" = \'schema\''));
         $next->close();
+    }
+
+    #[DataProvider('kinds')]
+    public function testEveryMysqlTableHasAPrimaryKeyAndDailyTotalsFromVersion13AreGivenOneWithTheirRowsKept(string $kind): void
+    {
+        $store = Databases::fresh($kind);
+        if ($store->db->dialect() !== 'mysql') {
+            $this->markTestSkipped('Only MySQL and MariaDB lacked the key');
+        }
+        $store->migrate();
+        $bare = static fn (): array => $store->db->all("SELECT t.table_name AS name FROM information_schema.tables t WHERE t.table_schema = DATABASE() AND NOT EXISTS (SELECT 1 FROM information_schema.statistics s WHERE s.table_schema = t.table_schema AND s.table_name = t.table_name AND s.index_name = 'PRIMARY')");
+        $this->assertSame([], $bare());
+        // As version 13 made the table.
+        $store->db->run('ALTER TABLE rl_rollups DROP COLUMN id');
+        $store->db->run("INSERT INTO rl_rollups (site, day, dim, value, visitors) VALUES ('a', '2026-12-01', 'page', '/x', 3), ('a', '2026-12-01', 'page', '/y', 4)");
+        $store->db->run("UPDATE rl_meta SET value = '13' WHERE \"key\" = 'schema'");
+        $this->assertCount(1, $bare());
+        (new SqlStore($store->db))->migrate();
+        $this->assertSame([], $bare());
+        $row = $store->db->all('SELECT SUM(visitors) AS n, COUNT(DISTINCT id) AS ids FROM rl_rollups')[0];
+        $this->assertSame([7, 2], [(int) $row['n'], (int) $row['ids']]);
     }
 
     public function testARequestTakesACurrentSchemaOnTrustAndTheFullPassAddsWhatIsMissing(): void
@@ -471,7 +492,7 @@ final class MigrateTest extends TestCase
 
     public function testTheSchemaVersionIsTheTypeScriptOne(): void
     {
-        $this->assertSame(13, Sql::SCHEMA_VERSION);
+        $this->assertSame(14, Sql::SCHEMA_VERSION);
         $this->assertSame('utf8mb4_0900_bin', SqlStore::MYSQL_COLLATION);
     }
 }

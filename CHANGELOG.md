@@ -8,6 +8,10 @@ Every notable change to Runlight is listed here, newest first. The library, the 
 
 - A Settings button in the dashboard's footer, beside Export, which opens the same settings as the gear by the site's name. As with the gear, a share link, a dashboard embedded from another Runlight, and people who may only view do not see it.
 
+### Fixed
+
+- On MySQL and MariaDB the table of daily totals, `rl_rollups`, had no primary key, which Drupal's status report warns of and some database clusters refuse. It now has one, and an existing table is given it the first time this version runs, with its rows kept.
+
 ## 0.10.0 - 2026-12-21
 
 ### Added

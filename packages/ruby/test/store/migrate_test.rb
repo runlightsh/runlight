@@ -73,7 +73,7 @@ class StoreMigrateTest < StoreTestCase
     store.migrate
     SqlStore.new(store.db).migrate
     assert_equal 18, tables(store.db)
-    assert_equal [{ "value" => "13" }], schema_version(store.db)
+    assert_equal [{ "value" => "14" }], schema_version(store.db)
   end
 
   on_each "an_upgrade_that_stopped_after_adding_a_column_but_before_recording_its_version_starts_the_next_time", Databases.kinds do |kind|
@@ -88,7 +88,25 @@ class StoreMigrateTest < StoreTestCase
     store.close
     following = again.call
     following.migrate
-    assert_equal [{ "value" => "13" }], schema_version(following.db)
+    assert_equal [{ "value" => "14" }], schema_version(following.db)
+  end
+
+  on_each "every_mysql_table_has_a_primary_key_and_daily_totals_from_version_13_are_given_one_with_their_rows_kept", Databases.kinds do |kind|
+    store = Databases.fresh(kind)
+    skip "Only MySQL and MariaDB lacked the key" unless store.db.dialect == "mysql"
+
+    store.migrate
+    bare = -> { store.db.all("SELECT t.table_name AS name FROM information_schema.tables t WHERE t.table_schema = DATABASE() AND NOT EXISTS (SELECT 1 FROM information_schema.statistics s WHERE s.table_schema = t.table_schema AND s.table_name = t.table_name AND s.index_name = 'PRIMARY') AND t.table_name LIKE 'rl\\_%'") }
+    assert_empty bare.call
+    # As version 13 made the table.
+    store.db.run("ALTER TABLE rl_rollups DROP COLUMN id")
+    store.db.run("INSERT INTO rl_rollups (site, day, dim, value, visitors) VALUES ('a', '2026-12-01', 'page', '/x', 3), ('a', '2026-12-01', 'page', '/y', 4)")
+    store.db.run("UPDATE rl_meta SET value = '13' WHERE \"key\" = 'schema'")
+    assert_equal 1, bare.call.length
+    SqlStore.new(store.db).migrate
+    assert_empty bare.call
+    row = store.db.all("SELECT SUM(visitors) AS n, COUNT(DISTINCT id) AS ids FROM rl_rollups")[0]
+    assert_equal [7, 2], [Integer(row["n"]), Integer(row["ids"])]
   end
 
   def test_a_request_takes_a_current_schema_on_trust_and_the_full_pass_adds_what_is_missing
@@ -255,7 +273,7 @@ class StoreMigrateTest < StoreTestCase
   end
 
   def test_the_schema_version_is_the_type_script_one
-    assert_equal 13, Runlight::Store::Sql::SCHEMA_VERSION
+    assert_equal 14, Runlight::Store::Sql::SCHEMA_VERSION
     assert_equal "utf8mb4_0900_bin", SqlStore::MYSQL_COLLATION
   end
 end

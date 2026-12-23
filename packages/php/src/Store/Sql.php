@@ -56,7 +56,7 @@ final class Sql
     /** Engaged time, or for imported visits with none, first to last request. */
     public const DURATION = 'COALESCE(s.engaged_ms, s.last_at - s.started_at)';
 
-    public const SCHEMA_VERSION = 13;
+    public const SCHEMA_VERSION = 14;
 
     /** What every table and index name starts with, unless the store is given another prefix in its place. */
     public const PREFIX = 'rl_';
@@ -200,7 +200,7 @@ final class Sql
       bounced BIGINT NOT NULL DEFAULT 0, duration BIGINT NOT NULL DEFAULT 0,
       engaged BIGINT NOT NULL DEFAULT 0, views BIGINT NOT NULL DEFAULT 0, scroll_sum BIGINT NOT NULL DEFAULT 0, scroll_n BIGINT NOT NULL DEFAULT 0,
       events BIGINT NOT NULL DEFAULT 0,
-      " . ($my ? 'KEY rl_rollups_day (site, dim, day)' : 'PRIMARY KEY (site, dim, day, value)') . ")$table",
+      " . ($my ? 'id BIGINT AUTO_INCREMENT PRIMARY KEY, KEY rl_rollups_day (site, dim, day)' : 'PRIMARY KEY (site, dim, day, value)') . ")$table",
             // Version 12: daily totals imported from another service. An import stays in review until it is kept,
             // its rows waiting in rl_rollups with no built mark; a day belongs to one import at most.
             "CREATE TABLE IF NOT EXISTS rl_imports (

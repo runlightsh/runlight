@@ -620,7 +620,7 @@ const IS_VISIT = "(s.pageviews > 0 OR s.events > 0)";
 /** Engaged time, or for imported visits with none, first to last request. */
 const DURATION = "COALESCE(s.engaged_ms, s.last_at - s.started_at)";
 
-const SCHEMA_VERSION = 13;
+const SCHEMA_VERSION = 14;
 
 /**
  * MySQL's text collation: UTF-8 compared and sorted by code point, case and trailing spaces included,
@@ -729,7 +729,7 @@ function schema(dialect: Db["dialect"]): string[] {
       bounced BIGINT NOT NULL DEFAULT 0, duration BIGINT NOT NULL DEFAULT 0,
       engaged BIGINT NOT NULL DEFAULT 0, views BIGINT NOT NULL DEFAULT 0, scroll_sum BIGINT NOT NULL DEFAULT 0, scroll_n BIGINT NOT NULL DEFAULT 0,
       events BIGINT NOT NULL DEFAULT 0,
-      ${my ? "KEY rl_rollups_day (site, dim, day)" : "PRIMARY KEY (site, dim, day, value)"})${table}`,
+      ${my ? "id BIGINT AUTO_INCREMENT PRIMARY KEY, KEY rl_rollups_day (site, dim, day)" : "PRIMARY KEY (site, dim, day, value)"})${table}`,
     // Version 12: daily totals imported from another service. An import stays in review until it is kept,
     // its rows waiting in rl_rollups with no built mark; a day belongs to one import at most.
     `CREATE TABLE IF NOT EXISTS rl_imports (
@@ -1154,6 +1154,12 @@ export class SqlStore {
       if (from < 4) await db.run(`DROP INDEX IF EXISTS rl_links_slug`);
       // Version 10: tokens that may change one site's settings, for a hub.
       if (from >= 8 && from < 10) await addColumn(`ALTER TABLE rl_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read'`);
+      // Version 14: a primary key for the daily totals on MySQL and MariaDB, which some clusters and Drupal
+      // ask of every table. MySQL can make one of its own (sql_generate_invisible_primary_key), so it is looked for.
+      if (db.dialect === "mysql" && from < 14) {
+        const there = await db.all(`SELECT 1 AS there FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = 'PRIMARY' LIMIT 1`, [this.named("rl_rollups")]);
+        if (!there.length) await db.run(`ALTER TABLE rl_rollups ADD COLUMN id BIGINT AUTO_INCREMENT PRIMARY KEY`);
+      }
       // Written only when it changes, so a database opened read-only can still be read.
       if (!found || found.value !== String(SCHEMA_VERSION)) {
         await db.run(upsert(db.dialect, "rl_meta", ['"key"', "value"], ['"key"'], ["value"]), ["schema", String(SCHEMA_VERSION)]);
