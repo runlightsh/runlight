@@ -2,6 +2,13 @@
 
 Every notable change to Runlight is listed here, newest first. The library, the standalone server, the package for every other language, and the WordPress, Drupal, and Craft plugins share one version, so each release is one section here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org). The WordPress plugin keeps its changelog in its readme, and the Craft plugin keeps one of its own for the Craft Plugin Store.
 
+## Unreleased
+
+### Added
+
+- Drupal: a Dashboard settings button on both of the module's pages, under Reports and under Configuration, which opens the dashboard's own settings (goals, email reports, imports, and the rest) in a new tab. It shows while Runlight runs in the site, to people who may administer Runlight.
+- Drupal: Dashboard and Configuration tabs at the top of the module's two pages, to go from one to the other.
+
 ## 0.10.1 - 2026-12-23
 
 ### Added

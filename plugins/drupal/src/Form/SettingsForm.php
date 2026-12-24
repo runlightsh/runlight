@@ -103,6 +103,16 @@ final class SettingsForm extends ConfigFormBase {
     if ($unset) {
       $mode = 'remote';
     }
+    // Goals, email reports, imports, and the rest are set in the dashboard, not
+    // in this form.
+    if ($mode === 'local' && $missing === '') {
+      $form['dashboard_settings'] = [
+        '#type' => 'link',
+        '#title' => $this->t('Dashboard settings'),
+        '#url' => $this->local->settingsUrl(),
+        '#attributes' => ['class' => ['button', 'button--small'], 'target' => '_blank', 'rel' => 'noopener'],
+      ];
+    }
     $form['intro'] = [
       '#markup' => '<p>' . $this->t('Runlight counts visitors without cookies and keeps the numbers in your own database. This module adds its script to every page and records AI agents that read your pages.') . '</p>',
     ];

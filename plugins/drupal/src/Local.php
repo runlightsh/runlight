@@ -13,6 +13,7 @@ use Drupal\Core\Mail\MailManagerInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\State\StateInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
+use Drupal\Core\Url;
 use GuzzleHttp\ClientInterface;
 use Psr\Log\LoggerInterface;
 use Runlight\Bridge\HttpFoundation;
@@ -342,6 +343,14 @@ final class Local implements DestructableInterface {
   public function address(): string {
     $request = $this->request();
     return ($request !== NULL ? $request->getSchemeAndHttpHost() : '') . $this->base();
+  }
+
+  /**
+   * The dashboard with its settings open, in the language this page is in.
+   */
+  public function settingsUrl(): Url {
+    $lang = $this->languageManager->getCurrentLanguage()->getId();
+    return Url::fromUri($this->address() . '/', ['query' => ['open' => 'settings:general', 'lang' => $lang]]);
   }
 
   /**

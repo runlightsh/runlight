@@ -1,0 +1,12 @@
+# Tabs on the module's two pages, from one to the other. Drupal shows each only
+# to those who may open its page, and none when there would be one alone.
+runlight.dashboard:
+  title: Dashboard
+  route_name: runlight.dashboard
+  base_route: runlight.dashboard
+  weight: 0
+runlight.settings:
+  title: Configuration
+  route_name: runlight.settings
+  base_route: runlight.dashboard
+  weight: 10

@@ -127,6 +127,15 @@ final class DashboardController extends ControllerBase {
       '#url' => Url::fromUri($this->local->address() . '/', ['query' => ['lang' => $lang]]),
       '#attributes' => ['class' => ['button', 'button--small'], 'target' => '_blank', 'rel' => 'noopener'],
     ];
+    // The gear in the dashboard opens the same settings, but is easy to miss.
+    if ($this->currentUser()->hasPermission('administer runlight')) {
+      $build['dashboard_settings'] = [
+        '#type' => 'link',
+        '#title' => $this->t('Dashboard settings'),
+        '#url' => $this->local->settingsUrl(),
+        '#attributes' => ['class' => ['button', 'button--small'], 'target' => '_blank', 'rel' => 'noopener'],
+      ];
+    }
     $build['frame'] = $this->frame($this->local->address() . '/?lang=' . rawurlencode($lang), $this->local->address(), TRUE);
     return $build;
   }
