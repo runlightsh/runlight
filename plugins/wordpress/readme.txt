@@ -139,6 +139,9 @@ Sending to a Runlight you run elsewhere, the plugin talks to that Runlight alone
 
 == Changelog ==
 
+= Unreleased =
+* Nothing changes in the WordPress plugin. This release has fixes for other versions of Runlight, and the plugin keeps the same version number as the rest.
+
 = 0.10.1 =
 * A Settings button in the dashboard's footer, beside Export, which opens the same settings as the gear by the site's name. People who may only view do not see it.
 * The table of daily totals now has a primary key on MySQL and MariaDB, which some database clusters ask of every table. An existing table is given it the first time this version runs, with its rows kept.

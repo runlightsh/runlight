@@ -1,5 +1,10 @@
 # Release Notes for Runlight
 
+## Unreleased
+
+### Changed
+- Nothing changes in the Craft plugin. This release has fixes for other versions of Runlight, and the plugin keeps the same version number as the rest.
+
 ## 0.10.1 - 2026-12-23
 
 ### Added
