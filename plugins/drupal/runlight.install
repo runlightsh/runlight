@@ -49,3 +49,10 @@ function runlight_update_10401(): void {
   // Nothing to change: Drupal rebuilds its container after an update, which
   // is what the new service needs.
 }
+
+/**
+ * Brings Runlight's tables up to date, with a primary key for rl_rollups.
+ */
+function runlight_update_11002(): void {
+  \Drupal::service('runlight.storage')->migrate();
+}

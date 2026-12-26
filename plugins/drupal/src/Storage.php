@@ -316,6 +316,19 @@ final class Storage {
   }
 
   /**
+   * Brings the tables up to the installed library's version, if there are any.
+   *
+   * Runlight does so itself the next time it runs, but a site updating Drupal
+   * expects it from the database updates, and one that now sends its visits to
+   * another Runlight still has the tables from when it ran here.
+   */
+  public function migrate(): void {
+    if (is_array($this->state->get(self::STATE)) && $this->kind() !== '' && class_exists(SqlStore::class)) {
+      $this->store()->migrate();
+    }
+  }
+
+  /**
    * A connection to Drupal's database for Runlight's own tables.
    *
    * Opened by Drupal's own driver from Drupal's connection options, so TLS

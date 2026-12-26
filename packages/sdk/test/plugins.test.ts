@@ -819,6 +819,42 @@ test("the Drupal module keeps its tables under Drupal's prefix, beside anyone el
   assert.deepEqual(JSON.parse(run(["node", "rl_events"], { kept: "mysql" })!).dropped, []);
 });
 
+test("the Drupal module's database update brings the tables it has up to date, and makes none where there are none", (t) => {
+  const answer = drupalPhp(t, `
+    namespace DrupalTest {
+      require ${JSON.stringify(DRUPAL + "runlight.install")};
+      $root = sys_get_temp_dir() . "/runlight-drupal-" . getmypid() . "-" . bin2hex(random_bytes(4));
+      mkdir($root . "/private/runlight", 0700, true);
+      $GLOBALS["drupal_test"]["settings"]["file_private_path"] = $root . "/private";
+      $config = new ConfigFactory();
+      $config->configs["system.site"] = new Config(["uuid" => "site-1"]);
+      $state = new State();
+      $files = new FileSystem($root);
+      $storage = static fn () => new \\Drupal\\runlight\\Storage($state, new Database(["node"], "", "sqlite"), $files, $config, new Logger());
+      $update = static function () use ($storage): void {
+        $GLOBALS["drupal_test"]["services"]["runlight.storage"] = $storage();
+        \\runlight_update_11002();
+      };
+      // Runlight never ran here, so nothing is made.
+      $update();
+      $before = [$state->get("runlight.storage"), glob($storage()->folder() . "/*.db")];
+      // It did, on an earlier version. Nothing says it still does: the module may use another Runlight by now.
+      $db = $storage()->store();
+      $db->migrate();
+      $version = static fn () => $storage()->store()->db->all("SELECT value FROM rl_meta WHERE \\"key\\" = 'schema'")[0]["value"];
+      $db->db->run("UPDATE rl_meta SET value = '13' WHERE \\"key\\" = 'schema'");
+      $old = $version();
+      $update();
+      $new = $version();
+      exec("rm -rf " . escapeshellarg($root));
+      echo json_encode([$before, $old, $new]);
+    }
+  `);
+  if (answer === null) return;
+  // When this number moves, the module needs a runlight_update_N of its own for the new version, calling the same method.
+  assert.deepEqual(JSON.parse(answer), [[null, []], "13", "14"]);
+});
+
 test("the Drupal module counts a visitor by the address Drupal works out, and takes changes only from its own pages", (t) => {
   const answer = drupalPhp(t, `
     namespace Symfony\\Component\\HttpFoundation {

@@ -26,8 +26,11 @@ namespace {
   });
   $GLOBALS['drupal_test'] = ['settings' => [], 'back' => 'https://cms.example/admin/config/system/runlight/connected', 'invalidated' => []];
 
-  /** Drupal's static container, with only the CSRF tokens: one per value, the same each time here. */
+  /** Drupal's static container, with the services a test puts in it, and CSRF tokens: one per value, the same each time here. */
   final class Drupal {
+    public static function service(string $id): object {
+      return $GLOBALS['drupal_test']['services'][$id];
+    }
     public static function csrfToken(): object {
       return new class {
         public function get(string $value = ''): string {

@@ -9,6 +9,10 @@ Every notable change to Runlight is listed here, newest first. The library, the 
 - Drupal: a Dashboard settings button on both of the module's pages, under Reports and under Configuration, which opens the dashboard's own settings (goals, email reports, imports, and the rest) in a new tab. It shows while Runlight runs in the site, to people who may administer Runlight.
 - Drupal: Dashboard and Configuration tabs at the top of the module's two pages, to go from one to the other.
 
+### Fixed
+
+- Drupal: updating the module now brings Runlight's tables up to date with the site's other database updates (`drush updb` or `update.php`). Before, that waited until Runlight next ran, so the status report could still warn that `rl_rollups` has no primary key after an update to 0.10.1, and kept warning on a site that had since moved to another Runlight.
+
 ## 0.10.1 - 2026-12-23
 
 ### Added
