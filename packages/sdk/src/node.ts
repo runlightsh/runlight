@@ -14,7 +14,7 @@ import type { FetchHandler } from "./routes.js";
 export type NodeNext = (error?: unknown) => void;
 export type NodeHandler = (req: IncomingMessage, res: ServerResponse, next?: NodeNext) => Promise<void>;
 
-type NodeRequest = IncomingMessage & { originalUrl?: string; body?: unknown };
+export type NodeRequest = IncomingMessage & { originalUrl?: string; body?: unknown };
 
 /** The collect endpoint's limit; its payloads are under 8 KB. */
 const MAX_COLLECT_BODY = 16 * 1024;

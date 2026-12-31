@@ -6,7 +6,7 @@ export interface D1Database {
   /** Several statements as one request, and one transaction: all of them, or none. */
   batch?(statements: D1PreparedStatement[]): Promise<Array<{ results?: unknown[] }>>;
 }
-interface D1PreparedStatement {
+export interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
   all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
   run(): Promise<unknown>;

@@ -2,8 +2,9 @@
  * Uses the packages the way a stranger would. Packs @runlight/sdk and
  * @runlight/server (build them first), installs both tarballs into a scratch
  * project, and checks that every SDK entry point loads with import and with
- * require and exports what it should, that @runlight/server loads, and that its
- * bin prints the version both packages carry.
+ * require and exports what it should, that an app can build type declarations
+ * from what the SDK returns, that @runlight/server loads, and that its bin prints
+ * the version both packages carry.
  *
  *   node scripts/check-packages.mjs [--keep]
  *
@@ -97,6 +98,25 @@ console.log(\`require: \${Object.keys(expected).length} SDK entries\`);
   );
   process.stdout.write(run("node", ["esm.mjs"], project));
   process.stdout.write(run("node", ["cjs.cjs"], project));
+  // An app that exports what a store returns gets TS2742 when the SDK does not export that type by name.
+  writeFileSync(
+    path.join(project, "types.ts"),
+    `import type { SqlStore } from "@runlight/sdk";
+import { aiAgent } from "@runlight/sdk";
+import type { ClickHouseStore } from "@runlight/sdk/clickhouse";
+import { toRequest } from "@runlight/sdk/node";
+declare const s: SqlStore;
+declare const c: ClickHouseStore;
+export const fromStore = () => [s.sites(), s.siteOverrides(), s.goals(), s.tokens(), s.reports()] as const;
+export const fromClickHouse = () => [c.goals(), c.goalTotals({} as never, {} as never)] as const;
+export const agent = aiAgent;
+export const request = toRequest;
+`,
+  );
+  const tsc = path.join(ROOT, "node_modules/typescript/bin/tsc");
+  const types = ["--declaration", "--strict", "--skipLibCheck", "--target", "es2022", "--module", "nodenext", "--typeRoots", path.join(ROOT, "node_modules/@types"), "--types", "node"];
+  run("node", [tsc, ...types, "--outDir", "types-out", "types.ts"], project);
+  console.log("types: an app can build declarations from what the SDK returns");
   const bin = path.join(project, "node_modules", ".bin", process.platform === "win32" ? "runlight.sh.cmd" : "runlight.sh");
   const printed = run(bin, ["--version"], project).trim();
   if (printed !== version) fail(`@runlight/server --version printed ${JSON.stringify(printed)}, not ${version}`);

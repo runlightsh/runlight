@@ -540,7 +540,7 @@ function capped<T extends { visitors: number; visits?: number; pageviews?: numbe
 }
 
 /** The columns of a visit's row that never change, which every row added to it carries. */
-interface VisitKey {
+export interface VisitKey {
   site: string;
   startedAt: number;
   visitor: string;
