@@ -4,6 +4,11 @@ Every notable change to Runlight is listed here, newest first. The library, the 
 
 ## Unreleased
 
+### Changed
+
+- The Go command uses pgx 5.14.1, which has security fixes. With `sslmode=verify-ca` and no root certificate, it now also checks that the Postgres server's certificate matches its host name, so a connection where they differ is refused. Set `sslrootcert` to check only the certificate's authority. pgx no longer supports PostgreSQL 14.
+- The .NET package uses MySqlConnector 3.1.1, a security fix for Windows: `SslMode=VerifyFull` with `SslCa` now checks the host name there too.
+
 ### Fixed
 
 - The SDK now exports every type its public API uses, such as `GoalRow`, `SiteRow`, and `TokenRow`. Before, a TypeScript app that builds its own type declarations and exports what a store returns could fail with error TS2742.
